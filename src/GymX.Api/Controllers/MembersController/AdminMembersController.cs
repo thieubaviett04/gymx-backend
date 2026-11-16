@@ -1,5 +1,6 @@
 using GymX.Application.Modules.Members.Commands.CreateMember;
 using GymX.Application.Modules.Members.Commands.DeleteMember;
+using GymX.Application.Modules.Members.Commands.RegisterMemberPackage;
 using GymX.Application.Modules.Members.Commands.ReinstateMemberPackage;
 using GymX.Application.Modules.Members.Commands.RenewMemberPackage;
 using GymX.Application.Modules.Members.Commands.SuspendMemberPackage;
@@ -11,6 +12,7 @@ using GymX.Application.Modules.Members.Queries.GetMemberDetail;
 using GymX.Application.Modules.Members.Queries.GetMemberPackages;
 using GymX.Application.Modules.Members.Queries.GetMembersPaged;
 using GymX.Application.Modules.Members.Queries.GetMemberTransactions;
+using GymX.Domain.Constants;
 using GymX.Domain.Constants.Identity;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -20,7 +22,7 @@ namespace GymX.Api.Controllers.MembersController;
 
 [ApiController]
 [Route("api/v1/admin/members")]
-[Authorize(Policy = PolicyNames.RequireAdmin)]
+[Authorize(Roles = $"{RoleCode.Admin},{RoleCode.Receptionist}")]
 public class AdminMembersController(ISender sender) : ControllerBase
 {
     [HttpGet]
@@ -143,6 +145,28 @@ public class AdminMembersController(ISender sender) : ControllerBase
         }
 
         return BadRequest(new { error = result.Error });
+    }
+
+    [HttpPost("{id:guid}/packages/register")]
+    public async Task<IActionResult> RegisterPackage(
+        [FromRoute] Guid id,
+        [FromBody] RegisterMemberPackageRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(RegisterMemberPackageCommand.FromRequest(id, request), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value, message = "Đăng ký gói tập thành công." });
+        }
+
+        return result.Error.Code switch
+        {
+            "Member.NotFound" => NotFound(new { error = result.Error }),
+            "Package.NotFound" => NotFound(new { error = result.Error }),
+            "MemberPackage.InvalidStartDate" => BadRequest(new { error = result.Error }),
+            _ => BadRequest(new { error = result.Error })
+        };
     }
 
     [HttpPost("{id:guid}/packages/renew")]

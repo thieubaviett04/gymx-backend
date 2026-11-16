@@ -11,7 +11,8 @@ public record RenewMemberPackageCommand(
     int? AdditionalSessions,
     decimal Price,
     string? PaymentMethod = null,
-    string? Note = null) : IRequest<Result<MemberPackageDetailDto>>
+    string? Note = null,
+    Guid? PackageId = null) : IRequest<Result<MemberPackageDetailDto>>
 {
     public static RenewMemberPackageCommand FromRequest(Guid memberId, RenewPackageRequest req) => new(
         memberId,
@@ -19,5 +20,6 @@ public record RenewMemberPackageCommand(
         req.AdditionalSessions,
         req.Price,
         string.IsNullOrWhiteSpace(req.PaymentMethod) ? null : req.PaymentMethod.Trim(),
-        string.IsNullOrWhiteSpace(req.Note) ? null : req.Note.Trim());
+        string.IsNullOrWhiteSpace(req.Note) ? null : req.Note.Trim(),
+        req.PackageId);
 }

@@ -3,6 +3,9 @@ using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Members.DTOs.Response;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
+using GymX.Domain.Constants.Finance;
+using GymX.Domain.Entities.Finance;
+using GymX.Domain.Entities.Members;
 using MediatR;
 
 namespace GymX.Application.Modules.Members.Commands.RenewMemberPackage;
@@ -11,6 +14,8 @@ public class RenewMemberPackageCommandHandler(
     IMemberRepository memberRepository,
     IMemberPackageRepository memberPackageRepository,
     IPackageRepository packageRepository,
+    IInvoiceRepository invoiceRepository,
+    ICurrentUserService currentUserService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<RenewMemberPackageCommand, Result<MemberPackageDetailDto>>
 {
@@ -19,13 +24,23 @@ public class RenewMemberPackageCommandHandler(
         CancellationToken cancellationToken)
     {
         var member = await memberRepository.GetByIdAsync(command.MemberId, cancellationToken);
-        if (member is null)
+        if (member is null || member.IsDeleted)
         {
             return Result.Failure<MemberPackageDetailDto>(
                 Error.NotFound("Member.NotFound", "Không tìm thấy hội viên."));
         }
 
-        var memberPackage = await memberPackageRepository.GetActiveByMemberIdAsync(member.Id, cancellationToken);
+        MemberPackage? memberPackage = null;
+        if (command.PackageId.HasValue)
+        {
+            memberPackage = await memberPackageRepository.GetByIdAndMemberIdAsync(command.PackageId.Value, member.Id, cancellationToken);
+        }
+
+        if (memberPackage is null)
+        {
+            memberPackage = await memberPackageRepository.GetActiveByMemberIdAsync(member.Id, cancellationToken);
+        }
+
         if (memberPackage is null)
         {
             var packages = await memberPackageRepository.GetPackagesByMemberIdAsync(member.Id, cancellationToken);
@@ -45,15 +60,57 @@ public class RenewMemberPackageCommandHandler(
                 Error.NotFound("MemberPackage.NotFound", "Không tìm thấy thông tin gói tập."));
         }
 
+        var package = await packageRepository.GetByIdAsync(memberPackage.PackageId, cancellationToken);
+        var durationDays = package?.DurationDays > 0
+            ? package.DurationDays
+            : (package?.DurationMonths > 0 ? package.DurationMonths * 30 : 30);
+        var extensionDays = command.ExtensionDays ?? durationDays;
+
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var baseDate = memberPackage.EndDate > today ? memberPackage.EndDate : today;
-        var extensionDays = command.ExtensionDays ?? 30;
         var newEndDate = baseDate.AddDays(extensionDays);
 
-        memberPackage.Renew(newEndDate, command.AdditionalSessions, command.Price);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        var currentUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : (Guid?)null;
+        var memberDetail = await memberRepository.GetMemberDetailByIdAsync(member.Id, cancellationToken);
+        var customerName = memberDetail?.FullName ?? member.MemberCode;
+        var customerPhone = memberDetail?.PhoneNumber ?? member.EmergencyContactPhone;
 
-        var package = await packageRepository.GetByIdAsync(memberPackage.PackageId, cancellationToken);
+        var nowUtc = DateTime.UtcNow;
+        var invoiceDate = DateOnly.FromDateTime(nowUtc);
+        var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(invoiceDate, cancellationToken);
+
+        var invoice = Invoice.CreatePaid(
+            invoiceNumber,
+            InvoiceReferenceType.Package,
+            memberPackage.Id,
+            command.Price,
+            command.Price,
+            nowUtc,
+            member.Id,
+            customerName,
+            customerPhone,
+            currentUserId);
+
+        var paymentMethod = !string.IsNullOrWhiteSpace(command.PaymentMethod)
+            ? command.PaymentMethod.Trim()
+            : PaymentMethodType.Cash;
+
+        var payment = Payment.CreateSuccess(
+            invoice.Id,
+            paymentMethod,
+            command.Price,
+            nowUtc,
+            $"PAY-{invoiceNumber}",
+            currentUserId);
+
+        memberPackage.Renew(newEndDate, command.AdditionalSessions, command.Price);
+
+        await unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            await invoiceRepository.AddAsync(invoice, cancellationToken);
+            await invoiceRepository.AddPaymentAsync(payment, cancellationToken);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }, cancellationToken);
 
         return Result.Success(new MemberPackageDetailDto
         {

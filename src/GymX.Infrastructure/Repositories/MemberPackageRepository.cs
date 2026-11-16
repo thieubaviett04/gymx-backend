@@ -40,9 +40,9 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
                           UsedSessions = mp.UsedSessions,
                           RemainingSessions = mp.RemainingCheckins,
                           Price = mp.PriceAtPurchase,
-                          FrozenUntil = mp.SuspendedUntil.HasValue ? mp.SuspendedUntil.Value.ToString("yyyy-MM-dd") : null,
+                          FrozenUntil = mp.SuspendedUntil.HasValue ? ((DateOnly)mp.SuspendedUntil!).ToString("yyyy-MM-dd") : null,
                           FreezeReason = mp.SuspendedReason,
-                          TransferredToMemberId = mp.TransferredToMemberId.HasValue ? mp.TransferredToMemberId.Value.ToString() : null,
+                          TransferredToMemberId = mp.TransferredToMemberId.HasValue ? mp.TransferredToMemberId!.Value.ToString() : null,
                           TransferredToMemberName = tu != null ? tu.FullName : null,
                           CreatedDate = mp.CreatedDate
                       }).ToListAsync(cancellationToken);
