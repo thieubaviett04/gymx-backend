@@ -13,6 +13,8 @@ public class ShiftDefinitionConfiguration : IEntityTypeConfiguration<ShiftDefini
         builder.HasIndex(s => s.Name).IsUnique();
 
         builder.Property(s => s.Name).IsRequired().HasMaxLength(50);
+        builder.Property(s => s.Code).HasMaxLength(50);
+        builder.Property(s => s.Color).HasMaxLength(30);
         builder.Property(s => s.Status).IsRequired().HasMaxLength(20);
     }
 }
@@ -27,6 +29,8 @@ public class EmployeeWorkScheduleConfiguration : IEntityTypeConfiguration<Employ
         builder.HasIndex(s => new { s.EmployeeId, s.WorkDate });
 
         builder.Property(s => s.Status).IsRequired().HasMaxLength(20);
+        builder.Property(s => s.RejectionReason).HasMaxLength(500);
+        builder.Property(s => s.Note).HasMaxLength(500);
     }
 }
 
