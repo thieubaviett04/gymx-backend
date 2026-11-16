@@ -340,6 +340,7 @@ public class FinancialAnalyticsRepository(ApplicationDbContext context) : IFinan
                     InvoiceReferenceType.PtSession => "Gói tập PT",
                     InvoiceReferenceType.DayTicket => "Vé tập theo ngày",
                     InvoiceReferenceType.Retail => "Bán lẻ quầy",
+                    InvoiceReferenceType.PosRetail => "Bán lẻ quầy",
                     InvoiceReferenceType.ServiceFee => "Phí dịch vụ & Tiện ích",
                     InvoiceReferenceType.Other => "Thu khác",
                     "PT_PACKAGE" => "Gói tập PT",
