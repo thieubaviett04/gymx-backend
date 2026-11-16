@@ -6,4 +6,6 @@ public static class MemberPackageStatus
     public const string Active = "ACTIVE";
     public const string Expired = "EXPIRED";
     public const string Cancelled = "CANCELLED";
+    public const string Suspended = "SUSPENDED";
+    public const string TransferredOut = "TRANSFERRED_OUT";
 }

@@ -63,6 +63,11 @@ public class Member : EntityAuditBase, ISoftDelete
         MemberStatus = Constants.MemberStatus.Suspended;
     }
 
+    public void Deactivate()
+    {
+        MemberStatus = Constants.MemberStatus.Inactive;
+    }
+
     public void Reactivate()
     {
         MemberStatus = Constants.MemberStatus.Active;

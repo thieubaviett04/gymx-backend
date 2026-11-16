@@ -35,6 +35,8 @@ public class MemberPackageConfiguration : IEntityTypeConfiguration<MemberPackage
 
         builder.Property(m => m.Status).IsRequired().HasMaxLength(30);
         builder.Property(m => m.PriceAtPurchase).HasColumnType("numeric(12,2)");
+        builder.Property(m => m.SuspendedReason).HasMaxLength(500);
+        builder.Property(m => m.NoteForAdmin).HasMaxLength(500);
 
         builder.HasOne(m => m.Member)
             .WithMany()

@@ -1,0 +1,269 @@
+using GymX.Application.Modules.Members.Commands.CreateMember;
+using GymX.Application.Modules.Members.Commands.DeleteMember;
+using GymX.Application.Modules.Members.Commands.ReinstateMemberPackage;
+using GymX.Application.Modules.Members.Commands.RenewMemberPackage;
+using GymX.Application.Modules.Members.Commands.SuspendMemberPackage;
+using GymX.Application.Modules.Members.Commands.TransferMemberPackage;
+using GymX.Application.Modules.Members.Commands.UpdateMember;
+using GymX.Application.Modules.Members.DTOs.Request;
+using GymX.Application.Modules.Members.Queries.GetMemberCheckins;
+using GymX.Application.Modules.Members.Queries.GetMemberDetail;
+using GymX.Application.Modules.Members.Queries.GetMemberPackages;
+using GymX.Application.Modules.Members.Queries.GetMembersPaged;
+using GymX.Application.Modules.Members.Queries.GetMemberTransactions;
+using GymX.Domain.Constants.Identity;
+using MediatR;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace GymX.Api.Controllers.MembersController;
+
+[ApiController]
+[Route("api/v1/admin/members")]
+[Authorize(Policy = PolicyNames.RequireAdmin)]
+public class AdminMembersController(ISender sender) : ControllerBase
+{
+    [HttpGet]
+    public async Task<IActionResult> GetMembers(
+        [FromQuery] string? search,
+        [FromQuery] string? status,
+        [FromQuery] int? page,
+        [FromQuery] int pageIndex = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        var effectivePage = page ?? pageIndex;
+        var result = await sender.Send(
+            new GetMembersPagedQuery(search, status, effectivePage, pageSize),
+            cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value });
+        }
+
+        return result.Error.Code switch
+        {
+            "Auth.Unauthorized" => Unauthorized(new { error = result.Error }),
+            _ => BadRequest(new { error = result.Error })
+        };
+    }
+
+    [HttpGet("{id:guid}")]
+    public async Task<IActionResult> GetMemberById([FromRoute] Guid id, CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(new GetMemberDetailQuery(id), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value });
+        }
+
+        return result.Error.Code switch
+        {
+            "Member.NotFound" => NotFound(new { error = result.Error }),
+            _ => BadRequest(new { error = result.Error })
+        };
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> CreateMember(
+        [FromBody] CreateMemberRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(CreateMemberCommand.FromRequest(request), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return CreatedAtAction(
+                nameof(GetMemberById),
+                new { id = result.Value.Id },
+                new { success = true, data = result.Value, message = "Thêm hội viên thành công." });
+        }
+
+        return result.Error.Code switch
+        {
+            "User.EmailExists" => Conflict(new { error = result.Error }),
+            "User.PhoneExists" => Conflict(new { error = result.Error }),
+            _ => BadRequest(new { error = result.Error })
+        };
+    }
+
+    [HttpPatch("{id:guid}")]
+    public async Task<IActionResult> UpdateMember(
+        [FromRoute] Guid id,
+        [FromBody] UpdateMemberProfileRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(UpdateMemberCommand.FromRequest(id, request), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value, message = "Cập nhật hồ sơ hội viên thành công." });
+        }
+
+        return result.Error.Code switch
+        {
+            "Member.NotFound" => NotFound(new { error = result.Error }),
+            "User.PhoneExists" => Conflict(new { error = result.Error }),
+            _ => BadRequest(new { error = result.Error })
+        };
+    }
+
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> DeleteMember(
+        [FromRoute] Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(new DeleteMemberCommand(id), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, message = "Xóa hội viên thành công." });
+        }
+
+        return result.Error.Code switch
+        {
+            "Member.NotFound" => NotFound(new { error = result.Error }),
+            "Member.HasActivePackage" => Conflict(new { error = result.Error }),
+            _ => BadRequest(new { error = result.Error })
+        };
+    }
+
+    [HttpGet("{id:guid}/packages")]
+    public async Task<IActionResult> GetMemberPackages(
+        [FromRoute] Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(new GetMemberPackagesQuery(id), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value });
+        }
+
+        return BadRequest(new { error = result.Error });
+    }
+
+    [HttpPost("{id:guid}/packages/renew")]
+    public async Task<IActionResult> RenewPackage(
+        [FromRoute] Guid id,
+        [FromBody] RenewPackageRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(RenewMemberPackageCommand.FromRequest(id, request), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value, message = "Gia hạn gói tập thành công." });
+        }
+
+        return result.Error.Code switch
+        {
+            "Member.NotFound" => NotFound(new { error = result.Error }),
+            "MemberPackage.NotFound" => NotFound(new { error = result.Error }),
+            _ => BadRequest(new { error = result.Error })
+        };
+    }
+
+    [HttpPatch("{id:guid}/packages/{packageId:guid}/suspend")]
+    public async Task<IActionResult> SuspendPackage(
+        [FromRoute] Guid id,
+        [FromRoute] Guid packageId,
+        [FromBody] FreezePackageRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(SuspendMemberPackageCommand.FromRequest(id, packageId, request), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value, message = "Bảo lưu gói tập thành công." });
+        }
+
+        return result.Error.Code switch
+        {
+            "MemberPackage.NotFound" => NotFound(new { error = result.Error }),
+            "MemberPackage.NotActive" => Conflict(new { error = result.Error }),
+            _ => BadRequest(new { error = result.Error })
+        };
+    }
+
+    [HttpPatch("{id:guid}/packages/{packageId:guid}/reinstate")]
+    public async Task<IActionResult> ReinstatePackage(
+        [FromRoute] Guid id,
+        [FromRoute] Guid packageId,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(new ReinstateMemberPackageCommand(id, packageId), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value, message = "Khôi phục gói tập thành công." });
+        }
+
+        return result.Error.Code switch
+        {
+            "MemberPackage.NotFound" => NotFound(new { error = result.Error }),
+            "MemberPackage.NotSuspended" => Conflict(new { error = result.Error }),
+            _ => BadRequest(new { error = result.Error })
+        };
+    }
+
+    [HttpPost("{id:guid}/packages/{packageId:guid}/transfer")]
+    public async Task<IActionResult> TransferPackage(
+        [FromRoute] Guid id,
+        [FromRoute] Guid packageId,
+        [FromBody] TransferPackageRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(TransferMemberPackageCommand.FromRequest(id, packageId, request), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value, message = "Chuyển nhượng gói tập thành công." });
+        }
+
+        return result.Error.Code switch
+        {
+            "MemberPackage.NotFound" => NotFound(new { error = result.Error }),
+            "Member.TargetNotFound" => NotFound(new { error = result.Error }),
+            "MemberPackage.NotActive" => Conflict(new { error = result.Error }),
+            "MemberPackage.InvalidTarget" => Conflict(new { error = result.Error }),
+            _ => BadRequest(new { error = result.Error })
+        };
+    }
+
+    [HttpGet("{id:guid}/checkin-history")]
+    public async Task<IActionResult> GetCheckinHistory(
+        [FromRoute] Guid id,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(new GetMemberCheckinsQuery(id, page, pageSize), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value });
+        }
+
+        return BadRequest(new { error = result.Error });
+    }
+
+    [HttpGet("{id:guid}/transactions")]
+    public async Task<IActionResult> GetTransactions(
+        [FromRoute] Guid id,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(new GetMemberTransactionsQuery(id, page, pageSize), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value });
+        }
+
+        return BadRequest(new { error = result.Error });
+    }
+}
