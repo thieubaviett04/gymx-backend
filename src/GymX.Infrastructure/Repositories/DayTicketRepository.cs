@@ -49,7 +49,7 @@ public class DayTicketRepository(ApplicationDbContext context) : GenericReposito
                 t.PriceAtPurchase,
                 t.Status,
                 t.UsedAt,
-                SoldByName = u != null ? (u.FullName != "" ? u.FullName : u.Email) : null,
+                SoldByName = u != null ? (u.FullName != "" ? u.FullName : (u.Email ?? string.Empty)) : null,
                 t.SoldBy
             }
         ).ToListAsync(cancellationToken);

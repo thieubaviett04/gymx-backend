@@ -99,7 +99,7 @@ public class MemberRepository(ApplicationDbContext context) : GenericRepository<
             combinedQuery = combinedQuery.Where(x =>
                 x.Member.MemberCode.ToLower().Contains(keyword) ||
                 x.User.FullName.ToLower().Contains(keyword) ||
-                x.User.Email.ToLower().Contains(keyword) ||
+                (x.User.Email != null && x.User.Email.ToLower().Contains(keyword)) ||
                 (x.User.PhoneNumber != null && x.User.PhoneNumber.Contains(keyword)));
         }
 

@@ -6,7 +6,7 @@ public class MemberDetailDto
     public Guid UserId { get; set; }
     public string MemberCode { get; set; } = string.Empty;
     public string FullName { get; set; } = string.Empty;
-    public string Email { get; set; } = string.Empty;
+    public string? Email { get; set; }
     public string? PhoneNumber { get; set; }
     public string? AvatarUrl { get; set; }
     public string? DateOfBirth { get; set; }

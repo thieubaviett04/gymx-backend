@@ -10,9 +10,12 @@ public class CreateMemberCommandValidator : AbstractValidator<CreateMemberComman
             .NotEmpty().WithMessage("Họ và tên không được để trống.")
             .MaximumLength(150).WithMessage("Họ và tên tối đa 150 ký tự.");
 
-        RuleFor(x => x.Email)
-            .NotEmpty().WithMessage("Email không được để trống.")
-            .EmailAddress().WithMessage("Email không đúng định dạng.");
+        When(x => !string.IsNullOrWhiteSpace(x.Email), () =>
+        {
+            RuleFor(x => x.Email!)
+                .EmailAddress().WithMessage("Email không đúng định dạng.")
+                .MaximumLength(255).WithMessage("Email tối đa 255 ký tự.");
+        });
 
         RuleFor(x => x.PhoneNumber)
             .NotEmpty().WithMessage("Số điện thoại không được để trống.")

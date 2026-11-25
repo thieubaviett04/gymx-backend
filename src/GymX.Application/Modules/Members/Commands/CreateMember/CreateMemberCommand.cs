@@ -7,7 +7,7 @@ namespace GymX.Application.Modules.Members.Commands.CreateMember;
 
 public record CreateMemberCommand(
     string FullName,
-    string Email,
+    string? Email,
     string PhoneNumber,
     string? Gender = null,
     DateOnly? DateOfBirth = null,
@@ -18,7 +18,7 @@ public record CreateMemberCommand(
 {
     public static CreateMemberCommand FromRequest(CreateMemberRequest req) => new(
         req.FullName.Trim(),
-        req.Email.Trim().ToLowerInvariant(),
+        string.IsNullOrWhiteSpace(req.Email) ? null : req.Email.Trim().ToLowerInvariant(),
         req.PhoneNumber.Trim(),
         string.IsNullOrWhiteSpace(req.Gender) ? null : req.Gender.Trim().ToUpperInvariant(),
         req.DateOfBirth,

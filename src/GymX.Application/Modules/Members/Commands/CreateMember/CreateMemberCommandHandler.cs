@@ -23,7 +23,9 @@ public class CreateMemberCommandHandler(
         CreateMemberCommand command,
         CancellationToken cancellationToken)
     {
-        var existingEmail = await userRepository.GetByEmailAsync(command.Email, cancellationToken);
+        var existingEmail = !string.IsNullOrWhiteSpace(command.Email)
+            ? await userRepository.GetByEmailAsync(command.Email, cancellationToken)
+            : null;
         var existingPhone = await userRepository.GetByPhoneNumberAsync(command.PhoneNumber, cancellationToken);
 
         if (existingEmail is not null || existingPhone is not null)
