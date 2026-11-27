@@ -32,6 +32,10 @@ public class PaymentService(
                 ? request.Description[..25]
                 : request.Description;
 
+            var expiresAtUtc = _options.QrExpirationSeconds > 0
+                ? DateTimeOffset.UtcNow.AddSeconds(_options.QrExpirationSeconds)
+                : (DateTimeOffset?)null;
+
             var paymentRequest = new CreatePaymentLinkRequest
             {
                 OrderCode = request.OrderCode,
@@ -41,7 +45,8 @@ public class PaymentService(
                 ReturnUrl = _options.ReturnUrl,
                 BuyerName = request.BuyerName,
                 BuyerEmail = request.BuyerEmail,
-                BuyerPhone = request.BuyerPhone
+                BuyerPhone = request.BuyerPhone,
+                ExpiredAt = expiresAtUtc?.ToUnixTimeSeconds()
             };
 
             var paymentLink = await payOSClient.PaymentRequests.CreateAsync(paymentRequest);
@@ -55,7 +60,8 @@ public class PaymentService(
                 CheckoutUrl: paymentLink.CheckoutUrl,
                 QrCode: paymentLink.QrCode,
                 PaymentLinkId: paymentLink.PaymentLinkId,
-                OrderCode: paymentLink.OrderCode));
+                OrderCode: paymentLink.OrderCode,
+                ExpiresAt: expiresAtUtc?.UtcDateTime));
         }
         catch (Exception ex)
         {

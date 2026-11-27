@@ -127,7 +127,8 @@ public class RenewMemberPackageCommandHandler(
                 command.Price,
                 orderCode.ToString(),
                 currentUserId,
-                payloadJson);
+                payloadJson,
+                gatewayResult.Value.ExpiresAt);
 
             paymentInfo = PaymentGatewayHelper.ToInfoDto(gatewayResult.Value, invoice, command.Price);
         }

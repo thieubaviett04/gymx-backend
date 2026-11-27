@@ -33,7 +33,8 @@ public record CreatePaymentResponse(
     string CheckoutUrl,
     string QrCode,
     string PaymentLinkId,
-    long OrderCode);
+    long OrderCode,
+    DateTime? ExpiresAt = null);
 
 public record PaymentWebhookVerificationResult(
     long OrderCode,

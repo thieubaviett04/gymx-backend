@@ -39,6 +39,7 @@ public class PaymentConfiguration : IEntityTypeConfiguration<Payment>
 
         builder.HasIndex(p => p.InvoiceId);
         builder.HasIndex(p => p.GatewayTransactionRef);
+        builder.HasIndex(p => new { p.Status, p.ExpiresAt });
 
         builder.Property(p => p.Method).IsRequired().HasMaxLength(30);
         builder.Property(p => p.Amount).HasColumnType("numeric(12,2)");

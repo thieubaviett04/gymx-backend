@@ -146,7 +146,8 @@ public sealed class CheckoutPosCommandHandler(
                 totalAmount,
                 orderCode.ToString(),
                 currentUserId.Value,
-                payloadJson);
+                payloadJson,
+                gatewayResult.Value.ExpiresAt);
 
             paymentInfo = PaymentGatewayHelper.ToInfoDto(gatewayResult.Value, invoice, totalAmount);
         }

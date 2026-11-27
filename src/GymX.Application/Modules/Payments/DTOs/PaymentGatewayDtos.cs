@@ -17,6 +17,7 @@ public class PaymentGatewayInfoDto
     public Guid InvoiceId { get; set; }
     public string InvoiceNumber { get; set; } = string.Empty;
     public decimal Amount { get; set; }
+    public DateTime? ExpiresAt { get; set; }
 }
 
 public class PaymentStatusDto
@@ -149,6 +150,7 @@ public static class PaymentGatewayHelper
             Status = invoice.Status,
             InvoiceId = invoice.Id,
             InvoiceNumber = invoice.InvoiceNumber,
-            Amount = amount
+            Amount = amount,
+            ExpiresAt = response.ExpiresAt
         };
 }

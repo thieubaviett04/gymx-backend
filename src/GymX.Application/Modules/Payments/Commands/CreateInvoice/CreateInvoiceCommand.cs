@@ -67,7 +67,8 @@ public class CreateInvoiceCommandHandler(
             method: PaymentMethodType.VietQr,
             amount: request.Amount,
             gatewayTransactionRef: orderCode.ToString(),
-            receivedBy: currentUserId);
+            receivedBy: currentUserId,
+            expiresAt: paymentResult.Value.ExpiresAt);
 
         await unitOfWork.ExecuteInTransactionAsync(async () =>
         {

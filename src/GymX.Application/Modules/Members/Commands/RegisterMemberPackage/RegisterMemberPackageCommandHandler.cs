@@ -113,7 +113,8 @@ public class RegisterMemberPackageCommandHandler(
                 PaymentMethodType.VietQr,
                 effectivePrice,
                 orderCode.ToString(),
-                currentUserId);
+                currentUserId,
+                expiresAt: gatewayResult.Value.ExpiresAt);
 
             paymentInfo = PaymentGatewayHelper.ToInfoDto(gatewayResult.Value, invoice, effectivePrice);
         }

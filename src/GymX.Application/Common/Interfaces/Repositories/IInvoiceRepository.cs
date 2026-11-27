@@ -13,6 +13,7 @@ public interface IInvoiceRepository
     Task AddPaymentAsync(Payment payment, CancellationToken cancellationToken = default);
     Task<Payment?> GetPaymentByGatewayRefAsync(string gatewayTransactionRef, CancellationToken cancellationToken = default);
     Task<Payment?> GetPaymentByInvoiceIdAsync(Guid invoiceId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<Payment>> GetExpiredPendingPaymentsAsync(DateTime utcNow, CancellationToken cancellationToken = default);
     Task<string> GenerateNextInvoiceNumberAsync(DateOnly date, CancellationToken cancellationToken = default);
     Task<InvoiceSummaryDto?> GetInvoiceSummaryByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<Guid?> GetMemberIdByCodeAsync(string memberCode, CancellationToken cancellationToken = default);

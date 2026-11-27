@@ -105,6 +105,8 @@ namespace GymX.Infrastructure
                 services.AddScoped<IPaymentService, PaymentService>();
             }
 
+            services.AddHostedService<ExpiredPaymentCleanupService>();
+
             return services;
         }
     }

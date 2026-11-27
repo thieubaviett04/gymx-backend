@@ -3,6 +3,7 @@ using GymX.Application.Modules.Members.Commands.RegisterMemberPackage;
 using GymX.Application.Modules.Members.Commands.RenewMemberPackage;
 using GymX.Application.Modules.Payments.Commands.HandleWebhook;
 using GymX.Application.Modules.Payments.Commands.ProcessWebhookPayload;
+using GymX.Application.Modules.Payments.Queries.GetPaymentStatus;
 using GymX.Application.Modules.POS.Commands.CheckoutPos;
 using GymX.Application.Modules.POS.DTOs;
 using GymX.Application.Tests.Modules.Members;
@@ -560,6 +561,80 @@ public class PaymentSandboxTests
         var result = await handler.Handle(new ProcessPaymentWebhookCommand("{}"), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
+    }
+
+    [Fact]
+    public async Task GetPaymentStatus_ShouldCancelPendingInvoiceAndPackage_WhenGatewayReturnsExpired()
+    {
+        var memberRepo = new FakeMemberRepo();
+        var memberPackageRepo = new FakeMemberPackageRepo();
+        var packageRepo = new FakePackageRepo();
+        var invoiceRepo = new FakeInvoiceRepo();
+        var dayTicketRepo = new FakeDayTicketRepo();
+        var notifier = new RecordingPaymentNotifier();
+        var currentUserService = new FakeCurrentUser { UserId = Guid.NewGuid().ToString() };
+        var unitOfWork = new FakeUow();
+
+        var memberId = Guid.NewGuid();
+        var member = Member.Create(Guid.NewGuid(), "HV1003", DateOnly.FromDateTime(DateTime.UtcNow));
+        typeof(Member).GetProperty("Id")?.SetValue(member, memberId);
+        memberRepo.Members[memberId] = member;
+
+        var packageId = Guid.NewGuid();
+        var package = Package.Create("Basic 1M", 500000m, 1, DateOnly.FromDateTime(DateTime.UtcNow));
+        typeof(Package).GetProperty("Id")?.SetValue(package, packageId);
+        packageRepo.Packages[packageId] = package;
+
+        var registerHandler = new RegisterMemberPackageCommandHandler(
+            memberRepo,
+            memberPackageRepo,
+            packageRepo,
+            invoiceRepo,
+            new FakePaymentService(),
+            currentUserService,
+            unitOfWork);
+
+        var registerResult = await registerHandler.Handle(
+            new RegisterMemberPackageCommand(memberId, packageId, DateOnly.FromDateTime(DateTime.UtcNow), 500000m, PaymentMethodType.VietQr),
+            CancellationToken.None);
+
+        var orderCode = registerResult.Value.PaymentInfo!.OrderCode;
+        var expiredGateway = new StubStatusPaymentService("EXPIRED");
+        var webhookHandler = new HandlePaymentWebhookCommandHandler(
+            invoiceRepo,
+            memberPackageRepo,
+            dayTicketRepo,
+            unitOfWork,
+            notifier,
+            NullLogger<HandlePaymentWebhookCommandHandler>.Instance);
+
+        var sender = new StubSender(req => req is HandlePaymentWebhookCommand cmd
+            ? webhookHandler.Handle(cmd, CancellationToken.None).ContinueWith(t => (object?)t.Result)
+            : throw new NotSupportedException());
+
+        var statusHandler = new GetPaymentStatusQueryHandler(invoiceRepo, expiredGateway, sender);
+        var statusResult = await statusHandler.Handle(new GetPaymentStatusQuery(orderCode), CancellationToken.None);
+
+        Assert.True(statusResult.IsSuccess);
+        Assert.Equal(InvoiceStatus.Cancelled, statusResult.Value.InvoiceStatus);
+        Assert.Equal(PaymentTransactionStatus.Cancelled, statusResult.Value.PaymentStatus);
+        Assert.Equal(MemberPackageStatus.Cancelled, memberPackageRepo.SavedMemberPackages[0].Status);
+        Assert.Single(notifier.CancelledNotifications);
+    }
+
+    private sealed class StubStatusPaymentService(string gatewayStatus) : IPaymentService
+    {
+        public Task<Result<CreatePaymentResponse>> CreatePaymentLinkAsync(CreatePaymentRequest request, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public Task<Result<string>> GetPaymentStatusAsync(long orderCode, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result<string>.Success(gatewayStatus));
+
+        public Task<Result<bool>> CancelPaymentAsync(long orderCode, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result<bool>.Success(true));
+
+        public Task<Result<PaymentWebhookVerificationResult>> VerifyWebhookAsync(string rawPayload, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
     }
 
     private sealed class StubWebhookVerificationPaymentService(PaymentWebhookVerificationResult verificationResult) : IPaymentService

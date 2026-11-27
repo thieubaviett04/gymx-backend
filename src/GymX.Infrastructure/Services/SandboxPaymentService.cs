@@ -33,11 +33,16 @@ public class SandboxPaymentService(
             request.OrderCode,
             request.Amount);
 
+        var expiresAt = _options.QrExpirationSeconds > 0
+            ? DateTime.UtcNow.AddSeconds(_options.QrExpirationSeconds)
+            : (DateTime?)null;
+
         return Task.FromResult(Result<CreatePaymentResponse>.Success(new CreatePaymentResponse(
             CheckoutUrl: checkoutUrl,
             QrCode: qrCode,
             PaymentLinkId: paymentLinkId,
-            OrderCode: request.OrderCode)));
+            OrderCode: request.OrderCode,
+            ExpiresAt: expiresAt)));
     }
 
     public async Task<Result<string>> GetPaymentStatusAsync(
@@ -55,12 +60,16 @@ public class SandboxPaymentService(
             return Result<string>.Failure(Error.NotFound("Invoice.NotFound", "Không tìm thấy giao dịch sandbox."));
         }
 
+        var isExpired = invoice.Status == InvoiceStatus.Pending
+            && payment?.ExpiresAt is not null
+            && DateTime.UtcNow >= payment.ExpiresAt.Value;
+
         var gatewayStatus = invoice.Status switch
         {
             InvoiceStatus.Paid => "PAID",
             InvoiceStatus.Cancelled => "CANCELLED",
             InvoiceStatus.Failed => "FAILED",
-            _ => "PENDING"
+            _ => isExpired ? "EXPIRED" : "PENDING"
         };
 
         return Result<string>.Success(gatewayStatus);

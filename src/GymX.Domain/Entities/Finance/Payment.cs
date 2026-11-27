@@ -13,10 +13,18 @@ public class Payment : EntityAuditBase
     public string Status { get; private set; } = PaymentTransactionStatus.Pending;
     public Guid? ReceivedBy { get; private set; }
     public DateTime? PaidAt { get; private set; }
+    public DateTime? ExpiresAt { get; private set; }
 
     protected Payment() { }
 
-    public static Payment Create(Guid invoiceId, string method, decimal amount, string? gatewayTransactionRef = null, Guid? receivedBy = null, string? payload = null)
+    public static Payment Create(
+        Guid invoiceId,
+        string method,
+        decimal amount,
+        string? gatewayTransactionRef = null,
+        Guid? receivedBy = null,
+        string? payload = null,
+        DateTime? expiresAt = null)
     {
         return new Payment
         {
@@ -26,6 +34,7 @@ public class Payment : EntityAuditBase
             GatewayTransactionRef = gatewayTransactionRef,
             Payload = payload,
             ReceivedBy = receivedBy,
+            ExpiresAt = expiresAt,
             Status = PaymentTransactionStatus.Pending
         };
     }

@@ -6,6 +6,7 @@ public class PayOSOptions
 
     public bool UseSandbox { get; set; }
     public string SandboxBaseUrl { get; set; } = "http://localhost:5113";
+    public int QrExpirationSeconds { get; set; } = 60;
     public string ClientId { get; set; } = string.Empty;
     public string ApiKey { get; set; } = string.Empty;
     public string ChecksumKey { get; set; } = string.Empty;

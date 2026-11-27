@@ -1,6 +1,7 @@
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Invoices.DTOs.Response;
 using GymX.Domain.Common.Models;
+using GymX.Domain.Constants;
 using GymX.Domain.Entities.Finance;
 using GymX.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -47,6 +48,19 @@ public class InvoiceRepository(ApplicationDbContext context) : IInvoiceRepositor
         return await context.Payments
             .OrderByDescending(payment => payment.CreatedDate)
             .FirstOrDefaultAsync(payment => payment.InvoiceId == invoiceId, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<Payment>> GetExpiredPendingPaymentsAsync(DateTime utcNow, CancellationToken cancellationToken = default)
+    {
+        return await context.Payments
+            .AsNoTracking()
+            .Where(payment => payment.Status == PaymentTransactionStatus.Pending
+                && payment.ExpiresAt != null
+                && payment.ExpiresAt <= utcNow
+                && payment.GatewayTransactionRef != null)
+            .OrderBy(payment => payment.ExpiresAt)
+            .Take(50)
+            .ToListAsync(cancellationToken);
     }
 
     public async Task<string> GenerateNextInvoiceNumberAsync(DateOnly date, CancellationToken cancellationToken = default)

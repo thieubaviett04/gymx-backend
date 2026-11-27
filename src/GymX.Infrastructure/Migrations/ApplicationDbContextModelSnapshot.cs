@@ -667,6 +667,9 @@ namespace GymX.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedDate")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("GatewayTransactionRef")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
@@ -705,6 +708,8 @@ namespace GymX.Infrastructure.Migrations
                     b.HasIndex("GatewayTransactionRef");
 
                     b.HasIndex("InvoiceId");
+
+                    b.HasIndex("Status", "ExpiresAt");
 
                     b.ToTable("payments", (string)null);
                 });
