@@ -1,4 +1,5 @@
 using FluentValidation;
+using GymX.Application.Modules.Payments.DTOs;
 
 namespace GymX.Application.Modules.Members.Commands.RegisterMemberPackage;
 
@@ -26,5 +27,9 @@ public class RegisterMemberPackageCommandValidator : AbstractValidator<RegisterM
             .GreaterThanOrEqualTo(0)
             .When(x => x.Price.HasValue)
             .WithMessage("Giá gói tập không được âm.");
+
+        RuleFor(command => command.PaymentMethod)
+            .Must(method => string.IsNullOrWhiteSpace(method) || PaymentGatewayHelper.IsSupportedPaymentMethod(method))
+            .WithMessage("Phương thức thanh toán chỉ hỗ trợ CASH hoặc VIETQR.");
     }
 }

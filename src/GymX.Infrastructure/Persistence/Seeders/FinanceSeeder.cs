@@ -290,8 +290,35 @@ public static class FinanceSeeder
             ("Ngô Bảo Ngọc", "0912345010", null)
         };
 
-        var existingInvNumbers = (await context.Invoices.Select(i => i.InvoiceNumber).ToListAsync()).ToHashSet();
-        var invoiceSeq = Math.Max(8000, context.Invoices.Count() + 10000);
+        var existingInvoices = await context.Invoices.ToListAsync();
+        foreach (var existingInvoice in existingInvoices)
+        {
+            if (!InvoiceReferenceType.IsValid(existingInvoice.ReferenceType))
+            {
+                var normalizedType = string.Equals(existingInvoice.ReferenceType, "PT_PACKAGE", StringComparison.OrdinalIgnoreCase)
+                    ? InvoiceReferenceType.PtSession
+                    : InvoiceReferenceType.General;
+                context.Entry(existingInvoice).Property(invoice => invoice.ReferenceType).CurrentValue = normalizedType;
+            }
+        }
+        await context.SaveChangesAsync();
+
+        var existingPayments = await context.Payments.ToListAsync();
+        foreach (var existingPayment in existingPayments)
+        {
+            if (!PaymentMethodType.IsValid(existingPayment.Method))
+            {
+                var normalizedMethod = string.Equals(existingPayment.Method?.Trim(), "Tiền mặt", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(existingPayment.Method?.Trim(), PaymentMethodType.Cash, StringComparison.OrdinalIgnoreCase)
+                    ? PaymentMethodType.Cash
+                    : PaymentMethodType.VietQr;
+                context.Entry(existingPayment).Property(payment => payment.Method).CurrentValue = normalizedMethod;
+            }
+        }
+        await context.SaveChangesAsync();
+
+        var existingInvNumbers = existingInvoices.Select(invoice => invoice.InvoiceNumber).ToHashSet();
+        var invoiceSeq = Math.Max(8000, existingInvoices.Count + 10000);
         foreach (var emp in employees)
         {
             profiles.TryGetValue(emp.EmployeeCode, out var profile);
@@ -333,8 +360,8 @@ public static class FinanceSeeder
                         {
                             0 => InvoiceReferenceType.Package,
                             1 => InvoiceReferenceType.DayTicket,
-                            2 => InvoiceReferenceType.ServiceFee,
-                            _ => InvoiceReferenceType.Other
+                            2 => InvoiceReferenceType.PtSession,
+                            _ => InvoiceReferenceType.General
                         };
                     }
 
@@ -353,12 +380,9 @@ public static class FinanceSeeder
 
                     empInvoices.Add(invoice);
 
-                    var paymentMethod = (k % 3) switch
-                    {
-                        0 => "Tiền mặt",
-                        1 => "Chuyển khoản",
-                        _ => "Thẻ POS"
-                    };
+                    var paymentMethod = (k % 2 == 0)
+                        ? PaymentMethodType.Cash
+                        : PaymentMethodType.VietQr;
 
                     empPayments.Add(Payment.CreateSuccess(
                         invoice.Id,

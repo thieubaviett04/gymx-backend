@@ -31,6 +31,7 @@ public class RegisterAndRenewMemberPackageTests
             memberPackageRepo,
             packageRepo,
             invoiceRepo,
+            new FakePaymentService(),
             currentUserService,
             unitOfWork);
 
@@ -65,6 +66,7 @@ public class RegisterAndRenewMemberPackageTests
             memberPackageRepo,
             packageRepo,
             invoiceRepo,
+            new FakePaymentService(),
             currentUserService,
             unitOfWork);
 
@@ -104,6 +106,7 @@ public class RegisterAndRenewMemberPackageTests
             memberPackageRepo,
             packageRepo,
             invoiceRepo,
+            new FakePaymentService(),
             currentUserService,
             unitOfWork);
 
@@ -145,6 +148,7 @@ public class RegisterAndRenewMemberPackageTests
             memberPackageRepo,
             packageRepo,
             invoiceRepo,
+            new FakePaymentService(),
             currentUserService,
             unitOfWork);
 
@@ -220,6 +224,7 @@ public class RegisterAndRenewMemberPackageTests
             memberPackageRepo,
             packageRepo,
             invoiceRepo,
+            new FakePaymentService(),
             currentUserService,
             unitOfWork);
 
@@ -228,7 +233,7 @@ public class RegisterAndRenewMemberPackageTests
             30,
             null,
             600000,
-            PaymentMethodType.BankTransfer,
+            PaymentMethodType.Cash,
             "Gia hạn thêm 30 ngày",
             packageInstanceId);
 
@@ -247,7 +252,7 @@ public class RegisterAndRenewMemberPackageTests
         Assert.Single(invoiceRepo.SavedPayments);
         var payment = invoiceRepo.SavedPayments[0];
         Assert.Equal(PaymentTransactionStatus.Success, payment.Status);
-        Assert.Equal(PaymentMethodType.BankTransfer, payment.Method);
+        Assert.Equal(PaymentMethodType.Cash, payment.Method);
         Assert.Equal(600000, payment.Amount);
         Assert.Equal(staffUserId, payment.ReceivedBy);
     }
@@ -375,6 +380,7 @@ public class FakeMemberPackageRepo : IMemberPackageRepository
 public class FakePackageRepo : IPackageRepository
 {
     public Dictionary<Guid, Package> Packages { get; } = new();
+    public Dictionary<Guid, (string Code, string Name)> CategoryMetadata { get; } = new();
 
     public Task<Package?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
@@ -397,7 +403,37 @@ public class FakePackageRepo : IPackageRepository
         int pageSize,
         bool enforceEffectiveDates = false,
         CancellationToken cancellationToken = default) => Task.FromResult(new PagedResult<PackageSummaryDto>([], 0, 1, 10));
-    public Task<PackageDetailDto?> GetPackageDetailByIdAsync(Guid packageId, CancellationToken cancellationToken = default) => Task.FromResult<PackageDetailDto?>(null);
+    public Task<PackageDetailDto?> GetPackageDetailByIdAsync(Guid packageId, CancellationToken cancellationToken = default)
+    {
+        if (!Packages.TryGetValue(packageId, out var package))
+        {
+            return Task.FromResult<PackageDetailDto?>(null);
+        }
+
+        string? categoryCode = null;
+        string? categoryName = null;
+        if (package.CategoryId.HasValue && CategoryMetadata.TryGetValue(package.CategoryId.Value, out var category))
+        {
+            categoryCode = category.Code;
+            categoryName = category.Name;
+        }
+
+        return Task.FromResult<PackageDetailDto?>(new PackageDetailDto
+        {
+            Id = package.Id,
+            PackageCode = package.PackageCode,
+            Name = package.Name,
+            Price = package.Price,
+            DurationMonths = package.DurationMonths,
+            DurationDays = package.DurationDays,
+            Status = package.Status,
+            EffectiveStartDate = package.EffectiveStartDate,
+            CategoryId = package.CategoryId,
+            CategoryCode = categoryCode,
+            CategoryName = categoryName,
+            CreatedDate = package.CreatedDate
+        });
+    }
     public Task<IReadOnlyList<Package>> GetAllAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<Package>>(Packages.Values.ToList());
     public Task AddAsync(Package entity, CancellationToken cancellationToken = default) { Packages[entity.Id] = entity; return Task.CompletedTask; }
     public Task AddRangeAsync(IEnumerable<Package> entities, CancellationToken cancellationToken = default) { foreach (var e in entities) Packages[e.Id] = e; return Task.CompletedTask; }
@@ -421,6 +457,12 @@ public class FakeInvoiceRepo : IInvoiceRepository
         SavedPayments.Add(payment);
         return Task.CompletedTask;
     }
+
+    public Task<Payment?> GetPaymentByGatewayRefAsync(string gatewayTransactionRef, CancellationToken cancellationToken = default)
+        => Task.FromResult(SavedPayments.FirstOrDefault(p => p.GatewayTransactionRef == gatewayTransactionRef));
+
+    public Task<Payment?> GetPaymentByInvoiceIdAsync(Guid invoiceId, CancellationToken cancellationToken = default)
+        => Task.FromResult(SavedPayments.FirstOrDefault(p => p.InvoiceId == invoiceId));
 
     public Task<string> GenerateNextInvoiceNumberAsync(DateOnly date, CancellationToken cancellationToken = default)
     {
@@ -449,4 +491,27 @@ public class FakeUow : IUnitOfWork
     public Task CommitTransactionAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
     public Task RollbackTransactionAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
     public async Task ExecuteInTransactionAsync(Func<Task> action, CancellationToken cancellationToken = default) => await action();
+}
+
+public class FakePaymentService : IPaymentService
+{
+    public Task<Result<CreatePaymentResponse>> CreatePaymentLinkAsync(
+        CreatePaymentRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(Result<CreatePaymentResponse>.Success(new CreatePaymentResponse(
+            CheckoutUrl: $"http://localhost:5113/api/v1/payments/sandbox/checkout?orderCode={request.OrderCode}",
+            QrCode: $"SANDBOX-VIETQR|{request.OrderCode}|{(long)request.Amount}|{request.Description}",
+            PaymentLinkId: $"SANDBOX-{request.OrderCode}",
+            OrderCode: request.OrderCode)));
+    }
+
+    public Task<Result<string>> GetPaymentStatusAsync(long orderCode, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result<string>.Success("PENDING"));
+
+    public Task<Result<bool>> CancelPaymentAsync(long orderCode, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result<bool>.Success(true));
+
+    public Task<Result<PaymentWebhookVerificationResult>> VerifyWebhookAsync(string rawPayload, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result<PaymentWebhookVerificationResult>.Success(new PaymentWebhookVerificationResult(0, true, "PAID")));
 }

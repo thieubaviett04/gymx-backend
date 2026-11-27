@@ -1,4 +1,5 @@
 using FluentValidation;
+using GymX.Application.Modules.Payments.DTOs;
 
 namespace GymX.Application.Modules.POS.Commands.CheckoutPos;
 
@@ -6,32 +7,32 @@ public sealed class CheckoutPosCommandValidator : AbstractValidator<CheckoutPosC
 {
     public CheckoutPosCommandValidator()
     {
-        RuleFor(x => x.Items)
+        RuleFor(command => command.Items)
             .NotEmpty().WithMessage("Danh sách sản phẩm không được để trống.");
 
-        RuleForEach(x => x.Items).ChildRules(item =>
+        RuleForEach(command => command.Items).ChildRules(item =>
         {
-            item.RuleFor(i => i.ItemCode)
+            item.RuleFor(orderItem => orderItem.ItemCode)
                 .NotEmpty().WithMessage("Mã sản phẩm không được để trống.");
 
-            item.RuleFor(i => i.ItemName)
+            item.RuleFor(orderItem => orderItem.ItemName)
                 .NotEmpty().WithMessage("Tên sản phẩm không được để trống.");
 
-            item.RuleFor(i => i.Quantity)
+            item.RuleFor(orderItem => orderItem.Quantity)
                 .GreaterThan(0).WithMessage("Số lượng sản phẩm phải lớn hơn 0.");
 
-            item.RuleFor(i => i.UnitPrice)
+            item.RuleFor(orderItem => orderItem.UnitPrice)
                 .GreaterThanOrEqualTo(0).WithMessage("Đơn giá không hợp lệ.");
         });
 
-        RuleFor(x => x.PaymentMethod)
+        RuleFor(command => command.PaymentMethod)
             .NotEmpty().WithMessage("Phương thức thanh toán không được để trống.")
-            .Must(m => m == "CASH" || m == "BANK_TRANSFER" || m == "ONLINE_GATEWAY")
+            .Must(PaymentGatewayHelper.IsSupportedPaymentMethod)
             .WithMessage("Phương thức thanh toán không hợp lệ.");
 
-        RuleFor(x => x.CustomerType)
+        RuleFor(command => command.CustomerType)
             .NotEmpty().WithMessage("Loại khách hàng không được để trống.")
-            .Must(c => c == "GUEST" || c == "MEMBER")
+            .Must(customerType => customerType == "GUEST" || customerType == "MEMBER")
             .WithMessage("Loại khách hàng không hợp lệ.");
     }
 }

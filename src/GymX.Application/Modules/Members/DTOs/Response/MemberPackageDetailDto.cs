@@ -1,3 +1,5 @@
+using GymX.Application.Modules.Payments.DTOs;
+
 namespace GymX.Application.Modules.Members.DTOs.Response;
 
 public class MemberPackageDetailDto
@@ -20,4 +22,5 @@ public class MemberPackageDetailDto
     public string? TransferredToMemberId { get; set; }
     public string? TransferredToMemberName { get; set; }
     public DateTime CreatedDate { get; set; }
+    public PaymentGatewayInfoDto? PaymentInfo { get; set; }
 }

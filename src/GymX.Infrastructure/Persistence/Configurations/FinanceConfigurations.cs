@@ -43,6 +43,7 @@ public class PaymentConfiguration : IEntityTypeConfiguration<Payment>
         builder.Property(p => p.Method).IsRequired().HasMaxLength(30);
         builder.Property(p => p.Amount).HasColumnType("numeric(12,2)");
         builder.Property(p => p.GatewayTransactionRef).HasMaxLength(100);
+        builder.Property(p => p.Payload).HasMaxLength(2000);
         builder.Property(p => p.Status).IsRequired().HasMaxLength(20);
     }
 }

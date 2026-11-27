@@ -2,6 +2,7 @@ using GymX.Application.Common.Exceptions;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Invoices.DTOs.Response;
+using GymX.Application.Modules.Payments.DTOs;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Entities.Finance;
 using MediatR;
@@ -59,7 +60,7 @@ public sealed class CreateInvoiceCommandHandler(
 
                 var payment = Payment.CreateSuccess(
                     createdInvoice.Id,
-                    request.PaymentMethod.Trim(),
+                    PaymentGatewayHelper.NormalizePaymentMethod(request.PaymentMethod),
                     request.Amount,
                     issuedAtUtc,
                     $"PAY-{invoiceNumber}",

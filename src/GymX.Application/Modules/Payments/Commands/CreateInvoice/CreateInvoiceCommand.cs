@@ -1,6 +1,9 @@
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
+using GymX.Application.Modules.Payments.DTOs;
 using GymX.Domain.Common.Models;
+using GymX.Domain.Constants;
+using GymX.Domain.Constants.Finance;
 using GymX.Domain.Entities.Finance;
 using MediatR;
 
@@ -17,22 +20,26 @@ public record CreateInvoiceCommand(
 public class CreateInvoiceCommandHandler(
     IInvoiceRepository invoiceRepository,
     IPaymentService paymentService,
+    ICurrentUserService currentUserService,
     IUnitOfWork unitOfWork) : IRequestHandler<CreateInvoiceCommand, Result<CreatePaymentResponse>>
 {
     public async Task<Result<CreatePaymentResponse>> Handle(CreateInvoiceCommand request, CancellationToken cancellationToken)
     {
-        // 1. Tạo OrderCode duy nhất (dùng timestamp)
-        var orderCode = long.Parse(DateTimeOffset.UtcNow.ToString("yyMMddHHmmssfff"));
+        if (request.Amount <= 0)
+        {
+            return Result<CreatePaymentResponse>.Failure(
+                Error.Validation("Payment.InvalidAmount", "Số tiền thanh toán phải lớn hơn 0."));
+        }
 
-        // 2. Gọi PayOS tạo QR code
+        var orderCode = OrderCodeGenerator.NextOrderCode();
+
         var paymentRequest = new CreatePaymentRequest(
             OrderCode: orderCode,
             Amount: request.Amount,
             Description: request.Description,
             BuyerName: request.BuyerName,
             BuyerEmail: request.BuyerEmail,
-            BuyerPhone: request.BuyerPhone
-        );
+            BuyerPhone: request.BuyerPhone);
 
         var paymentResult = await paymentService.CreatePaymentLinkAsync(paymentRequest, cancellationToken);
         if (!paymentResult.IsSuccess)
@@ -40,20 +47,34 @@ public class CreateInvoiceCommandHandler(
             return Result<CreatePaymentResponse>.Failure(paymentResult.Error);
         }
 
-        // 3. Lưu Invoice vào DB với trạng thái Pending
+        var currentUserId = Guid.TryParse(currentUserService.UserId, out var userId) ? userId : (Guid?)null;
+        var invoiceDate = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(invoiceDate, cancellationToken);
+
         var invoice = Invoice.Create(
-            invoiceNumber: orderCode.ToString(),
-            referenceType: "GENERAL",
-            referenceId: Guid.NewGuid(), // Placeholder
+            invoiceNumber: invoiceNumber,
+            referenceType: InvoiceReferenceType.General,
+            referenceId: Guid.NewGuid(),
             subtotal: request.Amount,
             totalAmount: request.Amount,
             memberId: request.MemberId,
             customerName: request.BuyerName,
-            customerPhone: request.BuyerPhone
-        );
+            customerPhone: request.BuyerPhone,
+            creatorId: currentUserId);
 
-        await invoiceRepository.AddAsync(invoice, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        var payment = Payment.Create(
+            invoiceId: invoice.Id,
+            method: PaymentMethodType.VietQr,
+            amount: request.Amount,
+            gatewayTransactionRef: orderCode.ToString(),
+            receivedBy: currentUserId);
+
+        await unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            await invoiceRepository.AddAsync(invoice, cancellationToken);
+            await invoiceRepository.AddPaymentAsync(payment, cancellationToken);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }, cancellationToken);
 
         return Result<CreatePaymentResponse>.Success(paymentResult.Value);
     }

@@ -5,6 +5,7 @@ using GymX.Api.Hubs;
 using GymX.Domain.Constants;
 using GymX.Domain.Constants.Identity;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 
@@ -93,6 +94,7 @@ namespace GymX.Api.Common.Extensions
 
             services.AddSignalR();
             services.AddSingleton<Microsoft.AspNetCore.SignalR.IUserIdProvider, GymX.Infrastructure.Hubs.CustomUserIdProvider>();
+            services.AddScoped<GymX.Application.Common.Interfaces.IPaymentNotifier, GymX.Api.Services.SignalRPaymentNotifier>();
 
             services.AddSwaggerGen(c =>
             {
@@ -125,6 +127,11 @@ namespace GymX.Api.Common.Extensions
 
         public static WebApplication UseApiMiddleware(this WebApplication app)
         {
+            app.UseForwardedHeaders(new ForwardedHeadersOptions
+            {
+                ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
+            });
+
             app.UseMiddleware<ExceptionHandlingMiddleware>();
             app.UseRequestLocalization();
 

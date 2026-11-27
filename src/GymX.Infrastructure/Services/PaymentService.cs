@@ -1,9 +1,12 @@
+using System.Text.Json;
 using GymX.Application.Common.Interfaces;
 using GymX.Domain.Common.Models;
+using GymX.Infrastructure.Options;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using PayOS;
 using PayOS.Models.V2.PaymentRequests;
+using PayOS.Models.Webhooks;
 
 namespace GymX.Infrastructure.Services;
 
@@ -12,6 +15,11 @@ public class PaymentService(
     IOptions<GymX.Infrastructure.Options.PayOSOptions> options,
     ILogger<PaymentService> logger) : IPaymentService
 {
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
     private readonly GymX.Infrastructure.Options.PayOSOptions _options = options.Value;
 
     public async Task<Result<CreatePaymentResponse>> CreatePaymentLinkAsync(
@@ -20,11 +28,15 @@ public class PaymentService(
     {
         try
         {
+            var description = request.Description.Length > 25
+                ? request.Description[..25]
+                : request.Description;
+
             var paymentRequest = new CreatePaymentLinkRequest
             {
                 OrderCode = request.OrderCode,
                 Amount = (int)request.Amount,
-                Description = request.Description,
+                Description = description,
                 CancelUrl = _options.CancelUrl,
                 ReturnUrl = _options.ReturnUrl,
                 BuyerName = request.BuyerName,
@@ -35,7 +47,7 @@ public class PaymentService(
             var paymentLink = await payOSClient.PaymentRequests.CreateAsync(paymentRequest);
 
             logger.LogInformation(
-                "Tạo link thanh toán thành công. OrderCode: {OrderCode}, PaymentLinkId: {PaymentLinkId}",
+                "Tạo link thanh toán PayOS thành công. OrderCode: {OrderCode}, PaymentLinkId: {PaymentLinkId}",
                 request.OrderCode,
                 paymentLink.PaymentLinkId);
 
@@ -43,13 +55,12 @@ public class PaymentService(
                 CheckoutUrl: paymentLink.CheckoutUrl,
                 QrCode: paymentLink.QrCode,
                 PaymentLinkId: paymentLink.PaymentLinkId,
-                OrderCode: paymentLink.OrderCode
-            ));
+                OrderCode: paymentLink.OrderCode));
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "Lỗi khi tạo link thanh toán PayOS. OrderCode: {OrderCode}", request.OrderCode);
-            return Result<CreatePaymentResponse>.Failure(Error.Failure("Payment.CreateFailed", $"Lỗi: {ex.Message}"));
+            return Result<CreatePaymentResponse>.Failure(Error.Failure("Payment.CreateFailed", $"Lỗi PayOS: {ex.Message}"));
         }
     }
 
@@ -64,8 +75,8 @@ public class PaymentService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Lỗi kiểm tra trạng thái thanh toán. OrderCode: {OrderCode}", orderCode);
-            return Result<string>.Failure(Error.Failure("Payment.GetStatusFailed", $"Lỗi: {ex.Message}"));
+            logger.LogError(ex, "Lỗi kiểm tra trạng thái thanh toán PayOS. OrderCode: {OrderCode}", orderCode);
+            return Result<string>.Failure(Error.Failure("Payment.GetStatusFailed", $"Lỗi PayOS: {ex.Message}"));
         }
     }
 
@@ -82,7 +93,36 @@ public class PaymentService(
         catch (Exception ex)
         {
             logger.LogError(ex, "Lỗi khi huỷ đơn hàng PayOS. OrderCode: {OrderCode}", orderCode);
-            return Result<bool>.Failure(Error.Failure("Payment.CancelFailed", $"Lỗi: {ex.Message}"));
+            return Result<bool>.Failure(Error.Failure("Payment.CancelFailed", $"Lỗi PayOS: {ex.Message}"));
+        }
+    }
+
+    public async Task<Result<PaymentWebhookVerificationResult>> VerifyWebhookAsync(
+        string rawPayload,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var webhookBody = JsonSerializer.Deserialize<Webhook>(rawPayload, JsonOptions);
+            if (webhookBody is null)
+            {
+                return Result<PaymentWebhookVerificationResult>.Failure(
+                    Error.Validation("Payment.InvalidWebhook", "Payload webhook không hợp lệ."));
+            }
+
+            var webhookData = await payOSClient.Webhooks.VerifyAsync(webhookBody);
+            var isSuccess = string.Equals(webhookData.Code, "00", StringComparison.OrdinalIgnoreCase);
+
+            return Result<PaymentWebhookVerificationResult>.Success(new PaymentWebhookVerificationResult(
+                OrderCode: webhookData.OrderCode,
+                Success: isSuccess,
+                GatewayStatus: isSuccess ? "PAID" : "CANCELLED"));
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Lỗi xác thực chữ ký webhook PayOS.");
+            return Result<PaymentWebhookVerificationResult>.Failure(
+                Error.Validation("Payment.WebhookVerificationFailed", ex.Message));
         }
     }
 }

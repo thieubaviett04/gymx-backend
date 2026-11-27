@@ -1,6 +1,7 @@
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Members.DTOs.Response;
+using GymX.Application.Modules.Payments.DTOs;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
 using GymX.Domain.Constants.Finance;
@@ -15,6 +16,7 @@ public class RegisterMemberPackageCommandHandler(
     IMemberPackageRepository memberPackageRepository,
     IPackageRepository packageRepository,
     IInvoiceRepository invoiceRepository,
+    IPaymentService paymentService,
     ICurrentUserService currentUserService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<RegisterMemberPackageCommand, Result<MemberPackageDetailDto>>
@@ -54,7 +56,6 @@ public class RegisterMemberPackageCommandHandler(
         var effectivePrice = command.Price ?? package.Price;
 
         var currentUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : (Guid?)null;
-
         var memberPackage = MemberPackage.Create(
             member.Id,
             package.Id,
@@ -63,7 +64,6 @@ public class RegisterMemberPackageCommandHandler(
             endDate,
             null,
             currentUserId);
-        memberPackage.Activate();
 
         var memberDetail = await memberRepository.GetMemberDetailByIdAsync(member.Id, cancellationToken);
         var customerName = memberDetail?.FullName ?? member.MemberCode;
@@ -72,30 +72,75 @@ public class RegisterMemberPackageCommandHandler(
         var nowUtc = DateTime.UtcNow;
         var invoiceDate = DateOnly.FromDateTime(nowUtc);
         var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(invoiceDate, cancellationToken);
+        var referenceType = await PaymentGatewayHelper.ResolvePackageReferenceTypeAsync(packageRepository, package, cancellationToken);
 
-        var invoice = Invoice.CreatePaid(
-            invoiceNumber,
-            InvoiceReferenceType.Package,
-            memberPackage.Id,
-            effectivePrice,
-            effectivePrice,
-            nowUtc,
-            member.Id,
-            customerName,
-            customerPhone,
-            currentUserId);
+        var isOnlineGateway = PaymentGatewayHelper.IsOnlineGateway(command.PaymentMethod);
+        PaymentGatewayInfoDto? paymentInfo = null;
+        Invoice invoice;
+        Payment payment;
 
-        var paymentMethod = !string.IsNullOrWhiteSpace(command.PaymentMethod)
-            ? command.PaymentMethod.Trim()
-            : PaymentMethodType.Cash;
+        if (isOnlineGateway)
+        {
+            var orderCode = OrderCodeGenerator.NextOrderCode();
+            var gatewayResult = await paymentService.CreatePaymentLinkAsync(
+                new CreatePaymentRequest(
+                    OrderCode: orderCode,
+                    Amount: effectivePrice,
+                    Description: $"DK goi {package.PackageCode}",
+                    BuyerName: customerName,
+                    BuyerEmail: memberDetail?.Email,
+                    BuyerPhone: customerPhone),
+                cancellationToken);
 
-        var payment = Payment.CreateSuccess(
-            invoice.Id,
-            paymentMethod,
-            effectivePrice,
-            nowUtc,
-            $"PAY-{invoiceNumber}",
-            currentUserId);
+            if (!gatewayResult.IsSuccess)
+            {
+                return Result.Failure<MemberPackageDetailDto>(gatewayResult.Error);
+            }
+
+            invoice = Invoice.Create(
+                invoiceNumber,
+                referenceType,
+                memberPackage.Id,
+                effectivePrice,
+                effectivePrice,
+                member.Id,
+                customerName,
+                customerPhone,
+                currentUserId);
+
+            payment = Payment.Create(
+                invoice.Id,
+                PaymentMethodType.VietQr,
+                effectivePrice,
+                orderCode.ToString(),
+                currentUserId);
+
+            paymentInfo = PaymentGatewayHelper.ToInfoDto(gatewayResult.Value, invoice, effectivePrice);
+        }
+        else
+        {
+            memberPackage.Activate();
+
+            invoice = Invoice.CreatePaid(
+                invoiceNumber,
+                referenceType,
+                memberPackage.Id,
+                effectivePrice,
+                effectivePrice,
+                nowUtc,
+                member.Id,
+                customerName,
+                customerPhone,
+                currentUserId);
+
+            payment = Payment.CreateSuccess(
+                invoice.Id,
+                PaymentMethodType.Cash,
+                effectivePrice,
+                nowUtc,
+                $"PAY-{invoiceNumber}",
+                currentUserId);
+        }
 
         await unitOfWork.ExecuteInTransactionAsync(async () =>
         {
@@ -118,7 +163,8 @@ public class RegisterMemberPackageCommandHandler(
             UsedSessions = memberPackage.UsedSessions,
             RemainingSessions = memberPackage.RemainingCheckins,
             Price = memberPackage.PriceAtPurchase,
-            CreatedDate = memberPackage.CreatedDate
+            CreatedDate = memberPackage.CreatedDate,
+            PaymentInfo = paymentInfo
         });
     }
 }

@@ -87,14 +87,23 @@ namespace GymX.Infrastructure
                 client.Timeout = TimeSpan.FromSeconds(30);
             });
 
-            // PayOS Payment Gateway
-            services.Configure<GymX.Infrastructure.Options.PayOSOptions>(configuration.GetSection(GymX.Infrastructure.Options.PayOSOptions.SectionName));
-            services.AddSingleton<PayOSClient>(sp =>
+            var payOsSection = configuration.GetSection(GymX.Infrastructure.Options.PayOSOptions.SectionName);
+            services.Configure<GymX.Infrastructure.Options.PayOSOptions>(payOsSection);
+            var useSandbox = payOsSection.GetValue<bool>(nameof(GymX.Infrastructure.Options.PayOSOptions.UseSandbox));
+
+            if (useSandbox)
             {
-                var opts = sp.GetRequiredService<IOptions<GymX.Infrastructure.Options.PayOSOptions>>().Value;
-                return new PayOSClient(opts.ClientId, opts.ApiKey, opts.ChecksumKey);
-            });
-            services.AddScoped<IPaymentService, PaymentService>();
+                services.AddScoped<IPaymentService, SandboxPaymentService>();
+            }
+            else
+            {
+                services.AddSingleton<PayOSClient>(sp =>
+                {
+                    var opts = sp.GetRequiredService<IOptions<GymX.Infrastructure.Options.PayOSOptions>>().Value;
+                    return new PayOSClient(opts.ClientId, opts.ApiKey, opts.ChecksumKey);
+                });
+                services.AddScoped<IPaymentService, PaymentService>();
+            }
 
             return services;
         }

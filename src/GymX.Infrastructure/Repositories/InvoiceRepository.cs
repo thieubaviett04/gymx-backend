@@ -35,6 +35,20 @@ public class InvoiceRepository(ApplicationDbContext context) : IInvoiceRepositor
         await context.Payments.AddAsync(payment, cancellationToken);
     }
 
+    public async Task<Payment?> GetPaymentByGatewayRefAsync(string gatewayTransactionRef, CancellationToken cancellationToken = default)
+    {
+        return await context.Payments
+            .OrderByDescending(payment => payment.CreatedDate)
+            .FirstOrDefaultAsync(payment => payment.GatewayTransactionRef == gatewayTransactionRef, cancellationToken);
+    }
+
+    public async Task<Payment?> GetPaymentByInvoiceIdAsync(Guid invoiceId, CancellationToken cancellationToken = default)
+    {
+        return await context.Payments
+            .OrderByDescending(payment => payment.CreatedDate)
+            .FirstOrDefaultAsync(payment => payment.InvoiceId == invoiceId, cancellationToken);
+    }
+
     public async Task<string> GenerateNextInvoiceNumberAsync(DateOnly date, CancellationToken cancellationToken = default)
     {
         var codePrefix = $"INV-{date:yyyyMMdd}-";
