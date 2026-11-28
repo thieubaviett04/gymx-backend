@@ -1,6 +1,7 @@
 using GymX.Application.Modules.Trainers.Commands.UpdateMyTrainerProfile;
 using GymX.Application.Modules.Trainers.DTOs.Request;
 using GymX.Application.Modules.Trainers.Queries.GetMyTrainerProfile;
+using GymX.Application.Modules.Trainers.Queries.GetTrainers;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -12,6 +13,13 @@ namespace GymX.Api.Controllers.TrainersController
     [Authorize]
     public class TrainersController(ISender sender) : ControllerBase
     {
+        [HttpGet]
+        public async Task<IActionResult> GetTrainers([FromQuery] string? search, CancellationToken cancellationToken = default)
+        {
+            var result = await sender.Send(new GetTrainersQuery(search), cancellationToken);
+            return Ok(new { success = true, data = result.Value });
+        }
+
         [HttpGet("me")]
         public async Task<IActionResult> GetMyTrainerProfile(CancellationToken cancellationToken)
         {
