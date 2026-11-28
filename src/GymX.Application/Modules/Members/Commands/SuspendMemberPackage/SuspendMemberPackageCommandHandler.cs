@@ -32,8 +32,20 @@ public class SuspendMemberPackageCommandHandler(
                 Error.Conflict("MemberPackage.NotActive", "Chỉ có thể bảo lưu gói tập đang trong trạng thái hiệu lực."));
         }
 
-        var suspendedUntil = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(command.FreezeDays);
-        memberPackage.Suspend(suspendedUntil, command.Reason);
+        var vnToday = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        var freezeStartDate = command.FreezeStartDate ?? vnToday;
+        var suspendedUntil = freezeStartDate.AddDays(command.FreezeDays);
+        var ticketCode = string.IsNullOrWhiteSpace(command.TicketCode)
+            ? $"BL-{vnToday:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}"
+            : command.TicketCode;
+
+        memberPackage.Suspend(
+            suspendedUntil,
+            command.Reason,
+            freezeStartDate,
+            command.FreezeFee,
+            ticketCode,
+            command.Note);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
@@ -53,9 +65,12 @@ public class SuspendMemberPackageCommandHandler(
             RemainingSessions = memberPackage.RemainingCheckins,
             Price = memberPackage.PriceAtPurchase,
             FrozenDays = command.FreezeDays,
-            FrozenFrom = DateTime.UtcNow.ToString("yyyy-MM-dd"),
+            FrozenFrom = freezeStartDate.ToString("yyyy-MM-dd"),
             FrozenUntil = suspendedUntil.ToString("yyyy-MM-dd"),
             FreezeReason = command.Reason,
+            FreezeFee = command.FreezeFee,
+            LastTicketCode = ticketCode,
+            Note = memberPackage.NoteForAdmin,
             CreatedDate = memberPackage.CreatedDate
         });
     }

@@ -359,6 +359,18 @@ public class FakeMemberPackageRepo : IMemberPackageRepository
         return Task.FromResult(pkg);
     }
 
+    public Task<PagedResult<AdminMemberPackageSummaryDto>> GetMemberPackagesPagedAsync(
+        string? search,
+        string? status,
+        int? expiringInDays,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(new PagedResult<AdminMemberPackageSummaryDto>([], 0, page, pageSize));
+
+    public Task<AdminMemberPackageDetailDto?> GetAdminMemberPackageDetailAsync(Guid id, CancellationToken cancellationToken = default)
+        => Task.FromResult<AdminMemberPackageDetailDto?>(null);
+
     public Task<MemberPackage?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var pkg = SavedMemberPackages.FirstOrDefault(p => p.Id == id);

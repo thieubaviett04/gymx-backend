@@ -7,6 +7,8 @@ using GymX.Application.Modules.Members.Commands.SuspendMemberPackage;
 using GymX.Application.Modules.Members.Commands.TransferMemberPackage;
 using GymX.Application.Modules.Members.Commands.UpdateMember;
 using GymX.Application.Modules.Members.DTOs.Request;
+using GymX.Application.Modules.Members.Queries.GetAdminMemberPackageDetail;
+using GymX.Application.Modules.Members.Queries.GetAdminMemberPackages;
 using GymX.Application.Modules.Members.Queries.GetMemberCheckins;
 using GymX.Application.Modules.Members.Queries.GetMemberDetail;
 using GymX.Application.Modules.Members.Queries.GetMemberPackages;
@@ -25,6 +27,42 @@ namespace GymX.Api.Controllers.MembersController;
 [Authorize(Roles = $"{RoleCode.Admin},{RoleCode.Receptionist}")]
 public class AdminMembersController(ISender sender) : ControllerBase
 {
+    [HttpGet("/api/v1/admin/member-packages")]
+    public async Task<IActionResult> GetAllMemberPackages(
+        [FromQuery] string? search,
+        [FromQuery] string? status,
+        [FromQuery] int? expiringInDays,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(
+            new GetAdminMemberPackagesQuery(search, status, expiringInDays, page, pageSize),
+            cancellationToken);
+
+        return result.IsSuccess
+            ? Ok(new { success = true, data = result.Value })
+            : BadRequest(new { error = result.Error });
+    }
+
+    [HttpGet("/api/v1/admin/member-packages/{id:guid}")]
+    public async Task<IActionResult> GetMemberPackageDetail(
+        [FromRoute] Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(new GetAdminMemberPackageDetailQuery(id), cancellationToken);
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value });
+        }
+
+        return result.Error.Code switch
+        {
+            "MemberPackage.NotFound" => NotFound(new { error = result.Error }),
+            _ => BadRequest(new { error = result.Error })
+        };
+    }
+
     [HttpGet]
     public async Task<IActionResult> GetMembers(
         [FromQuery] string? search,

@@ -6,4 +6,8 @@ public class TransferPackageRequest
     public decimal? TransferFee { get; set; }
     public string? PaymentMethod { get; set; }
     public string? Note { get; set; }
+    public string? TicketCode { get; set; }
+    public string? NewContractNumber { get; set; }
+    public DateOnly? TransferDate { get; set; }
+    public string? FeePayer { get; set; }
 }

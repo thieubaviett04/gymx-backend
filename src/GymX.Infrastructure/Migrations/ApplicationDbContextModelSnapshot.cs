@@ -1151,13 +1151,45 @@ namespace GymX.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<int>("BonusDays")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("BonusMonths")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly?>("ContractDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("ContractNumber")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
                     b.Property<string>("CreatedBy")
                         .HasColumnType("text");
 
                     b.Property<DateTime>("CreatedDate")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateOnly?>("CustomerSignedDate")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("DiscountAmount")
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal>("DiscountPercent")
+                        .HasColumnType("numeric(5,2)");
+
                     b.Property<DateOnly>("EndDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("FeePayer")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<decimal?>("FreezeFee")
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<DateOnly?>("FreezeStartDate")
                         .HasColumnType("date");
 
                     b.Property<string>("LastModifiedBy")
@@ -1165,6 +1197,10 @@ namespace GymX.Infrastructure.Migrations
 
                     b.Property<DateTime?>("LastModifiedDate")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LastTicketCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
 
                     b.Property<Guid>("MemberId")
                         .HasColumnType("uuid");
@@ -1185,6 +1221,9 @@ namespace GymX.Infrastructure.Migrations
                     b.Property<int?>("RemainingCheckins")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("SalesEmployeeId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateOnly>("StartDate")
                         .HasColumnType("date");
 
@@ -1200,8 +1239,18 @@ namespace GymX.Infrastructure.Migrations
                     b.Property<DateOnly?>("SuspendedUntil")
                         .HasColumnType("date");
 
+                    b.Property<string>("Terms")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
                     b.Property<int?>("TotalSessions")
                         .HasColumnType("integer");
+
+                    b.Property<Guid?>("TrainerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("TransferFee")
+                        .HasColumnType("numeric(12,2)");
 
                     b.Property<DateTime?>("TransferredAt")
                         .HasColumnType("timestamp with time zone");
@@ -1214,7 +1263,11 @@ namespace GymX.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ContractNumber");
+
                     b.HasIndex("PackageId");
+
+                    b.HasIndex("TrainerId");
 
                     b.HasIndex("MemberId", "Status");
 
@@ -2246,6 +2299,11 @@ namespace GymX.Infrastructure.Migrations
                         .HasForeignKey("PackageId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("GymX.Domain.Entities.Employees.Trainer", null)
+                        .WithMany()
+                        .HasForeignKey("TrainerId")
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Member");
 

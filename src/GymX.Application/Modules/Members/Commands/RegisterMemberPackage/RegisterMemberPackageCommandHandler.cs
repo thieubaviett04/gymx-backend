@@ -18,7 +18,8 @@ public class RegisterMemberPackageCommandHandler(
     IInvoiceRepository invoiceRepository,
     IPaymentService paymentService,
     ICurrentUserService currentUserService,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    ITrainerRepository? trainerRepository = null)
     : IRequestHandler<RegisterMemberPackageCommand, Result<MemberPackageDetailDto>>
 {
     public async Task<Result<MemberPackageDetailDto>> Handle(
@@ -52,10 +53,29 @@ public class RegisterMemberPackageCommandHandler(
         var durationDays = package.DurationDays > 0
             ? package.DurationDays
             : (package.DurationMonths > 0 ? package.DurationMonths * 30 : 30);
-        var endDate = command.StartDate.AddDays(durationDays);
-        var effectivePrice = command.Price ?? package.Price;
+        var endDate = command.StartDate
+            .AddMonths(Math.Max(0, command.BonusMonths))
+            .AddDays(durationDays + Math.Max(0, command.BonusDays));
+
+        var basePrice = command.Price ?? package.Price;
+        var discountByPercent = Math.Round(basePrice * (Math.Clamp(command.DiscountPercent, 0m, 100m) / 100m), 0);
+        var effectivePrice = Math.Max(0m, basePrice - discountByPercent - Math.Max(0m, command.DiscountAmount));
 
         var currentUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : (Guid?)null;
+        if (command.TrainerId.HasValue && trainerRepository is not null)
+        {
+            var trainer = await trainerRepository.GetByIdAsync(command.TrainerId.Value, cancellationToken);
+            if (trainer is null)
+            {
+                return Result.Failure<MemberPackageDetailDto>(
+                    Error.NotFound("Trainer.NotFound", "Không tìm thấy huấn luyện viên (PT)."));
+            }
+        }
+
+        var contractNumber = string.IsNullOrWhiteSpace(command.ContractNumber)
+            ? $"HD-{vnToday:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}"
+            : command.ContractNumber;
+
         var memberPackage = MemberPackage.Create(
             member.Id,
             package.Id,
@@ -63,7 +83,20 @@ public class RegisterMemberPackageCommandHandler(
             command.StartDate,
             endDate,
             null,
-            currentUserId);
+            currentUserId,
+            trainerId: command.TrainerId);
+
+        memberPackage.SetContractMetadata(
+            contractNumber,
+            command.ContractDate ?? vnToday,
+            Math.Clamp(command.DiscountPercent, 0m, 100m),
+            Math.Max(0m, command.DiscountAmount),
+            Math.Max(0, command.BonusMonths),
+            Math.Max(0, command.BonusDays),
+            command.SalesEmployeeId ?? currentUserId,
+            command.CustomerSignedDate,
+            command.Terms,
+            command.Note);
 
         var memberDetail = await memberRepository.GetMemberDetailByIdAsync(member.Id, cancellationToken);
         var customerName = memberDetail?.FullName ?? member.MemberCode;
@@ -164,6 +197,17 @@ public class RegisterMemberPackageCommandHandler(
             UsedSessions = memberPackage.UsedSessions,
             RemainingSessions = memberPackage.RemainingCheckins,
             Price = memberPackage.PriceAtPurchase,
+            TrainerId = memberPackage.TrainerId,
+            ContractNumber = memberPackage.ContractNumber,
+            ContractDate = memberPackage.ContractDate?.ToString("yyyy-MM-dd"),
+            DiscountPercent = memberPackage.DiscountPercent,
+            DiscountAmount = memberPackage.DiscountAmount,
+            BonusMonths = memberPackage.BonusMonths,
+            BonusDays = memberPackage.BonusDays,
+            SalesEmployeeId = memberPackage.SalesEmployeeId,
+            CustomerSignedDate = memberPackage.CustomerSignedDate?.ToString("yyyy-MM-dd"),
+            Terms = memberPackage.Terms,
+            Note = memberPackage.NoteForAdmin,
             CreatedDate = memberPackage.CreatedDate,
             PaymentInfo = paymentInfo
         });

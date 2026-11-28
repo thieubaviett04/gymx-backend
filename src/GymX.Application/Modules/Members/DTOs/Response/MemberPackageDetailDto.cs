@@ -21,6 +21,23 @@ public class MemberPackageDetailDto
     public string? FreezeReason { get; set; }
     public string? TransferredToMemberId { get; set; }
     public string? TransferredToMemberName { get; set; }
+    public Guid? TrainerId { get; set; }
+    public string? TrainerName { get; set; }
+    public string? ContractNumber { get; set; }
+    public string? ContractDate { get; set; }
+    public decimal DiscountPercent { get; set; }
+    public decimal DiscountAmount { get; set; }
+    public int BonusMonths { get; set; }
+    public int BonusDays { get; set; }
+    public Guid? SalesEmployeeId { get; set; }
+    public string? SalesEmployeeName { get; set; }
+    public string? CustomerSignedDate { get; set; }
+    public string? Terms { get; set; }
+    public decimal? FreezeFee { get; set; }
+    public string? LastTicketCode { get; set; }
+    public decimal? TransferFee { get; set; }
+    public string? FeePayer { get; set; }
+    public string? Note { get; set; }
     public DateTime CreatedDate { get; set; }
     public PaymentGatewayInfoDto? PaymentInfo { get; set; }
 }

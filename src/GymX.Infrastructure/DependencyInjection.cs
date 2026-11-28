@@ -89,21 +89,12 @@ namespace GymX.Infrastructure
 
             var payOsSection = configuration.GetSection(GymX.Infrastructure.Options.PayOSOptions.SectionName);
             services.Configure<GymX.Infrastructure.Options.PayOSOptions>(payOsSection);
-            var useSandbox = payOsSection.GetValue<bool>(nameof(GymX.Infrastructure.Options.PayOSOptions.UseSandbox));
-
-            if (useSandbox)
+            services.AddSingleton<PayOSClient>(sp =>
             {
-                services.AddScoped<IPaymentService, SandboxPaymentService>();
-            }
-            else
-            {
-                services.AddSingleton<PayOSClient>(sp =>
-                {
-                    var opts = sp.GetRequiredService<IOptions<GymX.Infrastructure.Options.PayOSOptions>>().Value;
-                    return new PayOSClient(opts.ClientId, opts.ApiKey, opts.ChecksumKey);
-                });
-                services.AddScoped<IPaymentService, PaymentService>();
-            }
+                var opts = sp.GetRequiredService<IOptions<GymX.Infrastructure.Options.PayOSOptions>>().Value;
+                return new PayOSClient(opts.ClientId, opts.ApiKey, opts.ChecksumKey);
+            });
+            services.AddScoped<IPaymentService, PaymentService>();
 
             services.AddHostedService<ExpiredPaymentCleanupService>();
 
