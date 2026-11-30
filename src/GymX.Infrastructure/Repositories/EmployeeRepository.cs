@@ -1,6 +1,7 @@
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Employees.DTOs.Response;
 using GymX.Domain.Common.Models;
+using GymX.Domain.Constants;
 using GymX.Domain.Entities.Employees;
 using GymX.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -107,7 +108,7 @@ public class EmployeeRepository(ApplicationDbContext context) : GenericRepositor
             combinedQuery = combinedQuery.Where(x =>
                 x.Employee.EmployeeCode.ToLower().Contains(keyword) ||
                 x.User.FullName.ToLower().Contains(keyword) ||
-                x.User.Email.ToLower().Contains(keyword) ||
+                (x.User.Email != null && x.User.Email.ToLower().Contains(keyword)) ||
                 (x.User.PhoneNumber != null && x.User.PhoneNumber.Contains(keyword)) ||
                 (x.Employee.NationalId != null && x.Employee.NationalId.Contains(keyword)));
         }
@@ -124,7 +125,7 @@ public class EmployeeRepository(ApplicationDbContext context) : GenericRepositor
                 UserId = x.User.Id,
                 EmployeeCode = x.Employee.EmployeeCode,
                 FullName = x.User.FullName,
-                Email = x.User.Email,
+                Email = x.User.Email ?? string.Empty,
                 PhoneNumber = x.User.PhoneNumber,
                 NationalId = x.Employee.NationalId,
                 Position = x.Employee.Position,
@@ -135,7 +136,8 @@ public class EmployeeRepository(ApplicationDbContext context) : GenericRepositor
                 TrainerSpecialization = x.SpecializationName,
                 TrainerExperienceYears = x.Trainer != null ? (short?)x.Trainer.ExperienceYears : null,
                 TrainerPricePerSession = x.Trainer != null ? (decimal?)x.Trainer.PricePerSession : null,
-                CreatedDate = x.Employee.CreatedDate
+                CreatedDate = x.Employee.CreatedDate,
+                HasFaceEnrolled = Context.FaceData.Any(f => f.UserId == x.User.Id && f.Status == "ACTIVE" && f.ExternalFaceId != null)
             })
             .ToListAsync(cancellationToken);
 
@@ -157,7 +159,7 @@ public class EmployeeRepository(ApplicationDbContext context) : GenericRepositor
                 UserId = u.Id,
                 EmployeeCode = e.EmployeeCode,
                 FullName = u.FullName,
-                Email = u.Email,
+                Email = u.Email ?? string.Empty,
                 PhoneNumber = u.PhoneNumber,
                 NationalId = e.NationalId,
                 Gender = u.Gender,
@@ -184,5 +186,13 @@ public class EmployeeRepository(ApplicationDbContext context) : GenericRepositor
             };
 
         return await query.FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<List<Employee>> GetActiveByIdsAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken = default)
+    {
+        var idList = ids.ToList();
+        return await DbSet
+            .Where(e => idList.Contains(e.Id) && !e.IsDeleted && e.EmploymentStatus == EmployeeStatus.Active)
+            .ToListAsync(cancellationToken);
     }
 }

@@ -27,7 +27,7 @@ namespace GymX.Infrastructure.Persistence.Configurations
                 .IsUnique()
                 .HasFilter("\"IsDeleted\" = false");
 
-            builder.Property(u => u.Email).IsRequired().HasMaxLength(255);
+            builder.Property(u => u.Email).IsRequired(false).HasMaxLength(255);
             builder.Property(u => u.PasswordHash).HasMaxLength(255);
             builder.Property(u => u.GoogleId).HasMaxLength(255);
             builder.Property(u => u.FullName).IsRequired().HasMaxLength(150);

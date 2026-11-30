@@ -133,7 +133,7 @@ public class UserRepository(ApplicationDbContext context) : GenericRepository<Us
         return new UserProfileDto
         {
             Id = user.Id,
-            Email = user.Email,
+            Email = user.Email ?? string.Empty,
             FullName = user.FullName,
             PhoneNumber = user.PhoneNumber,
             Gender = user.Gender,

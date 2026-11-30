@@ -30,6 +30,25 @@ public class DayTicket : EntityAuditBase
         };
     }
 
+    public static DayTicket CreatePendingPayment(Guid soldBy, decimal priceAtPurchase, DateOnly ticketDate, Guid? memberId = null, string? guestName = null, string? guestPhone = null)
+    {
+        return new DayTicket
+        {
+            SoldBy = soldBy,
+            PriceAtPurchase = priceAtPurchase,
+            TicketDate = ticketDate,
+            MemberId = memberId,
+            GuestName = guestName,
+            GuestPhone = guestPhone,
+            Status = TicketStatus.PendingPayment
+        };
+    }
+
+    public void Activate()
+    {
+        Status = TicketStatus.Active;
+    }
+
     public void MarkAsUsed()
     {
         Status = TicketStatus.Used;

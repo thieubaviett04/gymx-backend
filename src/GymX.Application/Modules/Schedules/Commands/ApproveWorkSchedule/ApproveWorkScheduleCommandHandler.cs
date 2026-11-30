@@ -1,0 +1,64 @@
+using GymX.Application.Common.Interfaces;
+using GymX.Application.Common.Interfaces.Repositories;
+using GymX.Application.Modules.Schedules.DTOs.Response;
+using GymX.Domain.Common.Models;
+using GymX.Domain.Constants;
+using GymX.Domain.Entities.Attendance;
+using MediatR;
+
+namespace GymX.Application.Modules.Schedules.Commands.ApproveWorkSchedule;
+
+public class ApproveWorkScheduleCommandHandler(
+    IWorkScheduleRepository workScheduleRepository,
+    IGenericRepository<ShiftDefinition> shiftRepository,
+    IUnitOfWork unitOfWork)
+    : IRequestHandler<ApproveWorkScheduleCommand, Result<WorkScheduleStatusDto>>
+{
+    public async Task<Result<WorkScheduleStatusDto>> Handle(
+        ApproveWorkScheduleCommand command,
+        CancellationToken cancellationToken)
+    {
+        var schedule = await workScheduleRepository.GetByIdAsync(command.ScheduleId, cancellationToken);
+        if (schedule is null)
+        {
+            return Result.Failure<WorkScheduleStatusDto>(
+                Error.NotFound("Schedule.NotFound", "Không tìm thấy ca làm việc."));
+        }
+
+        if (schedule.Status == ScheduleStatus.Approved)
+        {
+            return Result.Success(new WorkScheduleStatusDto
+            {
+                Id = schedule.Id,
+                Status = schedule.Status
+            });
+        }
+
+        if (schedule.Status != ScheduleStatus.Registered)
+        {
+            return Result.Failure<WorkScheduleStatusDto>(
+                Error.Conflict("Schedule.NotPending", "Chỉ có thể duyệt ca làm việc đang ở trạng thái chờ duyệt."));
+        }
+
+        var shift = await shiftRepository.GetByIdAsync(schedule.ShiftId, cancellationToken);
+        var maxEmployees = shift?.MaxEmployees ?? 5;
+
+        var approvedCount = await workScheduleRepository.CountApprovedByShiftAndDateAsync(
+            schedule.ShiftId, schedule.WorkDate, cancellationToken);
+
+        if (approvedCount >= maxEmployees)
+        {
+            return Result.Failure<WorkScheduleStatusDto>(
+                Error.Conflict("Schedule.ShiftFull", "Ca làm việc đã đủ số lượng nhân sự tối đa theo quy định."));
+        }
+
+        schedule.Approve(command.ApprovedBy);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return Result.Success(new WorkScheduleStatusDto
+        {
+            Id = schedule.Id,
+            Status = schedule.Status
+        });
+    }
+}

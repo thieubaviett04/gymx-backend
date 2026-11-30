@@ -39,7 +39,7 @@ public class ResetPasswordCommandHandler(
 
         return Result.Success(new ResetPasswordResponse
         {
-            Email = user.Email,
+            Email = user.Email ?? string.Empty,
             Message = "Đặt lại mật khẩu thành công"
         });
     }

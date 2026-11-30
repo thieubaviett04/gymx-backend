@@ -43,7 +43,7 @@ namespace GymX.Infrastructure
                         maxRetryDelay: TimeSpan.FromSeconds(30),
                         errorCodesToAdd: null);
                 });
-                
+                options.ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
             });
             services.AddScoped<IApplicationDbContext>(sp =>
                 sp.GetRequiredService<ApplicationDbContext>());
@@ -53,7 +53,11 @@ namespace GymX.Infrastructure
             services.AddScoped<IUserRepository, UserRepository>();
             services.AddScoped<IRoleRepository, RoleRepository>();
             services.AddScoped<IMemberRepository, MemberRepository>();
+            services.AddScoped<IMemberPackageRepository, MemberPackageRepository>();
+            services.AddScoped<IDayTicketRepository, DayTicketRepository>();
+            services.AddScoped<IWorkScheduleRepository, WorkScheduleRepository>();
             services.AddScoped<IEmployeeRepository, EmployeeRepository>();
+            services.AddScoped<IFaceDataRepository, FaceDataRepository>();
             services.AddScoped<ITrainerRepository, TrainerRepository>();
             services.AddScoped<IPackageCategoryRepository, PackageCategoryRepository>();
             services.AddScoped<IPackageRepository, PackageRepository>();
@@ -63,6 +67,9 @@ namespace GymX.Infrastructure
             services.AddScoped<IInvoiceRepository, InvoiceRepository>();
             services.AddScoped<ISalaryFormulaRepository, SalaryFormulaRepository>();
             services.AddScoped<IPayrollRepository, PayrollRepository>();
+            services.AddScoped<IPayrollBonusRepository, PayrollBonusRepository>();
+            services.AddScoped<IKpiTemplateRepository, KpiTemplateRepository>();
+            services.AddScoped<IEmployeeKpiRepository, EmployeeKpiRepository>();
             services.AddScoped<IFinancialAnalyticsRepository, FinancialAnalyticsRepository>();
             services.AddScoped<INotificationRepository, NotificationRepository>();
             services.AddScoped<INotificationService, NotificationService>();
@@ -80,14 +87,16 @@ namespace GymX.Infrastructure
                 client.Timeout = TimeSpan.FromSeconds(30);
             });
 
-            // PayOS Payment Gateway
-            services.Configure<GymX.Infrastructure.Options.PayOSOptions>(configuration.GetSection(GymX.Infrastructure.Options.PayOSOptions.SectionName));
+            var payOsSection = configuration.GetSection(GymX.Infrastructure.Options.PayOSOptions.SectionName);
+            services.Configure<GymX.Infrastructure.Options.PayOSOptions>(payOsSection);
             services.AddSingleton<PayOSClient>(sp =>
             {
                 var opts = sp.GetRequiredService<IOptions<GymX.Infrastructure.Options.PayOSOptions>>().Value;
                 return new PayOSClient(opts.ClientId, opts.ApiKey, opts.ChecksumKey);
             });
             services.AddScoped<IPaymentService, PaymentService>();
+
+            services.AddHostedService<ExpiredPaymentCleanupService>();
 
             return services;
         }

@@ -15,7 +15,7 @@ namespace GymX.Api.Controllers.PackagesController;
 
 [ApiController]
 [Route("api/v1/admin/packages")]
-[Authorize(Policy = PolicyNames.RequireAdmin)]
+[Authorize(Roles = $"{RoleCode.Admin},{RoleCode.Receptionist}")]
 public class PackagesController(ISender sender) : ControllerBase
 {
     [HttpGet]
@@ -59,6 +59,7 @@ public class PackagesController(ISender sender) : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Policy = PolicyNames.RequireAdmin)]
     public async Task<IActionResult> CreatePackage([FromBody] CreatePackageRequest request, CancellationToken cancellationToken = default)
     {
         var result = await sender.Send(CreatePackageCommand.FromRequest(request), cancellationToken);
@@ -75,6 +76,7 @@ public class PackagesController(ISender sender) : ControllerBase
     }
 
     [HttpPut("{id:guid}")]
+    [Authorize(Policy = PolicyNames.RequireAdmin)]
     public async Task<IActionResult> UpdatePackage(
         [FromRoute] Guid id,
         [FromBody] UpdatePackageRequest request,
@@ -96,6 +98,7 @@ public class PackagesController(ISender sender) : ControllerBase
     }
 
     [HttpDelete("{id:guid}")]
+    [Authorize(Policy = PolicyNames.RequireAdmin)]
     public async Task<IActionResult> DeletePackage([FromRoute] Guid id, CancellationToken cancellationToken = default)
     {
         var result = await sender.Send(new DeletePackageCommand(id), cancellationToken);
@@ -114,6 +117,7 @@ public class PackagesController(ISender sender) : ControllerBase
     }
 
     [HttpPatch("{id:guid}/discontinue")]
+    [Authorize(Policy = PolicyNames.RequireAdmin)]
     public async Task<IActionResult> DiscontinuePackage([FromRoute] Guid id, CancellationToken cancellationToken = default)
     {
         var result = await sender.Send(new DiscontinuePackageCommand(id), cancellationToken);

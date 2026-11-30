@@ -68,7 +68,7 @@ namespace GymX.Application.Modules.Auth.Commands.Login
                 ExpiresAt = jwtResult.AccessTokenExpiresIn,
                 Roles = roles,
                 UserId = user.Id,
-                Email = user.Email,
+                Email = user.Email ?? string.Empty,
                 FullName = user.FullName,
                 AvatarUrl = user.AvatarUrl
             });

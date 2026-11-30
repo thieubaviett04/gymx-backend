@@ -32,9 +32,21 @@ public class MemberPackageConfiguration : IEntityTypeConfiguration<MemberPackage
         builder.ToTable("member_packages");
         
         builder.HasIndex(m => new { m.MemberId, m.Status });
+        builder.HasIndex(m => m.TrainerId);
+        builder.HasIndex(m => m.ContractNumber);
 
         builder.Property(m => m.Status).IsRequired().HasMaxLength(30);
         builder.Property(m => m.PriceAtPurchase).HasColumnType("numeric(12,2)");
+        builder.Property(m => m.DiscountPercent).HasColumnType("numeric(5,2)");
+        builder.Property(m => m.DiscountAmount).HasColumnType("numeric(12,2)");
+        builder.Property(m => m.FreezeFee).HasColumnType("numeric(12,2)");
+        builder.Property(m => m.TransferFee).HasColumnType("numeric(12,2)");
+        builder.Property(m => m.ContractNumber).HasMaxLength(50);
+        builder.Property(m => m.LastTicketCode).HasMaxLength(50);
+        builder.Property(m => m.FeePayer).HasMaxLength(20);
+        builder.Property(m => m.Terms).HasMaxLength(2000);
+        builder.Property(m => m.SuspendedReason).HasMaxLength(500);
+        builder.Property(m => m.NoteForAdmin).HasMaxLength(500);
 
         builder.HasOne(m => m.Member)
             .WithMany()
@@ -45,6 +57,11 @@ public class MemberPackageConfiguration : IEntityTypeConfiguration<MemberPackage
             .WithMany()
             .HasForeignKey(m => m.PackageId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<GymX.Domain.Entities.Employees.Trainer>()
+            .WithMany()
+            .HasForeignKey(m => m.TrainerId)
+            .OnDelete(DeleteBehavior.SetNull);
     }
 }
 

@@ -94,6 +94,7 @@ public class FinancialAnalyticsRepository(ApplicationDbContext context) : IFinan
 
         return new RevenueAnalyticsDto
         {
+            HasData = totalTransactions > 0 || totalExpense > 0,
             Summary = summary,
             ChartData = chartData,
             CategoryBreakdown = categoryBreakdown
@@ -210,7 +211,7 @@ public class FinancialAnalyticsRepository(ApplicationDbContext context) : IFinan
     {
         var slots = new List<RevenueSlotDto>();
 
-        if (period.Equals("today", StringComparison.OrdinalIgnoreCase))
+        if (period.Equals("today", StringComparison.OrdinalIgnoreCase) || startDate == endDate)
         {
             for (var hour = 6; hour <= 21; hour++)
             {
@@ -326,16 +327,20 @@ public class FinancialAnalyticsRepository(ApplicationDbContext context) : IFinan
         decimal totalRevenue)
     {
         var categoryGroups = invoices
-            .GroupBy(i => ((string)i.ReferenceType).ToUpperInvariant())
+            .GroupBy(i =>
+            {
+                var refType = (string?)i.ReferenceType;
+                return string.IsNullOrWhiteSpace(refType) ? "OTHER" : refType.Trim().ToUpperInvariant();
+            })
             .Select(group =>
             {
                 var categoryName = group.Key switch
                 {
-                    "PACKAGE" => "Gói tập hội viên",
-                    "PT_SESSION" => "Huấn luyện viên kèm riêng (PT)",
-                    "DAY_TICKET" => "Vé tập vãng lai theo ngày",
-                    "GENERAL" => "Dịch vụ phòng tập chung",
-                    _ => string.IsNullOrWhiteSpace(group.Key) ? "Nguồn thu khác" : group.Key
+                    InvoiceReferenceType.Package => "Gói tập hội viên",
+                    InvoiceReferenceType.PtSession or "PT_PACKAGE" => "Gói tập PT",
+                    InvoiceReferenceType.DayTicket => "Vé tập theo ngày",
+                    InvoiceReferenceType.General or "POS_RETAIL" or "RETAIL" or "SERVICE_FEE" or "OTHER" => "Bán lẻ & Dịch vụ khác",
+                    _ => "Bán lẻ & Dịch vụ khác"
                 };
 
                 var revenue = group.Sum(x => (decimal)x.TotalAmount);
@@ -350,16 +355,6 @@ public class FinancialAnalyticsRepository(ApplicationDbContext context) : IFinan
             })
             .OrderByDescending(x => x.Revenue)
             .ToList();
-
-        if (categoryGroups.Count == 0)
-        {
-            categoryGroups.Add(new CategoryBreakdownDto
-            {
-                CategoryName = "Chưa có dữ liệu",
-                Revenue = 0m,
-                Percentage = 0.0
-            });
-        }
 
         return categoryGroups;
     }
