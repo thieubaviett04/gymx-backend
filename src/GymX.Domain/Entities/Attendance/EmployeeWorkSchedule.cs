@@ -11,10 +11,15 @@ public class EmployeeWorkSchedule : EntityAuditBase
     public string Status { get; private set; } = ScheduleStatus.Registered;
     public DateTime RegisteredAt { get; private set; }
     public Guid? ApprovedBy { get; private set; }
+    public DateTime? ApprovedAt { get; private set; }
+    public Guid? RejectedBy { get; private set; }
+    public DateTime? RejectedAt { get; private set; }
+    public string? RejectionReason { get; private set; }
+    public string? Note { get; private set; }
 
     protected EmployeeWorkSchedule() { }
 
-    public static EmployeeWorkSchedule Create(Guid employeeId, Guid shiftId, DateOnly workDate)
+    public static EmployeeWorkSchedule Create(Guid employeeId, Guid shiftId, DateOnly workDate, string? note = null)
     {
         return new EmployeeWorkSchedule
         {
@@ -22,7 +27,8 @@ public class EmployeeWorkSchedule : EntityAuditBase
             ShiftId = shiftId,
             WorkDate = workDate,
             Status = ScheduleStatus.Registered,
-            RegisteredAt = DateTime.UtcNow
+            RegisteredAt = DateTime.UtcNow,
+            Note = note
         };
     }
 
@@ -30,6 +36,15 @@ public class EmployeeWorkSchedule : EntityAuditBase
     {
         Status = ScheduleStatus.Approved;
         ApprovedBy = approvedBy;
+        ApprovedAt = DateTime.UtcNow;
+    }
+
+    public void Reject(Guid rejectedBy, string? reason)
+    {
+        Status = ScheduleStatus.Rejected;
+        RejectedBy = rejectedBy;
+        RejectedAt = DateTime.UtcNow;
+        RejectionReason = reason;
     }
 
     public void Cancel()

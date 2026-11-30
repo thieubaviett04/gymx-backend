@@ -108,7 +108,7 @@ public class EmployeeRepository(ApplicationDbContext context) : GenericRepositor
             combinedQuery = combinedQuery.Where(x =>
                 x.Employee.EmployeeCode.ToLower().Contains(keyword) ||
                 x.User.FullName.ToLower().Contains(keyword) ||
-                x.User.Email.ToLower().Contains(keyword) ||
+                (x.User.Email != null && x.User.Email.ToLower().Contains(keyword)) ||
                 (x.User.PhoneNumber != null && x.User.PhoneNumber.Contains(keyword)) ||
                 (x.Employee.NationalId != null && x.Employee.NationalId.Contains(keyword)));
         }
@@ -125,7 +125,7 @@ public class EmployeeRepository(ApplicationDbContext context) : GenericRepositor
                 UserId = x.User.Id,
                 EmployeeCode = x.Employee.EmployeeCode,
                 FullName = x.User.FullName,
-                Email = x.User.Email,
+                Email = x.User.Email ?? string.Empty,
                 PhoneNumber = x.User.PhoneNumber,
                 NationalId = x.Employee.NationalId,
                 Position = x.Employee.Position,
@@ -159,7 +159,7 @@ public class EmployeeRepository(ApplicationDbContext context) : GenericRepositor
                 UserId = u.Id,
                 EmployeeCode = e.EmployeeCode,
                 FullName = u.FullName,
-                Email = u.Email,
+                Email = u.Email ?? string.Empty,
                 PhoneNumber = u.PhoneNumber,
                 NationalId = e.NationalId,
                 Gender = u.Gender,

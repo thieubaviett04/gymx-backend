@@ -8,7 +8,7 @@ namespace GymX.Domain.Entities.Identity
     // Entity trung tâm — hỗ trợ đăng nhập Email/Password + Google, có soft delete
     public class User : EntityAuditBase, ISoftDelete
     {
-        public string Email { get; private set; } = string.Empty;
+        public string? Email { get; private set; }
 
         // PasswordHash là null khi user chỉ dùng Google OAuth
         public string? PasswordHash { get; private set; }
@@ -32,8 +32,8 @@ namespace GymX.Domain.Entities.Identity
         public ICollection<PasswordResetToken> PasswordResetTokens { get; private set; } = [];
         protected User() { }
 
-        // Tạo user đăng ký bằng Email — status mặc định là PENDING_VERIFICATION
-        public static User CreateWithPassword(string email, string fullName, string passwordHash) =>
+        // Tạo user đăng ký bằng Email (hoặc hội viên tạo nhanh không cần Email) — status mặc định là PENDING_VERIFICATION
+        public static User CreateWithPassword(string? email, string fullName, string passwordHash) =>
             new() { Email = email, FullName = fullName, PasswordHash = passwordHash };
 
         // Tạo user qua Google — email Google đã xác thực nên set ACTIVE ngay
