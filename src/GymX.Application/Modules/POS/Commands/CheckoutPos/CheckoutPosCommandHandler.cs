@@ -1,5 +1,7 @@
+using System.Text.Json;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
+using GymX.Application.Modules.Payments.DTOs;
 using GymX.Application.Modules.POS.DTOs;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
@@ -15,6 +17,7 @@ public sealed class CheckoutPosCommandHandler(
     IDayTicketRepository dayTicketRepository,
     IMemberRepository memberRepository,
     IUserRepository userRepository,
+    IPaymentService paymentService,
     ICurrentUserService currentUserService,
     IUnitOfWork unitOfWork) : IRequestHandler<CheckoutPosCommand, Result<PosCheckoutResponse>>
 {
@@ -42,6 +45,7 @@ public sealed class CheckoutPosCommandHandler(
 
         string customerName;
         string? customerPhone;
+        string? customerEmail = null;
 
         if (string.Equals(request.CustomerType, "MEMBER", StringComparison.OrdinalIgnoreCase) && request.MemberId.HasValue)
         {
@@ -52,6 +56,7 @@ public sealed class CheckoutPosCommandHandler(
             customerPhone = !string.IsNullOrWhiteSpace(request.GuestPhone)
                 ? request.GuestPhone.Trim()
                 : member?.PhoneNumber;
+            customerEmail = member?.Email;
         }
         else
         {
@@ -63,54 +68,111 @@ public sealed class CheckoutPosCommandHandler(
 
         var nowUtc = DateTime.UtcNow;
         var invoiceDate = DateOnly.FromDateTime(nowUtc.AddHours(7));
+        var isOnlineGateway = PaymentGatewayHelper.IsOnlineGateway(request.PaymentMethod);
 
         var dayTicketsToCreate = new List<DayTicket>();
         foreach (var item in request.Items.Where(x => string.Equals(x.Category, "DAY_PASS", StringComparison.OrdinalIgnoreCase)))
         {
-            for (var i = 0; i < item.Quantity; i++)
+            for (var index = 0; index < item.Quantity; index++)
             {
-                var ticket = DayTicket.Create(
-                    soldBy: currentUserId.Value,
-                    priceAtPurchase: item.UnitPrice,
-                    ticketDate: invoiceDate,
-                    memberId: request.MemberId,
-                    guestName: customerName,
-                    guestPhone: customerPhone);
+                var ticket = isOnlineGateway
+                    ? DayTicket.CreatePendingPayment(
+                        soldBy: currentUserId.Value,
+                        priceAtPurchase: item.UnitPrice,
+                        ticketDate: invoiceDate,
+                        memberId: request.MemberId,
+                        guestName: customerName,
+                        guestPhone: customerPhone)
+                    : DayTicket.Create(
+                        soldBy: currentUserId.Value,
+                        priceAtPurchase: item.UnitPrice,
+                        ticketDate: invoiceDate,
+                        memberId: request.MemberId,
+                        guestName: customerName,
+                        guestPhone: customerPhone);
                 dayTicketsToCreate.Add(ticket);
             }
         }
 
-        var isAllDayPass = request.Items.All(x => string.Equals(x.Category, "DAY_PASS", StringComparison.OrdinalIgnoreCase));
-        var referenceType = isAllDayPass ? InvoiceReferenceType.DayTicket : InvoiceReferenceType.PosRetail;
+        var isAllDayPass = request.Items.All(item => string.Equals(item.Category, "DAY_PASS", StringComparison.OrdinalIgnoreCase));
+        var referenceType = isAllDayPass ? InvoiceReferenceType.DayTicket : InvoiceReferenceType.General;
         var referenceId = dayTicketsToCreate.Count == 1 ? dayTicketsToCreate[0].Id : Guid.NewGuid();
 
         var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(invoiceDate, cancellationToken);
 
-        var invoice = Invoice.CreatePaid(
-            invoiceNumber,
-            referenceType,
-            referenceId,
-            totalAmount,
-            totalAmount,
-            nowUtc,
-            request.MemberId,
-            customerName,
-            customerPhone,
-            currentUserId.Value);
+        var paymentMethod = PaymentGatewayHelper.NormalizePaymentMethod(request.PaymentMethod);
 
-        var paymentMethod = string.Equals(request.PaymentMethod, "BANK_TRANSFER", StringComparison.OrdinalIgnoreCase)
-            ? PaymentMethodType.BankTransfer
-            : (string.Equals(request.PaymentMethod, "ONLINE_GATEWAY", StringComparison.OrdinalIgnoreCase)
-                ? PaymentMethodType.OnlineGateway
-                : PaymentMethodType.Cash);
+        PaymentGatewayInfoDto? paymentInfo = null;
+        Invoice invoice;
+        Payment payment;
 
-        var payment = Payment.CreateSuccess(
-            invoice.Id,
-            paymentMethod,
-            totalAmount,
-            nowUtc,
-            $"PAY-{invoiceNumber}",
-            currentUserId.Value);
+        if (isOnlineGateway)
+        {
+            var orderCode = OrderCodeGenerator.NextOrderCode();
+            var gatewayResult = await paymentService.CreatePaymentLinkAsync(
+                new CreatePaymentRequest(
+                    OrderCode: orderCode,
+                    Amount: totalAmount,
+                    Description: $"POS {invoiceNumber}",
+                    BuyerName: customerName,
+                    BuyerEmail: customerEmail,
+                    BuyerPhone: customerPhone),
+                cancellationToken);
+
+            if (!gatewayResult.IsSuccess)
+            {
+                return Result.Failure<PosCheckoutResponse>(gatewayResult.Error);
+            }
+
+            invoice = Invoice.Create(
+                invoiceNumber,
+                referenceType,
+                referenceId,
+                totalAmount,
+                totalAmount,
+                request.MemberId,
+                customerName,
+                customerPhone,
+                currentUserId.Value);
+
+            var ticketIds = dayTicketsToCreate.Select(ticket => ticket.Id).ToList();
+            var payloadJson = ticketIds.Count > 0
+                ? JsonSerializer.Serialize(new PosPaymentPayload(ticketIds))
+                : null;
+
+            payment = Payment.Create(
+                invoice.Id,
+                paymentMethod,
+                totalAmount,
+                orderCode.ToString(),
+                currentUserId.Value,
+                payloadJson,
+                gatewayResult.Value.ExpiresAt);
+
+            paymentInfo = PaymentGatewayHelper.ToInfoDto(gatewayResult.Value, invoice, totalAmount);
+        }
+        else
+        {
+            invoice = Invoice.CreatePaid(
+                invoiceNumber,
+                referenceType,
+                referenceId,
+                totalAmount,
+                totalAmount,
+                nowUtc,
+                request.MemberId,
+                customerName,
+                customerPhone,
+                currentUserId.Value);
+
+            payment = Payment.CreateSuccess(
+                invoice.Id,
+                paymentMethod,
+                totalAmount,
+                nowUtc,
+                $"PAY-{invoiceNumber}",
+                currentUserId.Value);
+        }
 
         await unitOfWork.ExecuteInTransactionAsync(async () =>
         {
@@ -142,12 +204,14 @@ public sealed class CheckoutPosCommandHandler(
         {
             InvoiceId = invoice.Id,
             InvoiceNumber = invoice.InvoiceNumber,
+            InvoiceStatus = invoice.Status,
             TotalAmount = totalAmount,
             PaymentMethod = paymentMethod,
             IssuedAt = invoice.IssuedAt,
             CustomerName = customerName,
             CustomerPhone = customerPhone,
-            DayTicketsCreated = dayTicketDtos
+            DayTicketsCreated = dayTicketDtos,
+            PaymentInfo = paymentInfo
         });
     }
 }

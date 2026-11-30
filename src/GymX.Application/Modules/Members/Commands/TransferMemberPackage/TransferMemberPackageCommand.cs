@@ -11,7 +11,11 @@ public record TransferMemberPackageCommand(
     Guid TargetMemberId,
     decimal? TransferFee = null,
     string? PaymentMethod = null,
-    string? Note = null) : IRequest<Result<MemberPackageDetailDto>>
+    string? Note = null,
+    string? TicketCode = null,
+    string? NewContractNumber = null,
+    DateOnly? TransferDate = null,
+    string? FeePayer = null) : IRequest<Result<MemberPackageDetailDto>>
 {
     public static TransferMemberPackageCommand FromRequest(Guid sourceMemberId, Guid packageId, TransferPackageRequest req) => new(
         sourceMemberId,
@@ -19,5 +23,9 @@ public record TransferMemberPackageCommand(
         req.TargetMemberId,
         req.TransferFee,
         string.IsNullOrWhiteSpace(req.PaymentMethod) ? null : req.PaymentMethod.Trim(),
-        string.IsNullOrWhiteSpace(req.Note) ? null : req.Note.Trim());
+        string.IsNullOrWhiteSpace(req.Note) ? null : req.Note.Trim(),
+        string.IsNullOrWhiteSpace(req.TicketCode) ? null : req.TicketCode.Trim(),
+        string.IsNullOrWhiteSpace(req.NewContractNumber) ? null : req.NewContractNumber.Trim(),
+        req.TransferDate,
+        string.IsNullOrWhiteSpace(req.FeePayer) ? null : req.FeePayer.Trim().ToUpperInvariant());
 }

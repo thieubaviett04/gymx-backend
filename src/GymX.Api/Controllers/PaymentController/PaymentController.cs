@@ -1,18 +1,23 @@
+using System.Text.Json;
 using GymX.Api.Common.Controllers;
+using GymX.Application.Modules.Payments.Commands.CancelPayment;
 using GymX.Application.Modules.Payments.Commands.CreateInvoice;
-using GymX.Application.Modules.Payments.Commands.HandleWebhook;
+using GymX.Application.Modules.Payments.Commands.ProcessWebhookPayload;
+using GymX.Application.Modules.Payments.Queries.GetPaymentStatus;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using PayOS;
-using PayOS.Models.Webhooks;
 
 namespace GymX.Api.Controllers.PaymentController;
 
 [Route("api/v1/payments")]
-public class PaymentController(ISender sender, PayOSClient payOSClient) : ApiControllerBase
+public class PaymentController(ISender sender) : ApiControllerBase
 {
+
     [HttpPost]
-    public async Task<IActionResult> CreatePayment([FromBody] CreatePaymentApiRequest request)
+    public async Task<IActionResult> CreatePayment(
+        [FromBody] CreatePaymentApiRequest request,
+        CancellationToken cancellationToken = default)
     {
         var command = new CreateInvoiceCommand(
             MemberId: request.MemberId,
@@ -20,46 +25,68 @@ public class PaymentController(ISender sender, PayOSClient payOSClient) : ApiCon
             Description: request.Description ?? "Thanh toan GymX",
             BuyerName: request.BuyerName,
             BuyerEmail: request.BuyerEmail,
-            BuyerPhone: request.BuyerPhone
-        );
+            BuyerPhone: request.BuyerPhone);
 
-        var result = await sender.Send(command);
+        var result = await sender.Send(command, cancellationToken);
+        if (!result.IsSuccess)
+        {
+            return BadRequest(new { success = false, error = result.Error });
+        }
+
+        return Ok(new { success = true, data = result.Value });
+    }
+
+    [HttpGet("{orderCode:long}/status")]
+    public async Task<IActionResult> GetPaymentStatus(
+        [FromRoute] long orderCode,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(new GetPaymentStatusQuery(orderCode), cancellationToken);
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value });
+        }
+
+        return result.Error.Code switch
+        {
+            "Invoice.NotFound" => NotFound(new { success = false, error = result.Error }),
+            _ => BadRequest(new { success = false, error = result.Error })
+        };
+    }
+
+    [HttpPost("{orderCode:long}/cancel")]
+    public async Task<IActionResult> CancelPayment(
+        [FromRoute] long orderCode,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(new CancelPaymentCommand(orderCode), cancellationToken);
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, message = "Đã huỷ giao dịch thanh toán." });
+        }
+
+        return result.Error.Code switch
+        {
+            "Invoice.NotFound" => NotFound(new { success = false, error = result.Error }),
+            _ => BadRequest(new { success = false, error = result.Error })
+        };
+    }
+
+    [AllowAnonymous]
+    [HttpPost("webhook")]
+    public async Task<IActionResult> HandleWebhook(
+        [FromBody] JsonElement webhookBody,
+        CancellationToken cancellationToken = default)
+    {
+        var rawPayload = webhookBody.GetRawText();
+        var result = await sender.Send(new ProcessPaymentWebhookCommand(rawPayload), cancellationToken);
 
         if (!result.IsSuccess)
         {
-            return BadRequest(result.Error);
+            return BadRequest(new { success = false, message = result.Error.Description });
         }
 
-        return Ok(result.Value);
-    }
-
-    [HttpPost("webhook")]
-    public async Task<IActionResult> HandleWebhook([FromBody] Webhook webhookBody)
-    {
-        try
-        {
-            // 1. Verify chữ ký bằng PayOS SDK
-            var webhookData = await payOSClient.Webhooks.VerifyAsync(webhookBody);
-
-            // 2. Lấy thông tin đơn hàng
-            var orderCode = webhookData.OrderCode;
-            var success = webhookData.Code == "00";
-
-            var command = new HandlePaymentWebhookCommand(orderCode, success);
-            var result = await sender.Send(command);
-
-            if (!result.IsSuccess)
-            {
-                return BadRequest(new { success = false, message = result.Error.Description });
-            }
-
-            // Theo document của PayOS, trả về JSON với format cụ thể
-            return Ok(new { success = true });
-        }
-        catch (Exception ex)
-        {
-            return BadRequest(new { success = false, message = ex.Message });
-        }
+        return Ok(new { success = true });
     }
 }
 

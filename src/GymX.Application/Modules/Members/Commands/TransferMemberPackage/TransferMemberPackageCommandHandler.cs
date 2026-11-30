@@ -47,21 +47,43 @@ public class TransferMemberPackageCommandHandler(
                 Error.NotFound("Member.TargetNotFound", "Không tìm thấy thông tin hội viên nhận chuyển nhượng."));
         }
 
-        sourcePackage.TransferTo(command.TargetMemberId);
+        var vnToday = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        var transferDate = command.TransferDate ?? vnToday;
+        var ticketCode = string.IsNullOrWhiteSpace(command.TicketCode)
+            ? $"CN-{vnToday:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}"
+            : command.TicketCode;
+        var newContractNumber = string.IsNullOrWhiteSpace(command.NewContractNumber)
+            ? $"HD-{vnToday:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}"
+            : command.NewContractNumber;
+        var feePayer = string.IsNullOrWhiteSpace(command.FeePayer) ? "RECIPIENT" : command.FeePayer;
 
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var remainingDays = sourcePackage.EndDate > today ? sourcePackage.EndDate.DayNumber - today.DayNumber : 30;
-        var newEndDate = today.AddDays(Math.Max(1, remainingDays));
+        sourcePackage.TransferTo(command.TargetMemberId, command.TransferFee, feePayer, ticketCode, command.Note);
+
+        var remainingDays = sourcePackage.EndDate > transferDate ? sourcePackage.EndDate.DayNumber - transferDate.DayNumber : 30;
+        var newEndDate = transferDate.AddDays(Math.Max(1, remainingDays));
 
         var newPackage = MemberPackage.Create(
             command.TargetMemberId,
             sourcePackage.PackageId,
             command.TransferFee ?? 0,
-            today,
+            transferDate,
             newEndDate,
             sourcePackage.RemainingCheckins,
             registeredBy: null,
-            totalSessions: sourcePackage.TotalSessions);
+            totalSessions: sourcePackage.TotalSessions,
+            trainerId: sourcePackage.TrainerId);
+
+        newPackage.SetContractMetadata(
+            newContractNumber,
+            transferDate,
+            0m,
+            0m,
+            0,
+            0,
+            sourcePackage.SalesEmployeeId,
+            null,
+            sourcePackage.Terms,
+            command.Note);
 
         newPackage.Activate();
         await memberPackageRepository.AddAsync(newPackage, cancellationToken);
@@ -82,6 +104,13 @@ public class TransferMemberPackageCommandHandler(
             UsedSessions = 0,
             RemainingSessions = newPackage.RemainingCheckins,
             Price = newPackage.PriceAtPurchase,
+            TrainerId = newPackage.TrainerId,
+            ContractNumber = newPackage.ContractNumber,
+            ContractDate = newPackage.ContractDate?.ToString("yyyy-MM-dd"),
+            LastTicketCode = ticketCode,
+            TransferFee = command.TransferFee,
+            FeePayer = feePayer,
+            Note = command.Note,
             CreatedDate = newPackage.CreatedDate
         });
     }

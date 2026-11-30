@@ -69,4 +69,17 @@ public class DayTicketRepository(ApplicationDbContext context) : GenericReposito
             SoldBy = x.SoldBy
         }).ToList();
     }
+
+    public async Task<List<DayTicket>> GetByIdsAsync(IEnumerable<Guid> ticketIds, CancellationToken cancellationToken = default)
+    {
+        var ids = ticketIds.Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        return await context.DayTickets
+            .Where(ticket => ids.Contains(ticket.Id))
+            .ToListAsync(cancellationToken);
+    }
 }

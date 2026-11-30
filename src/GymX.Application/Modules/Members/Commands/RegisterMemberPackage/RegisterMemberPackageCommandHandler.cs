@@ -1,6 +1,7 @@
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Members.DTOs.Response;
+using GymX.Application.Modules.Payments.DTOs;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
 using GymX.Domain.Constants.Finance;
@@ -15,8 +16,10 @@ public class RegisterMemberPackageCommandHandler(
     IMemberPackageRepository memberPackageRepository,
     IPackageRepository packageRepository,
     IInvoiceRepository invoiceRepository,
+    IPaymentService paymentService,
     ICurrentUserService currentUserService,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    ITrainerRepository? trainerRepository = null)
     : IRequestHandler<RegisterMemberPackageCommand, Result<MemberPackageDetailDto>>
 {
     public async Task<Result<MemberPackageDetailDto>> Handle(
@@ -50,10 +53,34 @@ public class RegisterMemberPackageCommandHandler(
         var durationDays = package.DurationDays > 0
             ? package.DurationDays
             : (package.DurationMonths > 0 ? package.DurationMonths * 30 : 30);
-        var endDate = command.StartDate.AddDays(durationDays);
-        var effectivePrice = command.Price ?? package.Price;
+        var endDate = command.StartDate
+            .AddMonths(Math.Max(0, command.BonusMonths))
+            .AddDays(durationDays + Math.Max(0, command.BonusDays));
+
+        var basePrice = command.Price ?? package.Price;
+        var discountByPercent = Math.Round(basePrice * (Math.Clamp(command.DiscountPercent, 0m, 100m) / 100m), 0);
+        var effectivePrice = Math.Max(0m, basePrice - discountByPercent - Math.Max(0m, command.DiscountAmount));
+        var vatPercent = command.ApplyVat ? (command.VatPercent > 0m ? command.VatPercent : 10m) : 0m;
+        var vatAmount = command.ApplyVat ? Math.Round(effectivePrice * (vatPercent / 100m), 0) : 0m;
+        var finalTotalAmount = effectivePrice + vatAmount;
+        var bonusSessions = Math.Max(0, command.BonusSessions);
+        int? initialTotalSessions = bonusSessions > 0 ? bonusSessions : null;
 
         var currentUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : (Guid?)null;
+        var creatorId = command.CreatorEmployeeId ?? currentUserId;
+        if (command.TrainerId.HasValue && trainerRepository is not null)
+        {
+            var trainer = await trainerRepository.GetByIdAsync(command.TrainerId.Value, cancellationToken);
+            if (trainer is null)
+            {
+                return Result.Failure<MemberPackageDetailDto>(
+                    Error.NotFound("Trainer.NotFound", "Không tìm thấy huấn luyện viên (PT)."));
+            }
+        }
+
+        var contractNumber = string.IsNullOrWhiteSpace(command.ContractNumber)
+            ? $"HD-{vnToday:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}"
+            : command.ContractNumber;
 
         var memberPackage = MemberPackage.Create(
             member.Id,
@@ -61,9 +88,30 @@ public class RegisterMemberPackageCommandHandler(
             effectivePrice,
             command.StartDate,
             endDate,
-            null,
-            currentUserId);
-        memberPackage.Activate();
+            initialTotalSessions,
+            creatorId,
+            totalSessions: initialTotalSessions,
+            trainerId: command.TrainerId);
+
+        memberPackage.SetContractMetadata(
+            contractNumber,
+            command.ContractDate ?? vnToday,
+            Math.Clamp(command.DiscountPercent, 0m, 100m),
+            Math.Max(0m, command.DiscountAmount),
+            Math.Max(0, command.BonusMonths),
+            Math.Max(0, command.BonusDays),
+            command.SalesEmployeeId ?? currentUserId,
+            command.CustomerSignedDate,
+            command.Terms,
+            command.Note);
+
+        memberPackage.SetPricingExtras(
+            command.CouponCode,
+            command.PromotionName,
+            bonusSessions,
+            command.ApplyVat,
+            vatPercent,
+            vatAmount);
 
         var memberDetail = await memberRepository.GetMemberDetailByIdAsync(member.Id, cancellationToken);
         var customerName = memberDetail?.FullName ?? member.MemberCode;
@@ -72,30 +120,76 @@ public class RegisterMemberPackageCommandHandler(
         var nowUtc = DateTime.UtcNow;
         var invoiceDate = DateOnly.FromDateTime(nowUtc);
         var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(invoiceDate, cancellationToken);
+        var referenceType = await PaymentGatewayHelper.ResolvePackageReferenceTypeAsync(packageRepository, package, cancellationToken);
 
-        var invoice = Invoice.CreatePaid(
-            invoiceNumber,
-            InvoiceReferenceType.Package,
-            memberPackage.Id,
-            effectivePrice,
-            effectivePrice,
-            nowUtc,
-            member.Id,
-            customerName,
-            customerPhone,
-            currentUserId);
+        var isOnlineGateway = PaymentGatewayHelper.IsOnlineGateway(command.PaymentMethod);
+        PaymentGatewayInfoDto? paymentInfo = null;
+        Invoice invoice;
+        Payment payment;
 
-        var paymentMethod = !string.IsNullOrWhiteSpace(command.PaymentMethod)
-            ? command.PaymentMethod.Trim()
-            : PaymentMethodType.Cash;
+        if (isOnlineGateway)
+        {
+            var orderCode = OrderCodeGenerator.NextOrderCode();
+            var gatewayResult = await paymentService.CreatePaymentLinkAsync(
+                new CreatePaymentRequest(
+                    OrderCode: orderCode,
+                    Amount: finalTotalAmount,
+                    Description: $"DK goi {package.PackageCode}",
+                    BuyerName: customerName,
+                    BuyerEmail: memberDetail?.Email,
+                    BuyerPhone: customerPhone),
+                cancellationToken);
 
-        var payment = Payment.CreateSuccess(
-            invoice.Id,
-            paymentMethod,
-            effectivePrice,
-            nowUtc,
-            $"PAY-{invoiceNumber}",
-            currentUserId);
+            if (!gatewayResult.IsSuccess)
+            {
+                return Result.Failure<MemberPackageDetailDto>(gatewayResult.Error);
+            }
+
+            invoice = Invoice.Create(
+                invoiceNumber,
+                referenceType,
+                memberPackage.Id,
+                effectivePrice,
+                finalTotalAmount,
+                member.Id,
+                customerName,
+                customerPhone,
+                currentUserId);
+
+            payment = Payment.Create(
+                invoice.Id,
+                PaymentMethodType.VietQr,
+                finalTotalAmount,
+                orderCode.ToString(),
+                currentUserId,
+                expiresAt: gatewayResult.Value.ExpiresAt);
+
+            paymentInfo = PaymentGatewayHelper.ToInfoDto(gatewayResult.Value, invoice, finalTotalAmount);
+        }
+        else
+        {
+            memberPackage.Activate();
+
+            invoice = Invoice.CreatePaid(
+                invoiceNumber,
+                referenceType,
+                memberPackage.Id,
+                effectivePrice,
+                finalTotalAmount,
+                nowUtc,
+                member.Id,
+                customerName,
+                customerPhone,
+                currentUserId);
+
+            payment = Payment.CreateSuccess(
+                invoice.Id,
+                PaymentMethodType.Cash,
+                finalTotalAmount,
+                nowUtc,
+                $"PAY-{invoiceNumber}",
+                currentUserId);
+        }
 
         await unitOfWork.ExecuteInTransactionAsync(async () =>
         {
@@ -118,7 +212,20 @@ public class RegisterMemberPackageCommandHandler(
             UsedSessions = memberPackage.UsedSessions,
             RemainingSessions = memberPackage.RemainingCheckins,
             Price = memberPackage.PriceAtPurchase,
-            CreatedDate = memberPackage.CreatedDate
+            TrainerId = memberPackage.TrainerId,
+            ContractNumber = memberPackage.ContractNumber,
+            ContractDate = memberPackage.ContractDate?.ToString("yyyy-MM-dd"),
+            DiscountPercent = memberPackage.DiscountPercent,
+            DiscountAmount = memberPackage.DiscountAmount,
+            BonusMonths = memberPackage.BonusMonths,
+            BonusDays = memberPackage.BonusDays,
+            BonusSessions = memberPackage.BonusSessions,
+            SalesEmployeeId = memberPackage.SalesEmployeeId,
+            CustomerSignedDate = memberPackage.CustomerSignedDate?.ToString("yyyy-MM-dd"),
+            Terms = memberPackage.Terms,
+            Note = memberPackage.NoteForAdmin,
+            CreatedDate = memberPackage.CreatedDate,
+            PaymentInfo = paymentInfo
         });
     }
 }

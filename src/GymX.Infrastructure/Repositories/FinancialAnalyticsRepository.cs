@@ -337,15 +337,10 @@ public class FinancialAnalyticsRepository(ApplicationDbContext context) : IFinan
                 var categoryName = group.Key switch
                 {
                     InvoiceReferenceType.Package => "Gói tập hội viên",
-                    InvoiceReferenceType.PtSession => "Gói tập PT",
+                    InvoiceReferenceType.PtSession or "PT_PACKAGE" => "Gói tập PT",
                     InvoiceReferenceType.DayTicket => "Vé tập theo ngày",
-                    InvoiceReferenceType.Retail => "Bán lẻ quầy",
-                    InvoiceReferenceType.PosRetail => "Bán lẻ quầy",
-                    InvoiceReferenceType.ServiceFee => "Phí dịch vụ & Tiện ích",
-                    InvoiceReferenceType.Other => "Thu khác",
-                    "PT_PACKAGE" => "Gói tập PT",
-                    "GENERAL" => "Thu khác",
-                    _ => "Thu khác"
+                    InvoiceReferenceType.General or "POS_RETAIL" or "RETAIL" or "SERVICE_FEE" or "OTHER" => "Bán lẻ & Dịch vụ khác",
+                    _ => "Bán lẻ & Dịch vụ khác"
                 };
 
                 var revenue = group.Sum(x => (decimal)x.TotalAmount);

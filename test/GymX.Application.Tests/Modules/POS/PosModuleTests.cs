@@ -36,6 +36,7 @@ public class PosModuleTests
             dayTicketRepo,
             memberRepo,
             userRepo,
+            new FakePaymentService(),
             currentUserService,
             unitOfWork);
 
@@ -70,6 +71,7 @@ public class PosModuleTests
             dayTicketRepo,
             memberRepo,
             userRepo,
+            new FakePaymentService(),
             currentUserService,
             unitOfWork);
 
@@ -104,6 +106,7 @@ public class PosModuleTests
             dayTicketRepo,
             memberRepo,
             userRepo,
+            new FakePaymentService(),
             currentUserService,
             unitOfWork);
 
@@ -143,6 +146,7 @@ public class PosModuleTests
             dayTicketRepo,
             memberRepo,
             userRepo,
+            new FakePaymentService(),
             currentUserService,
             unitOfWork);
 
@@ -208,6 +212,7 @@ public class PosModuleTests
             dayTicketRepo,
             memberRepo,
             userRepo,
+            new FakePaymentService(),
             currentUserService,
             unitOfWork);
 
@@ -220,27 +225,27 @@ public class PosModuleTests
             null,
             "Khach Le",
             "0911222333",
-            "BANK_TRANSFER",
-            "Thanh toan nuoc va bar qua QR");
+            PaymentMethodType.Cash,
+            "Thanh toan nuoc va bar bang tien mat");
 
         var result = await handler.Handle(command, CancellationToken.None);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(60000m, result.Value.TotalAmount);
-        Assert.Equal(PaymentMethodType.BankTransfer, result.Value.PaymentMethod);
+        Assert.Equal(PaymentMethodType.Cash, result.Value.PaymentMethod);
         Assert.Empty(result.Value.DayTicketsCreated);
         Assert.Empty(dayTicketRepo.SavedTickets);
 
         Assert.Single(invoiceRepo.SavedInvoices);
         var invoice = invoiceRepo.SavedInvoices[0];
-        Assert.Equal(InvoiceReferenceType.PosRetail, invoice.ReferenceType);
+        Assert.Equal(InvoiceReferenceType.General, invoice.ReferenceType);
         Assert.Equal(60000m, invoice.TotalAmount);
         Assert.Equal(InvoiceStatus.Paid, invoice.Status);
 
         Assert.Single(invoiceRepo.SavedPayments);
         var payment = invoiceRepo.SavedPayments[0];
         Assert.Equal(60000m, payment.Amount);
-        Assert.Equal(PaymentMethodType.BankTransfer, payment.Method);
+        Assert.Equal(PaymentMethodType.Cash, payment.Method);
     }
 
     [Fact]
@@ -265,6 +270,7 @@ public class PosModuleTests
             dayTicketRepo,
             memberRepo,
             userRepo,
+            new FakePaymentService(),
             currentUserService,
             unitOfWork);
 
@@ -316,6 +322,17 @@ public class PosModuleTests
 
         var validResult = validator.Validate(validCommand);
         Assert.True(validResult.IsValid);
+
+        var bankTransferCommand = new CheckoutPosCommand(
+            [new PosCheckoutItemRequest { ItemCode = "DP-STD", ItemName = "Ve ngay", Category = "DAY_PASS", Quantity = 1, UnitPrice = 80000m }],
+            "GUEST",
+            null,
+            "Khach",
+            "0909090909",
+            "BANK_TRANSFER",
+            null);
+
+        Assert.False(validator.Validate(bankTransferCommand).IsValid);
     }
 
     [Fact]
@@ -489,6 +506,12 @@ public class FakeDayTicketRepo : IDayTicketRepository
     {
         var result = SampleTickets.Where(t => t.TicketDate == date).ToList();
         return Task.FromResult(result);
+    }
+
+    public Task<List<DayTicket>> GetByIdsAsync(IEnumerable<Guid> ticketIds, CancellationToken cancellationToken = default)
+    {
+        var ids = ticketIds.ToHashSet();
+        return Task.FromResult(Entities.Values.Where(ticket => ids.Contains(ticket.Id)).ToList());
     }
 }
 

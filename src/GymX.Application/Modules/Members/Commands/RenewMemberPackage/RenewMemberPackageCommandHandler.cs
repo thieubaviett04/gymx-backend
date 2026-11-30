@@ -1,6 +1,8 @@
+using System.Text.Json;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Members.DTOs.Response;
+using GymX.Application.Modules.Payments.DTOs;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
 using GymX.Domain.Constants.Finance;
@@ -15,6 +17,7 @@ public class RenewMemberPackageCommandHandler(
     IMemberPackageRepository memberPackageRepository,
     IPackageRepository packageRepository,
     IInvoiceRepository invoiceRepository,
+    IPaymentService paymentService,
     ICurrentUserService currentUserService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<RenewMemberPackageCommand, Result<MemberPackageDetailDto>>
@@ -64,11 +67,24 @@ public class RenewMemberPackageCommandHandler(
         var durationDays = package?.DurationDays > 0
             ? package.DurationDays
             : (package?.DurationMonths > 0 ? package.DurationMonths * 30 : 30);
-        var extensionDays = command.ExtensionDays ?? durationDays;
 
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var baseDate = memberPackage.EndDate > today ? memberPackage.EndDate : today;
-        var newEndDate = baseDate.AddDays(extensionDays);
+        var extensionMonths = Math.Max(0, command.ExtensionMonths ?? 0);
+        var extensionDays = command.ExtensionDays.HasValue
+            ? Math.Max(0, command.ExtensionDays.Value)
+            : (extensionMonths > 0 ? 0 : durationDays);
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        var isFromToday = string.Equals(command.RenewalType, "FROM_TODAY", StringComparison.OrdinalIgnoreCase);
+        var baseDate = isFromToday
+            ? today
+            : (memberPackage.EndDate > today ? memberPackage.EndDate : today);
+        var newEndDate = baseDate.AddMonths(extensionMonths).AddDays(extensionDays);
+
+        var discountByPercent = Math.Round(command.Price * (Math.Clamp(command.DiscountPercent, 0m, 100m) / 100m), 0);
+        var effectivePrice = Math.Max(0m, command.Price - discountByPercent - Math.Max(0m, command.DiscountAmount));
+        var ticketCode = string.IsNullOrWhiteSpace(command.TicketCode)
+            ? $"GH-{today:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}"
+            : command.TicketCode;
 
         var currentUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : (Guid?)null;
         var memberDetail = await memberRepository.GetMemberDetailByIdAsync(member.Id, cancellationToken);
@@ -78,32 +94,82 @@ public class RenewMemberPackageCommandHandler(
         var nowUtc = DateTime.UtcNow;
         var invoiceDate = DateOnly.FromDateTime(nowUtc);
         var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(invoiceDate, cancellationToken);
+        var referenceType = await PaymentGatewayHelper.ResolvePackageReferenceTypeAsync(packageRepository, package, cancellationToken);
 
-        var invoice = Invoice.CreatePaid(
-            invoiceNumber,
-            InvoiceReferenceType.Package,
-            memberPackage.Id,
-            command.Price,
-            command.Price,
-            nowUtc,
-            member.Id,
-            customerName,
-            customerPhone,
-            currentUserId);
+        var isOnlineGateway = PaymentGatewayHelper.IsOnlineGateway(command.PaymentMethod);
+        PaymentGatewayInfoDto? paymentInfo = null;
+        Invoice invoice;
+        Payment payment;
 
-        var paymentMethod = !string.IsNullOrWhiteSpace(command.PaymentMethod)
-            ? command.PaymentMethod.Trim()
-            : PaymentMethodType.Cash;
+        if (isOnlineGateway)
+        {
+            var orderCode = OrderCodeGenerator.NextOrderCode();
+            var packageCode = package?.PackageCode ?? "PKG";
+            var gatewayResult = await paymentService.CreatePaymentLinkAsync(
+                new CreatePaymentRequest(
+                    OrderCode: orderCode,
+                    Amount: effectivePrice,
+                    Description: $"Gia han {packageCode}",
+                    BuyerName: customerName,
+                    BuyerEmail: memberDetail?.Email,
+                    BuyerPhone: customerPhone),
+                cancellationToken);
 
-        var payment = Payment.CreateSuccess(
-            invoice.Id,
-            paymentMethod,
-            command.Price,
-            nowUtc,
-            $"PAY-{invoiceNumber}",
-            currentUserId);
+            if (!gatewayResult.IsSuccess)
+            {
+                return Result.Failure<MemberPackageDetailDto>(gatewayResult.Error);
+            }
 
-        memberPackage.Renew(newEndDate, command.AdditionalSessions, command.Price);
+            invoice = Invoice.Create(
+                invoiceNumber,
+                referenceType,
+                memberPackage.Id,
+                effectivePrice,
+                effectivePrice,
+                member.Id,
+                customerName,
+                customerPhone,
+                command.SalesEmployeeId ?? currentUserId);
+
+            var payloadJson = JsonSerializer.Serialize(
+                new PackageRenewalPaymentPayload(newEndDate, command.AdditionalSessions, effectivePrice));
+
+            payment = Payment.Create(
+                invoice.Id,
+                PaymentMethodType.VietQr,
+                effectivePrice,
+                orderCode.ToString(),
+                currentUserId,
+                payloadJson,
+                gatewayResult.Value.ExpiresAt);
+
+            paymentInfo = PaymentGatewayHelper.ToInfoDto(gatewayResult.Value, invoice, effectivePrice);
+        }
+        else
+        {
+            invoice = Invoice.CreatePaid(
+                invoiceNumber,
+                referenceType,
+                memberPackage.Id,
+                effectivePrice,
+                effectivePrice,
+                nowUtc,
+                member.Id,
+                customerName,
+                customerPhone,
+                command.SalesEmployeeId ?? currentUserId);
+
+            payment = Payment.CreateSuccess(
+                invoice.Id,
+                PaymentMethodType.Cash,
+                effectivePrice,
+                nowUtc,
+                $"PAY-{invoiceNumber}",
+                currentUserId);
+
+            memberPackage.Renew(newEndDate, command.AdditionalSessions, effectivePrice);
+            memberPackage.RecordRenewalMetadata(ticketCode, command.Note);
+        }
 
         await unitOfWork.ExecuteInTransactionAsync(async () =>
         {
@@ -125,7 +191,10 @@ public class RenewMemberPackageCommandHandler(
             UsedSessions = memberPackage.UsedSessions,
             RemainingSessions = memberPackage.RemainingCheckins,
             Price = memberPackage.PriceAtPurchase,
-            CreatedDate = memberPackage.CreatedDate
+            LastTicketCode = ticketCode,
+            Note = command.Note,
+            CreatedDate = memberPackage.CreatedDate,
+            PaymentInfo = paymentInfo
         });
     }
 }

@@ -43,7 +43,7 @@ namespace GymX.Infrastructure
                         maxRetryDelay: TimeSpan.FromSeconds(30),
                         errorCodesToAdd: null);
                 });
-                
+                options.ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
             });
             services.AddScoped<IApplicationDbContext>(sp =>
                 sp.GetRequiredService<ApplicationDbContext>());
@@ -87,14 +87,16 @@ namespace GymX.Infrastructure
                 client.Timeout = TimeSpan.FromSeconds(30);
             });
 
-            // PayOS Payment Gateway
-            services.Configure<GymX.Infrastructure.Options.PayOSOptions>(configuration.GetSection(GymX.Infrastructure.Options.PayOSOptions.SectionName));
+            var payOsSection = configuration.GetSection(GymX.Infrastructure.Options.PayOSOptions.SectionName);
+            services.Configure<GymX.Infrastructure.Options.PayOSOptions>(payOsSection);
             services.AddSingleton<PayOSClient>(sp =>
             {
                 var opts = sp.GetRequiredService<IOptions<GymX.Infrastructure.Options.PayOSOptions>>().Value;
                 return new PayOSClient(opts.ClientId, opts.ApiKey, opts.ChecksumKey);
             });
             services.AddScoped<IPaymentService, PaymentService>();
+
+            services.AddHostedService<ExpiredPaymentCleanupService>();
 
             return services;
         }

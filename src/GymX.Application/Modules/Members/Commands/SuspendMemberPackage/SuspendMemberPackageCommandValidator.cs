@@ -17,7 +17,6 @@ public class SuspendMemberPackageCommandValidator : AbstractValidator<SuspendMem
             .LessThanOrEqualTo(365).WithMessage("Số ngày bảo lưu tối đa là 365 ngày.");
 
         RuleFor(x => x.Reason)
-            .NotEmpty().WithMessage("Lý do bảo lưu không được để trống.")
             .MaximumLength(500).WithMessage("Lý do bảo lưu tối đa 500 ký tự.");
     }
 }
