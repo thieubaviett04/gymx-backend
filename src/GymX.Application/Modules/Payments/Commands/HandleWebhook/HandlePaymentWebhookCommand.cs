@@ -126,12 +126,6 @@ public class HandlePaymentWebhookCommandHandler(
     {
         if (IsPackageReferenceType(invoice.ReferenceType) && string.IsNullOrWhiteSpace(payment?.Payload))
         {
-            var memberPackage = await memberPackageRepository.GetByIdAsync(invoice.ReferenceId, cancellationToken);
-            if (memberPackage is not null && memberPackage.Status == MemberPackageStatus.PendingPayment)
-            {
-                memberPackage.Cancel();
-                memberPackageRepository.Update(memberPackage);
-            }
             return;
         }
 

@@ -1,0 +1,64 @@
+using GymX.Application.Common.Interfaces;
+using GymX.Application.Common.Interfaces.Repositories;
+using GymX.Application.Modules.Members.DTOs.Response;
+using GymX.Domain.Common.Models;
+using GymX.Domain.Constants;
+using MediatR;
+
+namespace GymX.Application.Modules.Members.Commands.ActivateMemberPackage;
+
+public class ActivateMemberPackageCommandHandler(
+    IMemberPackageRepository memberPackageRepository,
+    IPackageRepository packageRepository,
+    IDateTimeProvider dateTimeProvider,
+    IUnitOfWork unitOfWork)
+    : IRequestHandler<ActivateMemberPackageCommand, Result<MemberPackageDetailDto>>
+{
+    public async Task<Result<MemberPackageDetailDto>> Handle(
+        ActivateMemberPackageCommand command,
+        CancellationToken cancellationToken)
+    {
+        var memberPackage = await memberPackageRepository.GetByIdAndMemberIdAsync(
+            command.PackageId, command.MemberId, cancellationToken);
+
+        if (memberPackage is null)
+        {
+            return Result.Failure<MemberPackageDetailDto>(
+                Error.NotFound("MemberPackage.NotFound", "Không tìm thấy thông tin gói tập của hội viên"));
+        }
+
+        var today = DateOnly.FromDateTime(dateTimeProvider.UtcNow.AddHours(7));
+
+        if (memberPackage.StartDate > today)
+        {
+            var durationDays = memberPackage.EndDate.DayNumber - memberPackage.StartDate.DayNumber;
+            typeof(GymX.Domain.Entities.Members.MemberPackage)
+                .GetProperty("StartDate")?
+                .SetValue(memberPackage, today);
+            typeof(GymX.Domain.Entities.Members.MemberPackage)
+                .GetProperty("EndDate")?
+                .SetValue(memberPackage, today.AddDays(durationDays));
+        }
+
+        memberPackage.Activate();
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        var package = await packageRepository.GetByIdAsync(memberPackage.PackageId, cancellationToken);
+
+        return Result.Success(new MemberPackageDetailDto
+        {
+            Id = memberPackage.Id,
+            PackageId = memberPackage.PackageId,
+            PackageName = package?.Name ?? string.Empty,
+            PackageCode = package?.PackageCode ?? string.Empty,
+            Status = memberPackage.Status,
+            StartDate = memberPackage.StartDate.ToString("yyyy-MM-dd"),
+            EndDate = memberPackage.EndDate.ToString("yyyy-MM-dd"),
+            TotalSessions = memberPackage.TotalSessions,
+            UsedSessions = memberPackage.UsedSessions,
+            RemainingSessions = memberPackage.RemainingCheckins,
+            Price = memberPackage.PriceAtPurchase,
+            CreatedDate = memberPackage.CreatedDate
+        });
+    }
+}

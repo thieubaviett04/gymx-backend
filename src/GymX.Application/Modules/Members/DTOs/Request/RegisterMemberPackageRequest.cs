@@ -15,7 +15,13 @@ public class RegisterMemberPackageRequest
     public decimal DiscountAmount { get; set; }
     public int BonusMonths { get; set; }
     public int BonusDays { get; set; }
+    public int BonusSessions { get; set; }
+    public string? CouponCode { get; set; }
+    public string? PromotionName { get; set; }
+    public bool ApplyVat { get; set; }
+    public decimal VatPercent { get; set; }
     public Guid? SalesEmployeeId { get; set; }
+    public Guid? CreatorEmployeeId { get; set; }
     public DateOnly? CustomerSignedDate { get; set; }
     public string? Terms { get; set; }
 

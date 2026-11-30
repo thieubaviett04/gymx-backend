@@ -32,6 +32,7 @@ public sealed record AdminMemberPackageSummaryDto(
     decimal DiscountAmount,
     int BonusMonths,
     int BonusDays,
+    int BonusSessions,
     Guid? SalesEmployeeId,
     string? SalesEmployeeName,
     string? CustomerSignedDate,

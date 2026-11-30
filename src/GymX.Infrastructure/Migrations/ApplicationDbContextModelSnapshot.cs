@@ -1151,11 +1151,44 @@ namespace GymX.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("ActivatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("ApplyVat")
+                        .HasColumnType("boolean");
+
                     b.Property<int>("BonusDays")
                         .HasColumnType("integer");
 
                     b.Property<int>("BonusMonths")
                         .HasColumnType("integer");
+
+                    b.Property<int>("BonusSessions")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("BranchName")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CancelReason")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CancelledByName")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CompanyAddress")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CompanyEmail")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CompanyName")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CompanyTaxCode")
+                        .HasColumnType("text");
 
                     b.Property<DateOnly?>("ContractDate")
                         .HasColumnType("date");
@@ -1163,6 +1196,9 @@ namespace GymX.Infrastructure.Migrations
                     b.Property<string>("ContractNumber")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
+
+                    b.Property<string>("CouponCode")
+                        .HasColumnType("text");
 
                     b.Property<string>("CreatedBy")
                         .HasColumnType("text");
@@ -1181,6 +1217,12 @@ namespace GymX.Infrastructure.Migrations
 
                     b.Property<DateOnly>("EndDate")
                         .HasColumnType("date");
+
+                    b.Property<DateOnly?>("ExpectedStartDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime?>("ExpiredAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("FeePayer")
                         .HasMaxLength(20)
@@ -1214,6 +1256,9 @@ namespace GymX.Infrastructure.Migrations
 
                     b.Property<decimal>("PriceAtPurchase")
                         .HasColumnType("numeric(12,2)");
+
+                    b.Property<string>("PromotionName")
+                        .HasColumnType("text");
 
                     b.Property<Guid?>("RegisteredBy")
                         .HasColumnType("uuid");
@@ -1261,6 +1306,12 @@ namespace GymX.Infrastructure.Migrations
                     b.Property<int?>("UsedSessions")
                         .HasColumnType("integer");
 
+                    b.Property<decimal>("VatAmount")
+                        .HasColumnType("numeric");
+
+                    b.Property<decimal>("VatPercent")
+                        .HasColumnType("numeric");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ContractNumber");
@@ -1272,6 +1323,139 @@ namespace GymX.Infrastructure.Migrations
                     b.HasIndex("MemberId", "Status");
 
                     b.ToTable("member_packages", (string)null);
+                });
+
+            modelBuilder.Entity("GymX.Domain.Entities.Members.MemberPackageFreezeHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly?>("ActualResumeDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("FreezeDays")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("FreezeFee")
+                        .HasColumnType("numeric");
+
+                    b.Property<int>("FreezeNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly>("FreezeStartDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("LastModifiedBy")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("LastModifiedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("MemberPackageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ReceiptCode")
+                        .HasColumnType("text");
+
+                    b.Property<DateOnly>("ResumeDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("MemberPackageFreezeHistories");
+                });
+
+            modelBuilder.Entity("GymX.Domain.Entities.Members.MemberPackageRenewalHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("AddedDays")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("AddedMonths")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("AddedSessions")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CreatedByName")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LastModifiedBy")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("LastModifiedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("MemberPackageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("NewEndDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("text");
+
+                    b.Property<DateOnly>("PreviousEndDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("ReceiptCode")
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("RenewalFee")
+                        .HasColumnType("numeric");
+
+                    b.Property<int>("RenewalNumber")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("MemberPackageRenewalHistories");
+                });
+
+            modelBuilder.Entity("GymX.Domain.Entities.Members.MemberPackageTrainer", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsPrimary")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("MemberPackageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TrainerId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("MemberPackageTrainers");
                 });
 
             modelBuilder.Entity("GymX.Domain.Entities.Notifications.Notification", b =>

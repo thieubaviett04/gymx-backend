@@ -29,6 +29,7 @@ public class MemberPackageDetailDto
     public decimal DiscountAmount { get; set; }
     public int BonusMonths { get; set; }
     public int BonusDays { get; set; }
+    public int BonusSessions { get; set; }
     public Guid? SalesEmployeeId { get; set; }
     public string? SalesEmployeeName { get; set; }
     public string? CustomerSignedDate { get; set; }

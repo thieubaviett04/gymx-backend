@@ -107,16 +107,56 @@ public class EmployeeKpiRepository(ApplicationDbContext context)
             .Select(g => new { TrainerId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.TrainerId, x => x.Count, cancellationToken);
 
-        var revenueMap = await Context.Invoices
+        var paidInvoices = await (from i in Context.Invoices.AsNoTracking()
+                                  where i.Status == InvoiceStatus.Paid &&
+                                        i.IssuedAt >= periodStart &&
+                                        i.IssuedAt <= periodEnd
+                                  join mp in Context.MemberPackages.AsNoTracking() on i.ReferenceId equals mp.Id into mps
+                                  from memberPkg in mps.DefaultIfEmpty()
+                                  select new
+                                  {
+                                      i.TotalAmount,
+                                      SalesUserId = memberPkg != null ? (memberPkg.SalesEmployeeId ?? i.CreatorId) : i.CreatorId,
+                                      TrainerId = memberPkg != null ? memberPkg.TrainerId : null
+                                  }).ToListAsync(cancellationToken);
+
+        var revenueMap = new Dictionary<Guid, decimal>();
+        foreach (var uid in userIds)
+        {
+            revenueMap[uid] = 0m;
+        }
+        foreach (var inv in paidInvoices)
+        {
+            if (inv.SalesUserId.HasValue && revenueMap.ContainsKey(inv.SalesUserId.Value))
+            {
+                revenueMap[inv.SalesUserId.Value] += inv.TotalAmount;
+            }
+            if (inv.TrainerId.HasValue)
+            {
+                var ptUserId = trainersMap.FirstOrDefault(kv => kv.Value == inv.TrainerId.Value).Key;
+                // trainersMap key is EmployeeId, map back via pagedItems
+                foreach (var item in pagedItems)
+                {
+                    if (trainersMap.TryGetValue(item.Employee.Id, out var tid) &&
+                        tid == inv.TrainerId.Value &&
+                        inv.SalesUserId != item.User.Id)
+                    {
+                        revenueMap[item.User.Id] = revenueMap.GetValueOrDefault(item.User.Id) + inv.TotalAmount;
+                    }
+                }
+            }
+        }
+
+        var newMembersMap = await Context.MemberPackages
             .AsNoTracking()
-            .Where(i => i.CreatorId != null &&
-                        userIds.Contains(i.CreatorId.Value) &&
-                        i.Status == InvoiceStatus.Paid &&
-                        i.IssuedAt >= periodStart &&
-                        i.IssuedAt <= periodEnd)
-            .GroupBy(i => i.CreatorId!.Value)
-            .Select(g => new { UserId = g.Key, Total = g.Sum(i => i.TotalAmount) })
-            .ToDictionaryAsync(x => x.UserId, x => x.Total, cancellationToken);
+            .Where(mp => mp.CreatedDate >= periodStart &&
+                         mp.CreatedDate <= periodEnd &&
+                         (mp.SalesEmployeeId != null ? userIds.Contains(mp.SalesEmployeeId.Value) : (mp.RegisteredBy != null && userIds.Contains(mp.RegisteredBy.Value))))
+            .Select(mp => new { SalesUserId = (mp.SalesEmployeeId ?? mp.RegisteredBy)!.Value, mp.MemberId })
+            .Distinct()
+            .GroupBy(x => x.SalesUserId)
+            .Select(g => new { UserId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.UserId, x => x.Count, cancellationToken);
 
         var resultList = new List<EmployeeKpiProgressSummaryDto>();
         foreach (var item in pagedItems)
@@ -124,11 +164,12 @@ public class EmployeeKpiRepository(ApplicationDbContext context)
             trainersMap.TryGetValue(item.Employee.Id, out var trainerId);
             sessionsCountMap.TryGetValue(trainerId, out var actualSessions);
             revenueMap.TryGetValue(item.User.Id, out var actualRevenue);
+            newMembersMap.TryGetValue(item.User.Id, out var actualNewMembers);
 
             var (sessionProgress, revenueProgress, memberProgress, overallProgress) = CalculateProgress(
                 item.Kpi.TargetPtSessions, actualSessions,
                 item.Kpi.TargetRevenue, actualRevenue,
-                item.Kpi.TargetNewMembers, 0,
+                item.Kpi.TargetNewMembers, actualNewMembers,
                 item.Employee.Position);
 
             var calculatedStatus = overallProgress >= 100m ? KpiStatus.Achieved : KpiStatus.InProgress;
@@ -190,14 +231,13 @@ public class EmployeeKpiRepository(ApplicationDbContext context)
                 .CountAsync(s => s.TrainerId == trainer.Id && s.StartAt >= periodStart && s.StartAt <= periodEnd && s.Status == TrainingSessionStatus.Completed, cancellationToken);
         }
 
-        var actualRevenue = await Context.Invoices.AsNoTracking()
-            .Where(i => i.CreatorId == item.usr.Id && i.Status == InvoiceStatus.Paid && i.IssuedAt >= periodStart && i.IssuedAt <= periodEnd)
-            .SumAsync(i => (decimal?)i.TotalAmount, cancellationToken) ?? 0m;
+        var (actualRevenue, actualNewMembers) = await GetEmployeeKpiActualsAsync(
+            item.usr.Id, trainer?.Id, periodStart, periodEnd, cancellationToken);
 
         var (sessionProgress, revenueProgress, memberProgress, overallProgress) = CalculateProgress(
             item.kpi.TargetPtSessions, actualSessions,
             item.kpi.TargetRevenue, actualRevenue,
-            item.kpi.TargetNewMembers, 0,
+            item.kpi.TargetNewMembers, actualNewMembers,
             item.emp.Position);
 
         return new EmployeeKpiDetailDto(
@@ -249,14 +289,13 @@ public class EmployeeKpiRepository(ApplicationDbContext context)
                 .CountAsync(s => s.TrainerId == trainer.Id && s.StartAt >= periodStart && s.StartAt <= periodEnd && s.Status == TrainingSessionStatus.Completed, cancellationToken);
         }
 
-        var actualRevenue = await Context.Invoices.AsNoTracking()
-            .Where(i => i.CreatorId == item.usr.Id && i.Status == InvoiceStatus.Paid && i.IssuedAt >= periodStart && i.IssuedAt <= periodEnd)
-            .SumAsync(i => (decimal?)i.TotalAmount, cancellationToken) ?? 0m;
+        var (actualRevenue, actualNewMembers) = await GetEmployeeKpiActualsAsync(
+            item.usr.Id, trainer?.Id, periodStart, periodEnd, cancellationToken);
 
         var (sessionProgress, revenueProgress, memberProgress, overallProgress) = CalculateProgress(
             item.kpi.TargetPtSessions, actualSessions,
             item.kpi.TargetRevenue, actualRevenue,
-            item.kpi.TargetNewMembers, 0,
+            item.kpi.TargetNewMembers, actualNewMembers,
             item.emp.Position);
 
         return new MyKpiDto(
@@ -305,6 +344,38 @@ public class EmployeeKpiRepository(ApplicationDbContext context)
             : 0m;
 
         return (sessionProgress, revenueProgress, memberProgress, overallProgress);
+    }
+
+    private async Task<(decimal ActualRevenue, int ActualNewMembers)> GetEmployeeKpiActualsAsync(
+        Guid userId,
+        Guid? trainerId,
+        DateTime periodStart,
+        DateTime periodEnd,
+        CancellationToken cancellationToken)
+    {
+        var actualRevenue = await (from i in Context.Invoices.AsNoTracking()
+                                   where i.Status == InvoiceStatus.Paid &&
+                                         i.IssuedAt >= periodStart &&
+                                         i.IssuedAt <= periodEnd
+                                   join mp in Context.MemberPackages.AsNoTracking() on i.ReferenceId equals mp.Id into mps
+                                   from memberPkg in mps.DefaultIfEmpty()
+                                   where (memberPkg != null
+                                             ? (memberPkg.SalesEmployeeId ?? i.CreatorId) == userId
+                                             : i.CreatorId == userId)
+                                         || (trainerId.HasValue && memberPkg != null && memberPkg.TrainerId == trainerId.Value)
+                                   select (decimal?)i.TotalAmount)
+            .SumAsync(cancellationToken) ?? 0m;
+
+        var actualNewMembers = await Context.MemberPackages
+            .AsNoTracking()
+            .Where(mp => mp.CreatedDate >= periodStart &&
+                         mp.CreatedDate <= periodEnd &&
+                         (mp.SalesEmployeeId ?? mp.RegisteredBy) == userId)
+            .Select(mp => mp.MemberId)
+            .Distinct()
+            .CountAsync(cancellationToken);
+
+        return (actualRevenue, actualNewMembers);
     }
 }
 

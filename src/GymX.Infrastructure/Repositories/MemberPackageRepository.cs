@@ -62,6 +62,7 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
                           DiscountAmount = mp.DiscountAmount,
                           BonusMonths = mp.BonusMonths,
                           BonusDays = mp.BonusDays,
+                          BonusSessions = mp.BonusSessions,
                           SalesEmployeeId = mp.SalesEmployeeId,
                           SalesEmployeeName = salesUser != null ? salesUser.FullName : null,
                           CustomerSignedDate = mp.CustomerSignedDate.HasValue ? mp.CustomerSignedDate.Value.ToString("yyyy-MM-dd") : null,
@@ -140,6 +141,7 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
                         mp.DiscountAmount,
                         mp.BonusMonths,
                         mp.BonusDays,
+                        mp.BonusSessions,
                         mp.SalesEmployeeId,
                         SalesEmployeeName = salesUser != null ? salesUser.FullName : null,
                         mp.CustomerSignedDate,
@@ -169,7 +171,18 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
         if (!string.IsNullOrWhiteSpace(status))
         {
             var normalizedStatus = status.Trim().ToUpperInvariant();
-            query = query.Where(x => x.Status == normalizedStatus);
+            if (normalizedStatus == "ACTIVE")
+            {
+                query = query.Where(x => x.Status == MemberPackageStatus.Active && x.StartDate <= todayVn);
+            }
+            else if (normalizedStatus == "PENDING")
+            {
+                query = query.Where(x => x.Status == "PENDING" || (x.Status == MemberPackageStatus.Active && x.StartDate > todayVn));
+            }
+            else
+            {
+                query = query.Where(x => x.Status == normalizedStatus);
+            }
         }
 
         if (expiringInDays.HasValue && expiringInDays.Value >= 0)
@@ -221,6 +234,7 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
             x.DiscountAmount,
             x.BonusMonths,
             x.BonusDays,
+            x.BonusSessions,
             x.SalesEmployeeId,
             x.SalesEmployeeName,
             x.CustomerSignedDate.HasValue ? x.CustomerSignedDate.Value.ToString("yyyy-MM-dd") : null,
@@ -269,6 +283,7 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
                              mp.PackageId,
                              PackageName = p.Name,
                              p.PackageCode,
+                             p.DurationDays,
                              CategoryName = cat != null ? cat.Name : null,
                              mp.Status,
                              mp.StartDate,
@@ -291,6 +306,7 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
                              mp.DiscountAmount,
                              mp.BonusMonths,
                              mp.BonusDays,
+                             mp.BonusSessions,
                              mp.SalesEmployeeId,
                              SalesEmployeeName = salesUser != null ? salesUser.FullName : null,
                              mp.CustomerSignedDate,
@@ -301,7 +317,21 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
                              mp.TransferFee,
                              mp.FeePayer,
                              mp.NoteForAdmin,
-                             mp.CreatedDate
+                             mp.CreatedDate,
+                             mp.LastModifiedDate,
+                             mp.BranchName,
+                             mp.VatPercent,
+                             mp.VatAmount,
+                             mp.CompanyTaxCode,
+                             mp.CompanyName,
+                             mp.CompanyAddress,
+                             mp.CompanyEmail,
+                             mp.ExpectedStartDate,
+                             mp.ActivatedAt,
+                             mp.ExpiredAt,
+                             mp.CancelledAt,
+                             mp.CancelReason,
+                             mp.CancelledByName
                          }).FirstOrDefaultAsync(cancellationToken);
 
         if (raw is null)
@@ -322,7 +352,12 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
                                   inv.Status,
                                   payment != null ? payment.Method : null,
                                   inv.IssuedAt,
-                                  inv.PaidAt)).ToListAsync(cancellationToken);
+                                  inv.PaidAt,
+                                  1,
+                                  "Thanh toán đủ",
+                                  raw.BranchName,
+                                  raw.SalesEmployeeName,
+                                  null)).ToListAsync(cancellationToken);
 
         var summary = new AdminMemberPackageSummaryDto(
             raw.Id,
@@ -356,6 +391,7 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
             raw.DiscountAmount,
             raw.BonusMonths,
             raw.BonusDays,
+            raw.BonusSessions,
             raw.SalesEmployeeId,
             raw.SalesEmployeeName,
             raw.CustomerSignedDate.HasValue ? raw.CustomerSignedDate.Value.ToString("yyyy-MM-dd") : null,
@@ -368,6 +404,151 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
             raw.NoteForAdmin,
             raw.CreatedDate);
 
-        return new AdminMemberPackageDetailDto(summary, invoices);
+        var freezeHistoryRaw = await Context.MemberPackageFreezeHistories.AsNoTracking()
+            .Where(f => f.MemberPackageId == id)
+            .OrderByDescending(f => f.FreezeNumber)
+            .ToListAsync(cancellationToken);
+
+        var freezeHistory = freezeHistoryRaw.Select(f => new MemberPackageFreezeHistoryItemDto(
+            f.Id,
+            f.FreezeNumber,
+            f.FreezeStartDate.ToString("yyyy-MM-dd"),
+            f.ResumeDate.ToString("yyyy-MM-dd"),
+            f.ActualResumeDate.HasValue ? f.ActualResumeDate.Value.ToString("yyyy-MM-dd") : null,
+            f.FreezeDays,
+            f.FreezeFee,
+            f.ReceiptCode,
+            f.Reason,
+            f.Note,
+            f.Status,
+            f.CreatedDate)).ToList();
+
+        var renewalHistoryRaw = await Context.MemberPackageRenewalHistories.AsNoTracking()
+            .Where(r => r.MemberPackageId == id)
+            .OrderByDescending(r => r.RenewalNumber)
+            .ToListAsync(cancellationToken);
+
+        var renewalHistory = renewalHistoryRaw.Select(r => new MemberPackageRenewalHistoryItemDto(
+            r.Id,
+            r.RenewalNumber,
+            r.PreviousEndDate.ToString("yyyy-MM-dd"),
+            r.NewEndDate.ToString("yyyy-MM-dd"),
+            r.AddedMonths,
+            r.AddedDays,
+            r.AddedSessions,
+            r.RenewalFee,
+            r.ReceiptCode,
+            r.Note,
+            r.CreatedByName,
+            r.CreatedDate)).ToList();
+
+        var assistantTrainers = await (from mpt in Context.MemberPackageTrainers.AsNoTracking()
+                                       where mpt.MemberPackageId == id
+                                       join tr in Context.Trainers.AsNoTracking() on mpt.TrainerId equals tr.Id
+                                       join te in Context.Employees.AsNoTracking() on tr.EmployeeId equals te.Id
+                                       join tu in Context.Users.AsNoTracking() on te.UserId equals tu.Id
+                                       select new MemberPackageTrainerItemDto(mpt.TrainerId, tu.FullName, mpt.IsPrimary))
+            .ToListAsync(cancellationToken);
+
+        var checkinHistoryRaw = await (from mc in Context.MemberCheckins.AsNoTracking()
+                                       where mc.MemberPackageId == id
+                                       orderby mc.CheckInAt descending
+                                       select new
+                                       {
+                                           mc.Id,
+                                           mc.CheckInAt,
+                                           mc.CheckOutAt,
+                                           mc.Method,
+                                           mc.Status,
+                                           mc.Note
+                                       }).ToListAsync(cancellationToken);
+
+        var checkinHistory = checkinHistoryRaw.Select(mc => new MemberPackageCheckinItemDto(
+            mc.Id,
+            raw.MemberCode,
+            raw.MemberName,
+            mc.CheckInAt.ToString("yyyy-MM-dd"),
+            raw.BranchName,
+            mc.CheckInAt.ToString("HH:mm"),
+            mc.CheckOutAt.HasValue ? mc.CheckOutAt.Value.ToString("HH:mm") : null,
+            mc.Status,
+            "Check-in",
+            raw.TrainerName,
+            mc.Method,
+            raw.TotalSessions.HasValue ? 1 : 0,
+            mc.Status == "Success",
+            mc.Note)).ToList();
+
+        var totalPaid = invoices.Where(i => i.Status == "Paid").Sum(i => i.Amount);
+        var totalAmountWithVat = raw.PriceAtPurchase + raw.VatAmount;
+        var remainingDebt = Math.Max(0, totalAmountWithVat - totalPaid);
+        var paymentStatus = remainingDebt <= 0 ? "Đã thanh toán" : (totalPaid > 0 ? "Thanh toán một phần" : "Chưa thanh toán");
+        var totalFreezeDays = freezeHistory.Sum(f => f.FreezeDays);
+        var effectiveEndDate = raw.EndDate.AddDays(totalFreezeDays).ToString("yyyy-MM-dd");
+
+        var companyInvoice = (!string.IsNullOrWhiteSpace(raw.CompanyTaxCode) || !string.IsNullOrWhiteSpace(raw.CompanyName))
+            ? new MemberPackageCompanyInvoiceDto(raw.CompanyTaxCode, raw.CompanyName, raw.CompanyAddress, raw.CompanyEmail)
+            : null;
+
+        var freezeLifecycle = new MemberPackageFreezeLifecycleDto(
+            raw.ActivatedAt,
+            raw.ExpiredAt,
+            raw.CancelledAt,
+            raw.CancelReason,
+            raw.CancelledByName,
+            freezeHistory.Count,
+            totalFreezeDays,
+            raw.LastModifiedDate);
+
+        var paymentSummary = new MemberPackagePaymentSummaryDto(
+            totalPaid,
+            remainingDebt,
+            paymentStatus,
+            raw.PriceAtPurchase,
+            raw.TotalSessions is > 0 ? Math.Round(raw.PriceAtPurchase / raw.TotalSessions.Value, 0) : null,
+            raw.VatAmount,
+            invoices.Where(i => i.PaidAt.HasValue).Select(i => i.PaidAt).FirstOrDefault());
+
+        var usageBenefits = new MemberPackageUsageBenefitsDto(
+            "Cố định",
+            raw.TotalSessions.HasValue ? "Theo buổi" : "Theo thời gian",
+            raw.DurationDays > 0 ? Math.Max(1, raw.DurationDays / 30) : 0,
+            raw.TotalSessions,
+            raw.DurationDays,
+            "Tất cả các ngày",
+            "Tất cả",
+            "Tất cả",
+            string.IsNullOrWhiteSpace(raw.BranchName) ? "Tất cả" : raw.BranchName,
+            string.IsNullOrWhiteSpace(raw.CategoryName) ? [] : [raw.CategoryName],
+            []);
+
+        var contractHistorySummary = new MemberPackageContractHistorySummaryDto(
+            raw.ContractDate.HasValue ? raw.ContractDate.Value.ToString("yyyy-MM-dd") : null,
+            raw.CustomerSignedDate.HasValue ? raw.CustomerSignedDate.Value.ToString("yyyy-MM-dd") : null,
+            raw.CreatedDate,
+            raw.ExpectedStartDate.HasValue ? raw.ExpectedStartDate.Value.ToString("yyyy-MM-dd") : raw.StartDate.ToString("yyyy-MM-dd"),
+            raw.CustomerSignedDate.HasValue ? "Đã ký" : "Chưa ký");
+
+        return new AdminMemberPackageDetailDto(
+            summary,
+            invoices,
+            null,
+            raw.BranchName,
+            raw.TotalSessions.HasValue ? "PT" : "Standard",
+            effectiveEndDate,
+            raw.VatPercent,
+            raw.VatAmount,
+            totalAmountWithVat,
+            totalPaid,
+            remainingDebt,
+            companyInvoice,
+            assistantTrainers,
+            freezeLifecycle,
+            freezeHistory,
+            renewalHistory,
+            paymentSummary,
+            usageBenefits,
+            contractHistorySummary,
+            checkinHistory);
     }
 }

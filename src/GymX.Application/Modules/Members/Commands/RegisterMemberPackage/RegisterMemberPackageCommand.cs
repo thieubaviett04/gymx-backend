@@ -21,7 +21,13 @@ public record RegisterMemberPackageCommand(
     int BonusDays = 0,
     Guid? SalesEmployeeId = null,
     DateOnly? CustomerSignedDate = null,
-    string? Terms = null) : IRequest<Result<MemberPackageDetailDto>>
+    string? Terms = null,
+    int BonusSessions = 0,
+    string? CouponCode = null,
+    string? PromotionName = null,
+    bool ApplyVat = false,
+    decimal VatPercent = 0m,
+    Guid? CreatorEmployeeId = null) : IRequest<Result<MemberPackageDetailDto>>
 {
     public static RegisterMemberPackageCommand FromRequest(Guid memberId, RegisterMemberPackageRequest req) => new(
         memberId,
@@ -39,5 +45,11 @@ public record RegisterMemberPackageCommand(
         req.BonusDays,
         req.SalesEmployeeId,
         req.CustomerSignedDate,
-        string.IsNullOrWhiteSpace(req.Terms) ? null : req.Terms.Trim());
+        string.IsNullOrWhiteSpace(req.Terms) ? null : req.Terms.Trim(),
+        req.BonusSessions,
+        string.IsNullOrWhiteSpace(req.CouponCode) ? null : req.CouponCode.Trim(),
+        string.IsNullOrWhiteSpace(req.PromotionName) ? null : req.PromotionName.Trim(),
+        req.ApplyVat,
+        req.VatPercent,
+        req.CreatorEmployeeId);
 }

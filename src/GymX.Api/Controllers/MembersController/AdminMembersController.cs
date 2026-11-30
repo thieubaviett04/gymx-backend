@@ -1,3 +1,5 @@
+using GymX.Application.Modules.Members.Commands.ActivateMemberPackage;
+using GymX.Application.Modules.Members.Commands.CancelMemberPackage;
 using GymX.Application.Modules.Members.Commands.CreateMember;
 using GymX.Application.Modules.Members.Commands.DeleteMember;
 using GymX.Application.Modules.Members.Commands.RegisterMemberPackage;
@@ -6,6 +8,7 @@ using GymX.Application.Modules.Members.Commands.RenewMemberPackage;
 using GymX.Application.Modules.Members.Commands.SuspendMemberPackage;
 using GymX.Application.Modules.Members.Commands.TransferMemberPackage;
 using GymX.Application.Modules.Members.Commands.UpdateMember;
+using GymX.Application.Modules.Members.Commands.UpdateMemberPackage;
 using GymX.Application.Modules.Members.DTOs.Request;
 using GymX.Application.Modules.Members.Queries.GetAdminMemberPackageDetail;
 using GymX.Application.Modules.Members.Queries.GetAdminMemberPackages;
@@ -291,6 +294,69 @@ public class AdminMembersController(ISender sender) : ControllerBase
             "Member.TargetNotFound" => NotFound(new { error = result.Error }),
             "MemberPackage.NotActive" => Conflict(new { error = result.Error }),
             "MemberPackage.InvalidTarget" => Conflict(new { error = result.Error }),
+            _ => BadRequest(new { error = result.Error })
+        };
+    }
+
+    [HttpPatch("{id:guid}/packages/{packageId:guid}/activate")]
+    public async Task<IActionResult> ActivatePackage(
+        [FromRoute] Guid id,
+        [FromRoute] Guid packageId,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(new ActivateMemberPackageCommand(id, packageId), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value, message = "Kích hoạt gói tập thành công." });
+        }
+
+        return result.Error.Code switch
+        {
+            "MemberPackage.NotFound" => NotFound(new { error = result.Error }),
+            _ => BadRequest(new { error = result.Error })
+        };
+    }
+
+    [HttpPut("{id:guid}/packages/{packageId:guid}")]
+    public async Task<IActionResult> UpdatePackage(
+        [FromRoute] Guid id,
+        [FromRoute] Guid packageId,
+        [FromBody] UpdateMemberPackageRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(UpdateMemberPackageCommand.FromRequest(id, packageId, request), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value, message = "Cập nhật hợp đồng gói tập thành công." });
+        }
+
+        return result.Error.Code switch
+        {
+            "Member.NotFound" => NotFound(new { error = result.Error }),
+            "MemberPackage.NotFound" => NotFound(new { error = result.Error }),
+            _ => BadRequest(new { error = result.Error })
+        };
+    }
+
+    [HttpPatch("{id:guid}/packages/{packageId:guid}/cancel")]
+    public async Task<IActionResult> CancelPackage(
+        [FromRoute] Guid id,
+        [FromRoute] Guid packageId,
+        [FromBody] CancelPackageRequest? request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(new CancelMemberPackageCommand(id, packageId, request?.Reason), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value, message = "Hủy hợp đồng thành công." });
+        }
+
+        return result.Error.Code switch
+        {
+            "MemberPackage.NotFound" => NotFound(new { error = result.Error }),
             _ => BadRequest(new { error = result.Error })
         };
     }

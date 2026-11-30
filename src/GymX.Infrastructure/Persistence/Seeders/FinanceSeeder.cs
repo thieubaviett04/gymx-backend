@@ -443,8 +443,9 @@ public static class FinanceSeeder
             profiles.TryGetValue(emp.EmployeeCode, out var profile);
             if (profile.hasViolation)
             {
+                var vioCode = $"VIO-{todayVn:yyyyMMdd}-{emp.EmployeeCode}";
                 var existingViolation = await context.Violations
-                    .AnyAsync(v => v.EmployeeId == emp.Id && v.OccurredAt >= startUtc);
+                    .AnyAsync(v => v.ViolationCode == vioCode || (v.EmployeeId == emp.Id && v.OccurredAt >= startUtc));
 
                 if (!existingViolation)
                 {

@@ -12,34 +12,52 @@ public class MemberPackage : EntityAuditBase
     public Guid PackageId { get; private set; }
     public virtual Package? Package { get; private set; }
     public decimal PriceAtPurchase { get; private set; }
-    public DateOnly StartDate { get; private set; }
-    public DateOnly EndDate { get; private set; }
-    public int? RemainingCheckins { get; private set; }
-    public int? TotalSessions { get; private set; }
-    public int? UsedSessions { get; private set; }
-    public string Status { get; private set; } = MemberPackageStatus.PendingPayment;
-    public Guid? RegisteredBy { get; private set; }
-    public Guid? TrainerId { get; private set; }
-    public string? ContractNumber { get; private set; }
-    public DateOnly? ContractDate { get; private set; }
-    public decimal DiscountPercent { get; private set; }
-    public decimal DiscountAmount { get; private set; }
-    public int BonusMonths { get; private set; }
-    public int BonusDays { get; private set; }
-    public Guid? SalesEmployeeId { get; private set; }
-    public DateOnly? CustomerSignedDate { get; private set; }
-    public string? Terms { get; private set; }
-    public DateOnly? FreezeStartDate { get; private set; }
-    public decimal? FreezeFee { get; private set; }
-    public string? LastTicketCode { get; private set; }
-    public decimal? TransferFee { get; private set; }
-    public string? FeePayer { get; private set; }
+    public DateOnly StartDate { get; set; }
+    public DateOnly EndDate { get; set; }
+    public int? RemainingCheckins { get; set; }
+    public int? TotalSessions { get; set; }
+    public int? UsedSessions { get; set; }
+    public string Status { get; set; } = MemberPackageStatus.PendingPayment;
+    public Guid? RegisteredBy { get; set; }
+    public Guid? TrainerId { get; set; }
+    public string? ContractNumber { get; set; }
+    public DateOnly? ContractDate { get; set; }
+    public decimal DiscountPercent { get; set; }
+    public decimal DiscountAmount { get; set; }
+    public int BonusMonths { get; set; }
+    public int BonusDays { get; set; }
+    public Guid? SalesEmployeeId { get; set; }
+    public DateOnly? CustomerSignedDate { get; set; }
+    public string? Terms { get; set; }
+    public DateOnly? FreezeStartDate { get; set; }
+    public decimal? FreezeFee { get; set; }
+    public string? LastTicketCode { get; set; }
+    public decimal? TransferFee { get; set; }
+    public string? FeePayer { get; set; }
 
-    public DateOnly? SuspendedUntil { get; private set; }
-    public string? SuspendedReason { get; private set; }
-    public Guid? TransferredToMemberId { get; private set; }
-    public DateTime? TransferredAt { get; private set; }
-    public string? NoteForAdmin { get; private set; }
+    public DateOnly? SuspendedUntil { get; set; }
+    public string? SuspendedReason { get; set; }
+    public Guid? TransferredToMemberId { get; set; }
+    public DateTime? TransferredAt { get; set; }
+    public string? NoteForAdmin { get; set; }
+
+    public string? BranchName { get; set; }
+    public string? CouponCode { get; set; }
+    public string? PromotionName { get; set; }
+    public int BonusSessions { get; set; }
+    public bool ApplyVat { get; set; }
+    public decimal VatPercent { get; set; }
+    public decimal VatAmount { get; set; }
+    public string? CompanyTaxCode { get; private set; }
+    public string? CompanyName { get; private set; }
+    public string? CompanyAddress { get; private set; }
+    public string? CompanyEmail { get; private set; }
+    public DateOnly? ExpectedStartDate { get; private set; }
+    public DateTime? ActivatedAt { get; private set; }
+    public DateTime? ExpiredAt { get; private set; }
+    public DateTime? CancelledAt { get; private set; }
+    public string? CancelReason { get; private set; }
+    public string? CancelledByName { get; private set; }
 
     protected MemberPackage() { }
 
@@ -90,19 +108,40 @@ public class MemberPackage : EntityAuditBase
         NoteForAdmin = noteForAdmin;
     }
 
+    public void SetPricingExtras(
+        string? couponCode,
+        string? promotionName,
+        int bonusSessions,
+        bool applyVat,
+        decimal vatPercent,
+        decimal vatAmount)
+    {
+        CouponCode = couponCode;
+        PromotionName = promotionName;
+        BonusSessions = bonusSessions;
+        ApplyVat = applyVat;
+        VatPercent = vatPercent;
+        VatAmount = vatAmount;
+    }
+
     public void Activate()
     {
         Status = MemberPackageStatus.Active;
+        ActivatedAt ??= DateTime.UtcNow;
     }
 
     public void Expire()
     {
         Status = MemberPackageStatus.Expired;
+        ExpiredAt ??= DateTime.UtcNow;
     }
 
-    public void Cancel()
+    public void Cancel(string? reason = null, string? cancelledByName = null)
     {
         Status = MemberPackageStatus.Cancelled;
+        CancelledAt ??= DateTime.UtcNow;
+        if (!string.IsNullOrWhiteSpace(reason)) CancelReason = reason;
+        if (!string.IsNullOrWhiteSpace(cancelledByName)) CancelledByName = cancelledByName;
     }
 
     public void Suspend(DateOnly suspendedUntil, string? reason, DateOnly? freezeStartDate = null, decimal? freezeFee = null, string? ticketCode = null, string? note = null)
