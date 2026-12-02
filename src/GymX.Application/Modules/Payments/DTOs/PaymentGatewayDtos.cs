@@ -40,6 +40,10 @@ public record PackageRenewalPaymentPayload(
     int? AdditionalSessions,
     decimal Price);
 
+public record PackageFreezePaymentPayload(
+    Guid FreezeTicketId,
+    bool ActivateImmediately);
+
 public record PosPaymentPayload(
     List<Guid> DayTicketIds);
 

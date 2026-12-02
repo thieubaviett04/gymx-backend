@@ -224,6 +224,7 @@ public class RegisterAndRenewMemberPackageTests
             memberPackageRepo,
             packageRepo,
             invoiceRepo,
+            new FakeRenewalHistoryRepo(),
             new FakePaymentService(),
             currentUserService,
             unitOfWork);
@@ -370,6 +371,30 @@ public class FakeMemberPackageRepo : IMemberPackageRepository
 
     public Task<AdminMemberPackageDetailDto?> GetAdminMemberPackageDetailAsync(Guid id, CancellationToken cancellationToken = default)
         => Task.FromResult<AdminMemberPackageDetailDto?>(null);
+
+    public Task<PagedResult<RenewalTicketSummaryDto>> GetRenewalTicketsPagedAsync(string? search, string? status, DateOnly? fromDate, DateOnly? toDate, int page, int pageSize, CancellationToken cancellationToken = default)
+        => Task.FromResult(new PagedResult<RenewalTicketSummaryDto>([], 0, page, pageSize));
+
+    public Task<RenewalTicketDetailDto?> GetRenewalTicketDetailAsync(Guid ticketId, CancellationToken cancellationToken = default)
+        => Task.FromResult<RenewalTicketDetailDto?>(null);
+
+    public Task<PagedResult<FreezeTicketSummaryDto>> GetFreezeTicketsPagedAsync(string? search, string? status, DateOnly? fromDate, DateOnly? toDate, int page, int pageSize, CancellationToken cancellationToken = default)
+        => Task.FromResult(new PagedResult<FreezeTicketSummaryDto>([], 0, page, pageSize));
+
+    public Task<FreezeTicketDetailDto?> GetFreezeTicketDetailAsync(Guid ticketId, CancellationToken cancellationToken = default)
+        => Task.FromResult<FreezeTicketDetailDto?>(null);
+
+    public Task<PagedResult<TransferTicketSummaryDto>> GetTransferTicketsPagedAsync(string? search, string? status, DateOnly? fromDate, DateOnly? toDate, int page, int pageSize, CancellationToken cancellationToken = default)
+        => Task.FromResult(new PagedResult<TransferTicketSummaryDto>([], 0, page, pageSize));
+
+    public Task<TransferTicketDetailDto?> GetTransferTicketDetailAsync(Guid ticketId, CancellationToken cancellationToken = default)
+        => Task.FromResult<TransferTicketDetailDto?>(null);
+
+    public Task<PagedResult<CancellationTicketSummaryDto>> GetCancellationTicketsPagedAsync(string? search, string? status, DateOnly? fromDate, DateOnly? toDate, int page, int pageSize, CancellationToken cancellationToken = default)
+        => Task.FromResult(new PagedResult<CancellationTicketSummaryDto>([], 0, page, pageSize));
+
+    public Task<CancellationTicketDetailDto?> GetCancellationTicketDetailAsync(Guid ticketId, CancellationToken cancellationToken = default)
+        => Task.FromResult<CancellationTicketDetailDto?>(null);
 
     public Task<MemberPackage?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {

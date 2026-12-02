@@ -144,6 +144,33 @@ public class MemberPackage : EntityAuditBase
         if (!string.IsNullOrWhiteSpace(cancelledByName)) CancelledByName = cancelledByName;
     }
 
+    public void RevokeCancel(string previousStatus)
+    {
+        Status = string.IsNullOrWhiteSpace(previousStatus) ? MemberPackageStatus.Active : previousStatus;
+        CancelledAt = null;
+        CancelReason = null;
+        CancelledByName = null;
+    }
+
+    public void AdjustDatesForFreeze(int addedDays)
+    {
+        if (addedDays != 0)
+        {
+            EndDate = EndDate.AddDays(addedDays);
+        }
+    }
+
+    public void SetExpectedStartDate(DateOnly expectedStartDate, string status)
+    {
+        ExpectedStartDate = expectedStartDate;
+        Status = status;
+    }
+
+    public void AdjustDebtTransferTo(decimal newPriceAtPurchase)
+    {
+        PriceAtPurchase = newPriceAtPurchase;
+    }
+
     public void Suspend(DateOnly suspendedUntil, string? reason, DateOnly? freezeStartDate = null, decimal? freezeFee = null, string? ticketCode = null, string? note = null)
     {
         Status = MemberPackageStatus.Suspended;

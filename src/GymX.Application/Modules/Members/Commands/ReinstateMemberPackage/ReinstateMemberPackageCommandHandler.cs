@@ -3,6 +3,8 @@ using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Members.DTOs.Response;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
+using GymX.Domain.Constants.Members;
+using GymX.Domain.Entities.Members;
 using MediatR;
 
 namespace GymX.Application.Modules.Members.Commands.ReinstateMemberPackage;
@@ -10,6 +12,7 @@ namespace GymX.Application.Modules.Members.Commands.ReinstateMemberPackage;
 public class ReinstateMemberPackageCommandHandler(
     IMemberPackageRepository memberPackageRepository,
     IPackageRepository packageRepository,
+    IGenericRepository<MemberPackageFreezeHistory> freezeHistoryRepository,
     IUnitOfWork unitOfWork)
     : IRequestHandler<ReinstateMemberPackageCommand, Result<MemberPackageDetailDto>>
 {
@@ -32,14 +35,42 @@ public class ReinstateMemberPackageCommandHandler(
                 Error.Conflict("MemberPackage.NotSuspended", "Gói tập không ở trạng thái bảo lưu."));
         }
 
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var extensionDays = 0;
-        if (memberPackage.SuspendedUntil.HasValue && memberPackage.SuspendedUntil.Value > today)
+        var vnToday = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        var effectiveDate = command.ResumeDate ?? vnToday;
+        var activeFreeze = (await freezeHistoryRepository.GetAllAsync(cancellationToken))
+            .Where(f => f.MemberPackageId == memberPackage.Id &&
+                 (f.Status == FreezeTicketStatus.Active || f.Status == FreezeTicketStatus.Scheduled))
+            .OrderByDescending(f => f.CreatedDate)
+            .FirstOrDefault();
+
+        if (activeFreeze is not null)
         {
-            extensionDays = memberPackage.SuspendedUntil.Value.DayNumber - today.DayNumber;
+            if (effectiveDate < activeFreeze.FreezeStartDate)
+            {
+                return Result.Failure<MemberPackageDetailDto>(
+                    Error.Validation("MemberPackage.InvalidResumeDate", "Ngày mở bảo lưu không được trước ngày bắt đầu bảo lưu."));
+            }
+            if (effectiveDate > activeFreeze.ResumeDate)
+            {
+                return Result.Failure<MemberPackageDetailDto>(
+                    Error.Validation("MemberPackage.InvalidResumeDate", "Ngày mở bảo lưu không được vượt quá ngày tập lại dự kiến."));
+            }
+            var actualDays = Math.Max(0, effectiveDate.DayNumber - activeFreeze.FreezeStartDate.DayNumber);
+            var deltaDays = actualDays - activeFreeze.AddedExtensionDays;
+            memberPackage.Reinstate(0);
+            memberPackage.AdjustDatesForFreeze(deltaDays);
+            activeFreeze.Complete(effectiveDate);
+        }
+        else
+        {
+            var extensionDays = 0;
+            if (memberPackage.SuspendedUntil.HasValue && memberPackage.SuspendedUntil.Value > effectiveDate)
+            {
+                extensionDays = memberPackage.SuspendedUntil.Value.DayNumber - effectiveDate.DayNumber;
+            }
+            memberPackage.Reinstate(Math.Max(0, extensionDays));
         }
 
-        memberPackage.Reinstate(Math.Max(0, extensionDays));
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var package = await packageRepository.GetByIdAsync(memberPackage.PackageId, cancellationToken);

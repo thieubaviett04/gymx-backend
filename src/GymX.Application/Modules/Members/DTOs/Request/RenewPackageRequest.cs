@@ -15,4 +15,10 @@ public class RenewPackageRequest
     public decimal DiscountPercent { get; set; }
     public decimal DiscountAmount { get; set; }
     public Guid? SalesEmployeeId { get; set; }
+    public bool ApplyVat { get; set; }
+    public decimal VatPercent { get; set; }
+    public bool PriceIncludesVat { get; set; }
+    public DateOnly? NewEndDate { get; set; }
+    public decimal? PaidAmount { get; set; }
+    public bool ActivateImmediately { get; set; } = true;
 }

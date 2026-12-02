@@ -184,6 +184,7 @@ public class PaymentSandboxTests
             memberPackageRepo,
             packageRepo,
             invoiceRepo,
+            new GymX.Application.Tests.Modules.Members.FakeRenewalHistoryRepo(),
             new FakePaymentService(),
             currentUserService,
             unitOfWork);
@@ -254,6 +255,7 @@ public class PaymentSandboxTests
             memberPackageRepo,
             packageRepo,
             invoiceRepo,
+            new GymX.Application.Tests.Modules.Members.FakeRenewalHistoryRepo(),
             new FakePaymentService(),
             currentUserService,
             unitOfWork);
@@ -407,6 +409,7 @@ public class PaymentSandboxTests
             memberPackageRepo,
             packageRepo,
             invoiceRepo,
+            new GymX.Application.Tests.Modules.Members.FakeRenewalHistoryRepo(),
             new FakePaymentService(),
             currentUserService,
             unitOfWork);

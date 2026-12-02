@@ -94,3 +94,121 @@ public class MemberCheckinConfiguration : IEntityTypeConfiguration<MemberCheckin
         builder.Property(c => c.Status).IsRequired().HasMaxLength(30);
     }
 }
+
+public class MemberPackageRenewalHistoryConfiguration : IEntityTypeConfiguration<MemberPackageRenewalHistory>
+{
+    public void Configure(EntityTypeBuilder<MemberPackageRenewalHistory> builder)
+    {
+        builder.ToTable("member_package_renewal_histories");
+        builder.HasKey(r => r.Id);
+        builder.Property(r => r.TicketCode).IsRequired().HasMaxLength(50);
+        builder.HasIndex(r => r.TicketCode).IsUnique();
+        builder.Property(r => r.RenewalType).IsRequired().HasMaxLength(30);
+        builder.Property(r => r.BasePrice).HasColumnType("numeric(12,2)");
+        builder.Property(r => r.DiscountPercent).HasColumnType("numeric(5,2)");
+        builder.Property(r => r.DiscountAmount).HasColumnType("numeric(12,2)");
+        builder.Property(r => r.VatPercent).HasColumnType("numeric(5,2)");
+        builder.Property(r => r.VatAmount).HasColumnType("numeric(12,2)");
+        builder.Property(r => r.RenewalFee).HasColumnType("numeric(12,2)");
+        builder.Property(r => r.TotalAmount).HasColumnType("numeric(12,2)");
+        builder.Property(r => r.PaidAmount).HasColumnType("numeric(12,2)");
+        builder.Property(r => r.PaymentMethod).HasMaxLength(30);
+        builder.Property(r => r.ReceiptCode).HasMaxLength(50);
+        builder.Property(r => r.PreviousPackageStatus).HasMaxLength(30);
+        builder.Property(r => r.Status).IsRequired().HasMaxLength(30);
+        builder.Property(r => r.CreatedByName).HasMaxLength(200);
+        builder.Property(r => r.CancelReason).HasMaxLength(500);
+        builder.Property(r => r.CancelledByName).HasMaxLength(200);
+        builder.HasIndex(r => r.MemberPackageId);
+        builder.HasIndex(r => r.MemberId);
+        builder.HasIndex(r => r.Status);
+        builder.HasIndex(r => r.CreatedDate);
+    }
+}
+
+public class MemberPackageFreezeHistoryConfiguration : IEntityTypeConfiguration<MemberPackageFreezeHistory>
+{
+    public void Configure(EntityTypeBuilder<MemberPackageFreezeHistory> builder)
+    {
+        builder.ToTable("member_package_freeze_histories");
+        builder.HasKey(f => f.Id);
+        builder.Property(f => f.TicketCode).IsRequired().HasMaxLength(50);
+        builder.HasIndex(f => f.TicketCode).IsUnique();
+        builder.Property(f => f.FreezeFee).HasColumnType("numeric(12,2)");
+        builder.Property(f => f.VatPercent).HasColumnType("numeric(5,2)");
+        builder.Property(f => f.VatAmount).HasColumnType("numeric(12,2)");
+        builder.Property(f => f.TotalAmount).HasColumnType("numeric(12,2)");
+        builder.Property(f => f.PaidAmount).HasColumnType("numeric(12,2)");
+        builder.Property(f => f.PaymentMethod).HasMaxLength(30);
+        builder.Property(f => f.ReceiptCode).HasMaxLength(50);
+        builder.Property(f => f.Reason).HasMaxLength(500);
+        builder.Property(f => f.Status).IsRequired().HasMaxLength(30);
+        builder.Property(f => f.CreatedByName).HasMaxLength(200);
+        builder.Property(f => f.CancelReason).HasMaxLength(500);
+        builder.Property(f => f.CancelledByName).HasMaxLength(200);
+        builder.HasIndex(f => f.MemberPackageId);
+        builder.HasIndex(f => f.MemberId);
+        builder.HasIndex(f => f.Status);
+        builder.HasIndex(f => f.CreatedDate);
+    }
+}
+
+public class MemberPackageTransferHistoryConfiguration : IEntityTypeConfiguration<MemberPackageTransferHistory>
+{
+    public void Configure(EntityTypeBuilder<MemberPackageTransferHistory> builder)
+    {
+        builder.ToTable("member_package_transfer_histories");
+        builder.HasKey(t => t.Id);
+        builder.Property(t => t.TicketCode).IsRequired().HasMaxLength(50);
+        builder.HasIndex(t => t.TicketCode).IsUnique();
+        builder.Property(t => t.NewContractNumber).HasMaxLength(50);
+        builder.Property(t => t.SourcePaidSnapshot).HasColumnType("numeric(12,2)");
+        builder.Property(t => t.UsedValueSnapshot).HasColumnType("numeric(12,2)");
+        builder.Property(t => t.RemainingValueSnapshot).HasColumnType("numeric(12,2)");
+        builder.Property(t => t.TransferredDebtAmount).HasColumnType("numeric(12,2)");
+        builder.Property(t => t.TransferFee).HasColumnType("numeric(12,2)");
+        builder.Property(t => t.FeePayer).IsRequired().HasMaxLength(20);
+        builder.Property(t => t.VatPercent).HasColumnType("numeric(5,2)");
+        builder.Property(t => t.VatAmount).HasColumnType("numeric(12,2)");
+        builder.Property(t => t.TotalAmount).HasColumnType("numeric(12,2)");
+        builder.Property(t => t.PaidAmount).HasColumnType("numeric(12,2)");
+        builder.Property(t => t.PaymentMethod).HasMaxLength(30);
+        builder.Property(t => t.Reason).HasMaxLength(500);
+        builder.Property(t => t.Status).IsRequired().HasMaxLength(30);
+        builder.Property(t => t.CreatedByName).HasMaxLength(200);
+        builder.Property(t => t.CancelReason).HasMaxLength(500);
+        builder.Property(t => t.CancelledByName).HasMaxLength(200);
+        builder.HasIndex(t => t.SourceMemberPackageId);
+        builder.HasIndex(t => t.TargetMemberPackageId);
+        builder.HasIndex(t => t.SourceMemberId);
+        builder.HasIndex(t => t.TargetMemberId);
+        builder.HasIndex(t => t.Status);
+        builder.HasIndex(t => t.CreatedDate);
+    }
+}
+
+public class MemberPackageCancellationHistoryConfiguration : IEntityTypeConfiguration<MemberPackageCancellationHistory>
+{
+    public void Configure(EntityTypeBuilder<MemberPackageCancellationHistory> builder)
+    {
+        builder.ToTable("member_package_cancellation_histories");
+        builder.HasKey(c => c.Id);
+        builder.Property(c => c.TicketCode).IsRequired().HasMaxLength(50);
+        builder.HasIndex(c => c.TicketCode).IsUnique();
+        builder.Property(c => c.TotalPaidSnapshot).HasColumnType("numeric(12,2)");
+        builder.Property(c => c.UsedValueSnapshot).HasColumnType("numeric(12,2)");
+        builder.Property(c => c.CancelFee).HasColumnType("numeric(12,2)");
+        builder.Property(c => c.RefundAmount).HasColumnType("numeric(12,2)");
+        builder.Property(c => c.RefundPaymentMethod).HasMaxLength(30);
+        builder.Property(c => c.Reason).HasMaxLength(500);
+        builder.Property(c => c.PreviousPackageStatus).HasMaxLength(30);
+        builder.Property(c => c.Status).IsRequired().HasMaxLength(30);
+        builder.Property(c => c.CreatedByName).HasMaxLength(200);
+        builder.Property(c => c.RevokedByName).HasMaxLength(200);
+        builder.Property(c => c.RevokeReason).HasMaxLength(500);
+        builder.HasIndex(c => c.MemberPackageId);
+        builder.HasIndex(c => c.MemberId);
+        builder.HasIndex(c => c.Status);
+        builder.HasIndex(c => c.CreatedDate);
+    }
+}

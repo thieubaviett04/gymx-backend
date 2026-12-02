@@ -2,10 +2,12 @@ using System.Text.Json;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Members.DTOs.Response;
+using GymX.Application.Modules.Members.Helpers;
 using GymX.Application.Modules.Payments.DTOs;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
 using GymX.Domain.Constants.Finance;
+using GymX.Domain.Constants.Members;
 using GymX.Domain.Entities.Finance;
 using GymX.Domain.Entities.Members;
 using MediatR;
@@ -17,6 +19,7 @@ public class RenewMemberPackageCommandHandler(
     IMemberPackageRepository memberPackageRepository,
     IPackageRepository packageRepository,
     IInvoiceRepository invoiceRepository,
+    IGenericRepository<MemberPackageRenewalHistory> renewalHistoryRepository,
     IPaymentService paymentService,
     ICurrentUserService currentUserService,
     IUnitOfWork unitOfWork)
@@ -78,13 +81,27 @@ public class RenewMemberPackageCommandHandler(
         var baseDate = isFromToday
             ? today
             : (memberPackage.EndDate > today ? memberPackage.EndDate : today);
-        var newEndDate = baseDate.AddMonths(extensionMonths).AddDays(extensionDays);
+        var newEndDate = command.NewEndDate ?? baseDate.AddMonths(extensionMonths).AddDays(extensionDays);
 
         var discountByPercent = Math.Round(command.Price * (Math.Clamp(command.DiscountPercent, 0m, 100m) / 100m), 0);
-        var effectivePrice = Math.Max(0m, command.Price - discountByPercent - Math.Max(0m, command.DiscountAmount));
+        var baseAfterDiscount = Math.Max(0m, command.Price - discountByPercent - Math.Max(0m, command.DiscountAmount));
+        var (_, vatAmount, effectivePrice) = VatPricingHelper.Calculate(
+            baseAfterDiscount,
+            command.ApplyVat,
+            command.VatPercent,
+            command.PriceIncludesVat);
+
         var ticketCode = string.IsNullOrWhiteSpace(command.TicketCode)
-            ? $"GH-{today:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}"
+            ? VatPricingHelper.GenerateTicketCode("GH")
             : command.TicketCode;
+
+        var existingCount = (await renewalHistoryRepository.GetAllAsync(cancellationToken)).Count(r => r.MemberPackageId == memberPackage.Id);
+        var renewalNumber = existingCount + 1;
+        var previousStartDate = memberPackage.StartDate;
+        var previousEndDate = memberPackage.EndDate;
+        var previousStatus = memberPackage.Status;
+        var newStartDate = isFromToday ? today : memberPackage.StartDate;
+        var extensionDate = command.ExtensionDate ?? today;
 
         var currentUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : (Guid?)null;
         var memberDetail = await memberRepository.GetMemberDetailByIdAsync(member.Id, cancellationToken);
@@ -167,14 +184,54 @@ public class RenewMemberPackageCommandHandler(
                 $"PAY-{invoiceNumber}",
                 currentUserId);
 
-            memberPackage.Renew(newEndDate, command.AdditionalSessions, effectivePrice);
+            if (command.ActivateImmediately)
+            {
+                memberPackage.Renew(newEndDate, command.AdditionalSessions, effectivePrice);
+            }
             memberPackage.RecordRenewalMetadata(ticketCode, command.Note);
         }
+
+        var ticketStatus = isOnlineGateway
+            ? RenewalTicketStatus.PendingPayment
+            : (command.ActivateImmediately ? RenewalTicketStatus.Active : RenewalTicketStatus.Scheduled);
+
+        var renewalHistory = MemberPackageRenewalHistory.Create(
+            ticketCode,
+            memberPackage.Id,
+            member.Id,
+            renewalNumber,
+            isFromToday ? "FROM_TODAY" : "FROM_OLD_EXPIRY",
+            extensionDate,
+            previousStartDate,
+            newStartDate,
+            previousEndDate,
+            newEndDate,
+            extensionMonths,
+            extensionDays,
+            command.AdditionalSessions ?? 0,
+            command.Price,
+            command.DiscountPercent,
+            command.DiscountAmount,
+            command.ApplyVat,
+            command.VatPercent,
+            vatAmount,
+            command.PriceIncludesVat,
+            effectivePrice,
+            isOnlineGateway ? 0m : (command.PaidAmount ?? effectivePrice),
+            command.PaymentMethod ?? PaymentMethodType.Cash,
+            invoice.Id,
+            command.SalesEmployeeId ?? currentUserId,
+            invoiceNumber,
+            command.Note,
+            previousStatus,
+            ticketStatus,
+            currentUserService.Email);
 
         await unitOfWork.ExecuteInTransactionAsync(async () =>
         {
             await invoiceRepository.AddAsync(invoice, cancellationToken);
             await invoiceRepository.AddPaymentAsync(payment, cancellationToken);
+            await renewalHistoryRepository.AddAsync(renewalHistory, cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }, cancellationToken);
 

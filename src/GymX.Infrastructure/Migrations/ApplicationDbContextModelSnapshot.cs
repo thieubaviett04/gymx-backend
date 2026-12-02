@@ -1325,6 +1325,108 @@ namespace GymX.Infrastructure.Migrations
                     b.ToTable("member_packages", (string)null);
                 });
 
+            modelBuilder.Entity("GymX.Domain.Entities.Members.MemberPackageCancellationHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("CancelDate")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("CancelFee")
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CreatedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ExpenseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("LastModifiedBy")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("LastModifiedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MemberPackageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("text");
+
+                    b.Property<string>("PreviousPackageStatus")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<decimal>("RefundAmount")
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<DateOnly?>("RefundDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("RefundPaymentMethod")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("RevokeReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RevokedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("TicketCode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<decimal>("TotalPaidSnapshot")
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal>("UsedValueSnapshot")
+                        .HasColumnType("numeric(12,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedDate");
+
+                    b.HasIndex("MemberId");
+
+                    b.HasIndex("MemberPackageId");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("TicketCode")
+                        .IsUnique();
+
+                    b.ToTable("member_package_cancellation_histories", (string)null);
+                });
+
             modelBuilder.Entity("GymX.Domain.Entities.Members.MemberPackageFreezeHistory", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1334,8 +1436,29 @@ namespace GymX.Infrastructure.Migrations
                     b.Property<DateOnly?>("ActualResumeDate")
                         .HasColumnType("date");
 
+                    b.Property<int>("AddedExtensionDays")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("ApplyVat")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CancelledByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<string>("CreatedBy")
                         .HasColumnType("text");
+
+                    b.Property<string>("CreatedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<DateTime>("CreatedDate")
                         .HasColumnType("timestamp with time zone");
@@ -1344,7 +1467,10 @@ namespace GymX.Infrastructure.Migrations
                         .HasColumnType("integer");
 
                     b.Property<decimal>("FreezeFee")
-                        .HasColumnType("numeric");
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<int>("FreezeMonths")
+                        .HasColumnType("integer");
 
                     b.Property<int>("FreezeNumber")
                         .HasColumnType("integer");
@@ -1352,11 +1478,17 @@ namespace GymX.Infrastructure.Migrations
                     b.Property<DateOnly>("FreezeStartDate")
                         .HasColumnType("date");
 
+                    b.Property<Guid?>("InvoiceId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("LastModifiedBy")
                         .HasColumnType("text");
 
                     b.Property<DateTime?>("LastModifiedDate")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid");
 
                     b.Property<Guid>("MemberPackageId")
                         .HasColumnType("uuid");
@@ -1364,22 +1496,63 @@ namespace GymX.Infrastructure.Migrations
                     b.Property<string>("Note")
                         .HasColumnType("text");
 
+                    b.Property<decimal>("PaidAmount")
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<string>("PaymentMethod")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<bool>("PriceIncludesVat")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Reason")
-                        .HasColumnType("text");
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
 
                     b.Property<string>("ReceiptCode")
-                        .HasColumnType("text");
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
 
                     b.Property<DateOnly>("ResumeDate")
                         .HasColumnType("date");
 
+                    b.Property<Guid?>("SalesEmployeeId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Status")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("TicketCode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<decimal>("TotalAmount")
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal>("VatAmount")
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal>("VatPercent")
+                        .HasColumnType("numeric(5,2)");
 
                     b.HasKey("Id");
 
-                    b.ToTable("MemberPackageFreezeHistories");
+                    b.HasIndex("CreatedDate");
+
+                    b.HasIndex("MemberId");
+
+                    b.HasIndex("MemberPackageId");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("TicketCode")
+                        .IsUnique();
+
+                    b.ToTable("member_package_freeze_histories", (string)null);
                 });
 
             modelBuilder.Entity("GymX.Domain.Entities.Members.MemberPackageRenewalHistory", b =>
@@ -1397,14 +1570,44 @@ namespace GymX.Infrastructure.Migrations
                     b.Property<int>("AddedSessions")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("ApplyVat")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal>("BasePrice")
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CancelledByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<string>("CreatedBy")
                         .HasColumnType("text");
 
                     b.Property<string>("CreatedByName")
-                        .HasColumnType("text");
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<DateTime>("CreatedDate")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("DiscountAmount")
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal>("DiscountPercent")
+                        .HasColumnType("numeric(5,2)");
+
+                    b.Property<DateOnly>("ExtensionDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid?>("InvoiceId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("LastModifiedBy")
                         .HasColumnType("text");
@@ -1412,30 +1615,93 @@ namespace GymX.Infrastructure.Migrations
                     b.Property<DateTime?>("LastModifiedDate")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("MemberPackageId")
                         .HasColumnType("uuid");
 
                     b.Property<DateOnly>("NewEndDate")
                         .HasColumnType("date");
 
+                    b.Property<DateOnly>("NewStartDate")
+                        .HasColumnType("date");
+
                     b.Property<string>("Note")
                         .HasColumnType("text");
+
+                    b.Property<decimal>("PaidAmount")
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<string>("PaymentMethod")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
 
                     b.Property<DateOnly>("PreviousEndDate")
                         .HasColumnType("date");
 
+                    b.Property<string>("PreviousPackageStatus")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateOnly>("PreviousStartDate")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("PriceIncludesVat")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("ReceiptCode")
-                        .HasColumnType("text");
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
 
                     b.Property<decimal>("RenewalFee")
-                        .HasColumnType("numeric");
+                        .HasColumnType("numeric(12,2)");
 
                     b.Property<int>("RenewalNumber")
                         .HasColumnType("integer");
 
+                    b.Property<string>("RenewalType")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<Guid?>("SalesEmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("TicketCode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<decimal>("TotalAmount")
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal>("VatAmount")
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal>("VatPercent")
+                        .HasColumnType("numeric(5,2)");
+
                     b.HasKey("Id");
 
-                    b.ToTable("MemberPackageRenewalHistories");
+                    b.HasIndex("CreatedDate");
+
+                    b.HasIndex("MemberId");
+
+                    b.HasIndex("MemberPackageId");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("TicketCode")
+                        .IsUnique();
+
+                    b.ToTable("member_package_renewal_histories", (string)null);
                 });
 
             modelBuilder.Entity("GymX.Domain.Entities.Members.MemberPackageTrainer", b =>
@@ -1456,6 +1722,161 @@ namespace GymX.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("MemberPackageTrainers");
+                });
+
+            modelBuilder.Entity("GymX.Domain.Entities.Members.MemberPackageTransferHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("ActivateImmediately")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("ApplyVat")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CancelledByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CreatedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FeePayer")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid?>("InvoiceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("LastModifiedBy")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("LastModifiedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("NewContractNumber")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateOnly>("NewEndDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly>("NewStartDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("PaidAmount")
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<string>("PaymentMethod")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<bool>("PriceIncludesVat")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int>("RemainingDays")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("RemainingSessions")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("RemainingValueSnapshot")
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<Guid?>("SalesEmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SequentialPackageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SourceMemberId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SourceMemberPackageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("SourcePaidSnapshot")
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<Guid>("TargetMemberId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("TargetMemberPackageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TicketCode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<decimal>("TotalAmount")
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<DateOnly>("TransferDate")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("TransferFee")
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal>("TransferredDebtAmount")
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal>("UsedValueSnapshot")
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal>("VatAmount")
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal>("VatPercent")
+                        .HasColumnType("numeric(5,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedDate");
+
+                    b.HasIndex("SourceMemberId");
+
+                    b.HasIndex("SourceMemberPackageId");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("TargetMemberId");
+
+                    b.HasIndex("TargetMemberPackageId");
+
+                    b.HasIndex("TicketCode")
+                        .IsUnique();
+
+                    b.ToTable("member_package_transfer_histories", (string)null);
                 });
 
             modelBuilder.Entity("GymX.Domain.Entities.Notifications.Notification", b =>
