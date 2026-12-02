@@ -1,0 +1,214 @@
+using GymX.Application.Common.Interfaces;
+using GymX.Application.Common.Interfaces.Repositories;
+using GymX.Application.Modules.Members.DTOs.Response;
+using GymX.Application.Modules.Members.Helpers;
+using GymX.Domain.Common.Models;
+using GymX.Domain.Constants;
+using GymX.Domain.Constants.Finance;
+using GymX.Domain.Constants.Members;
+using GymX.Domain.Entities.Finance;
+using GymX.Domain.Entities.Members;
+using MediatR;
+
+namespace GymX.Application.Modules.Members.Commands.ContractTickets;
+
+public record CreateCancellationTicketCommand(
+    Guid MemberId,
+    Guid PackageId,
+    DateOnly? CancelDate = null,
+    decimal CancelFee = 0m,
+    decimal RefundAmount = 0m,
+    DateOnly? RefundDate = null,
+    string? RefundPaymentMethod = null,
+    string? TicketCode = null,
+    string? Reason = null,
+    string? Note = null) : IRequest<Result<CancellationTicketDetailDto>>;
+
+public class CreateCancellationTicketCommandHandler(
+    IMemberPackageRepository memberPackageRepository,
+    IGenericRepository<MemberPackageCancellationHistory> cancellationRepository,
+    IInvoiceRepository invoiceRepository,
+    IGenericRepository<Invoice> invoiceGenericRepository,
+    IGenericRepository<Expense> expenseRepository,
+    ICurrentUserService currentUserService,
+    IUnitOfWork unitOfWork)
+    : IRequestHandler<CreateCancellationTicketCommand, Result<CancellationTicketDetailDto>>
+{
+    public async Task<Result<CancellationTicketDetailDto>> Handle(CreateCancellationTicketCommand command, CancellationToken cancellationToken)
+    {
+        var mp = await memberPackageRepository.GetByIdAndMemberIdAsync(command.PackageId, command.MemberId, cancellationToken);
+        if (mp is null)
+            return Result.Failure<CancellationTicketDetailDto>(Error.NotFound("MemberPackage.NotFound", "Không tìm thấy hợp đồng."));
+
+        if (mp.Status == MemberPackageStatus.Cancelled || mp.Status == MemberPackageStatus.TransferredOut)
+            return Result.Failure<CancellationTicketDetailDto>(Error.Conflict("MemberPackage.InvalidStatus", "Hợp đồng đã hủy hoặc đã sang nhượng."));
+
+        if (command.CancelFee < 0 || command.RefundAmount < 0)
+            return Result.Failure<CancellationTicketDetailDto>(Error.Validation("Cancellation.InvalidAmount", "Phí hủy và số tiền hoàn không được âm."));
+
+        var invoices = (await invoiceGenericRepository.GetAllAsync(cancellationToken)).Where(i => i.ReferenceId == mp.Id).ToList();
+        var totalPaid = invoices.Where(i => i.Status == "PAID").Sum(i => i.TotalAmount);
+
+        if (command.RefundAmount > totalPaid)
+            return Result.Failure<CancellationTicketDetailDto>(Error.Validation("Cancellation.RefundExceedsPaid", "Số tiền hoàn không được vượt quá tổng đã thu."));
+
+        var todayVn = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        var cancelDate = command.CancelDate ?? todayVn;
+        var totalDays = Math.Max(1, mp.EndDate.DayNumber - mp.StartDate.DayNumber);
+        var remainingDays = Math.Max(0, mp.EndDate.DayNumber - todayVn.DayNumber);
+        var usedValue = mp.TotalSessions.HasValue && mp.TotalSessions.Value > 0
+            ? Math.Round(mp.PriceAtPurchase * (mp.UsedSessions ?? 0) / mp.TotalSessions.Value, 0, MidpointRounding.AwayFromZero)
+            : Math.Round(mp.PriceAtPurchase * Math.Clamp(totalDays - remainingDays, 0, totalDays) / totalDays, 0, MidpointRounding.AwayFromZero);
+
+        var ticketCode = string.IsNullOrWhiteSpace(command.TicketCode)
+            ? VatPricingHelper.GenerateTicketCode("HUY")
+            : command.TicketCode.Trim();
+
+        var previousStatus = mp.Status;
+        var currentUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : (Guid?)null;
+        var currentUserName = currentUserService.Email ?? "System";
+
+        Guid? expenseId = null;
+        Expense? refundExpense = null;
+        if (command.RefundAmount > 0)
+        {
+            var expenseCode = $"CHI-{todayVn:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
+            refundExpense = Expense.Create(
+                expenseCode,
+                ExpenseCategory.Other,
+                command.RefundAmount,
+                command.RefundDate ?? cancelDate,
+                $"Hoàn tiền hủy hợp đồng {mp.ContractNumber ?? mp.Id.ToString()[..8]} - Phiếu {ticketCode}",
+                currentUserId ?? Guid.Empty);
+            expenseId = refundExpense.Id;
+        }
+
+        var ticket = MemberPackageCancellationHistory.Create(
+            ticketCode,
+            mp.Id,
+            mp.MemberId,
+            cancelDate,
+            totalPaid,
+            usedValue,
+            command.CancelFee,
+            command.RefundAmount,
+            command.RefundAmount > 0 ? (command.RefundDate ?? cancelDate) : null,
+            command.RefundPaymentMethod ?? PaymentMethodType.Cash,
+            expenseId,
+            command.Reason,
+            command.Note,
+            previousStatus,
+            currentUserName);
+
+        mp.Cancel(command.Reason, currentUserName);
+
+        foreach (var inv in invoices.Where(i => i.Status == "PENDING"))
+        {
+            inv.Cancel();
+        }
+
+        await unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            if (refundExpense is not null)
+            {
+                await expenseRepository.AddAsync(refundExpense, cancellationToken);
+            }
+            await cancellationRepository.AddAsync(ticket, cancellationToken);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }, cancellationToken);
+
+        var detail = await memberPackageRepository.GetCancellationTicketDetailAsync(ticket.Id, cancellationToken);
+        return detail is not null
+            ? Result.Success(detail)
+            : Result.Failure<CancellationTicketDetailDto>(Error.Failure("Cancellation.CreateFailed", "Không thể tạo phiếu hủy."));
+    }
+}
+
+public record RevokeCancellationTicketCommand(Guid TicketId, string? Reason = null) : IRequest<Result<CancellationTicketDetailDto>>;
+
+public class RevokeCancellationTicketCommandHandler(
+    IMemberPackageRepository memberPackageRepository,
+    IGenericRepository<MemberPackageCancellationHistory> cancellationRepository,
+    ICurrentUserService currentUserService,
+    IUnitOfWork unitOfWork)
+    : IRequestHandler<RevokeCancellationTicketCommand, Result<CancellationTicketDetailDto>>
+{
+    public async Task<Result<CancellationTicketDetailDto>> Handle(RevokeCancellationTicketCommand command, CancellationToken cancellationToken)
+    {
+        var ticket = await cancellationRepository.GetByIdAsync(command.TicketId, cancellationToken);
+        if (ticket is null)
+            return Result.Failure<CancellationTicketDetailDto>(Error.NotFound("CancellationTicket.NotFound", "Không tìm thấy phiếu hủy."));
+
+        if (ticket.Status == CancellationTicketStatus.Revoked)
+            return Result.Failure<CancellationTicketDetailDto>(Error.Conflict("CancellationTicket.AlreadyRevoked", "Phiếu hủy đã được thu hồi."));
+
+        var mp = await memberPackageRepository.GetByIdAsync(ticket.MemberPackageId, cancellationToken);
+        if (mp is null)
+            return Result.Failure<CancellationTicketDetailDto>(Error.NotFound("MemberPackage.NotFound", "Không tìm thấy hợp đồng."));
+
+        ticket.Revoke(currentUserService.Email ?? "System", command.Reason);
+        mp.RevokeCancel(ticket.PreviousPackageStatus);
+
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        var detail = await memberPackageRepository.GetCancellationTicketDetailAsync(ticket.Id, cancellationToken);
+        return detail is not null
+            ? Result.Success(detail)
+            : Result.Failure<CancellationTicketDetailDto>(Error.Failure("Cancellation.RevokeFailed", "Không thể thu hồi phiếu hủy."));
+    }
+}
+
+public record UpdateCancellationTicketCommand(
+    Guid TicketId,
+    decimal CancelFee,
+    decimal RefundAmount,
+    DateOnly? RefundDate,
+    string? Reason,
+    string? Note) : IRequest<Result<CancellationTicketDetailDto>>;
+
+public class UpdateCancellationTicketCommandHandler(
+    IMemberPackageRepository memberPackageRepository,
+    IGenericRepository<MemberPackageCancellationHistory> cancellationRepository,
+    IUnitOfWork unitOfWork)
+    : IRequestHandler<UpdateCancellationTicketCommand, Result<CancellationTicketDetailDto>>
+{
+    public async Task<Result<CancellationTicketDetailDto>> Handle(UpdateCancellationTicketCommand command, CancellationToken cancellationToken)
+    {
+        var ticket = await cancellationRepository.GetByIdAsync(command.TicketId, cancellationToken);
+        if (ticket is null)
+            return Result.Failure<CancellationTicketDetailDto>(Error.NotFound("CancellationTicket.NotFound", "Không tìm thấy phiếu hủy."));
+
+        if (ticket.Status == CancellationTicketStatus.Revoked)
+            return Result.Failure<CancellationTicketDetailDto>(Error.Conflict("CancellationTicket.Revoked", "Không thể sửa phiếu đã thu hồi."));
+
+        ticket.UpdateDetails(command.CancelFee, command.RefundAmount, command.RefundDate, command.Reason, command.Note);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        var detail = await memberPackageRepository.GetCancellationTicketDetailAsync(ticket.Id, cancellationToken);
+        return detail is not null
+            ? Result.Success(detail)
+            : Result.Failure<CancellationTicketDetailDto>(Error.Failure("Cancellation.UpdateFailed", "Không thể cập nhật phiếu hủy."));
+    }
+}
+
+public record DeleteCancellationTicketCommand(Guid TicketId) : IRequest<Result<bool>>;
+
+public class DeleteCancellationTicketCommandHandler(
+    IGenericRepository<MemberPackageCancellationHistory> cancellationRepository,
+    IUnitOfWork unitOfWork)
+    : IRequestHandler<DeleteCancellationTicketCommand, Result<bool>>
+{
+    public async Task<Result<bool>> Handle(DeleteCancellationTicketCommand command, CancellationToken cancellationToken)
+    {
+        var ticket = await cancellationRepository.GetByIdAsync(command.TicketId, cancellationToken);
+        if (ticket is null || ticket.Status == CancellationTicketStatus.Deleted)
+            return Result.Failure<bool>(Error.NotFound("CancellationTicket.NotFound", "Không tìm thấy phiếu hủy."));
+
+        if (ticket.Status != CancellationTicketStatus.Revoked)
+            return Result.Failure<bool>(Error.Conflict("CancellationTicket.NotRevoked", "Chỉ có thể xóa phiếu hủy đã thu hồi."));
+
+        ticket.SoftDelete();
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return Result.Success(true);
+    }
+}

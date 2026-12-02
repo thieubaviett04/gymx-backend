@@ -5,7 +5,9 @@ using GymX.Application.Modules.Payments.DTOs;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
 using GymX.Domain.Constants.Finance;
+using GymX.Domain.Constants.Members;
 using GymX.Domain.Entities.Finance;
+using GymX.Domain.Entities.Members;
 using MediatR;
 using Microsoft.Extensions.Logging;
 
@@ -21,7 +23,8 @@ public class HandlePaymentWebhookCommandHandler(
     IDayTicketRepository dayTicketRepository,
     IUnitOfWork unitOfWork,
     IPaymentNotifier paymentNotifier,
-    ILogger<HandlePaymentWebhookCommandHandler> logger) : IRequestHandler<HandlePaymentWebhookCommand, Result<bool>>
+    ILogger<HandlePaymentWebhookCommandHandler> logger,
+    IGenericRepository<MemberPackageFreezeHistory>? freezeHistoryRepository = null) : IRequestHandler<HandlePaymentWebhookCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(HandlePaymentWebhookCommand request, CancellationToken cancellationToken)
     {
@@ -102,6 +105,36 @@ public class HandlePaymentWebhookCommandHandler(
 
             if (!string.IsNullOrWhiteSpace(payment?.Payload))
             {
+                if (payment.Payload.Contains("FreezeTicketId", StringComparison.Ordinal))
+                {
+                    var freezePayload = JsonSerializer.Deserialize<PackageFreezePaymentPayload>(payment.Payload);
+                    if (freezePayload is not null && freezeHistoryRepository is not null)
+                    {
+                        var freezeTicket = await freezeHistoryRepository.GetByIdAsync(freezePayload.FreezeTicketId, cancellationToken);
+                        if (freezeTicket is not null && freezeTicket.Status == FreezeTicketStatus.PendingPayment)
+                        {
+                            var extDays = freezePayload.ActivateImmediately ? freezeTicket.FreezeDays : 0;
+                            var targetStatus = freezePayload.ActivateImmediately
+                                ? FreezeTicketStatus.Active
+                                : FreezeTicketStatus.Scheduled;
+                            freezeTicket.MarkActive(invoice.TotalAmount, extDays, targetStatus);
+                            if (freezePayload.ActivateImmediately)
+                            {
+                                memberPackage.Suspend(
+                                    freezeTicket.ResumeDate,
+                                    freezeTicket.Reason,
+                                    freezeTicket.FreezeStartDate,
+                                    freezeTicket.TotalAmount,
+                                    freezeTicket.TicketCode,
+                                    freezeTicket.Note);
+                                memberPackage.AdjustDatesForFreeze(extDays);
+                                memberPackageRepository.Update(memberPackage);
+                            }
+                        }
+                    }
+                    return;
+                }
+
                 var renewalPayload = JsonSerializer.Deserialize<PackageRenewalPaymentPayload>(payment.Payload);
                 if (renewalPayload is not null)
                 {
@@ -124,8 +157,21 @@ public class HandlePaymentWebhookCommandHandler(
 
     private async Task CancelOrderItemsAsync(Invoice invoice, Payment? payment, CancellationToken cancellationToken)
     {
-        if (IsPackageReferenceType(invoice.ReferenceType) && string.IsNullOrWhiteSpace(payment?.Payload))
+        if (IsPackageReferenceType(invoice.ReferenceType))
         {
+            if (!string.IsNullOrWhiteSpace(payment?.Payload) &&
+                payment.Payload.Contains("FreezeTicketId", StringComparison.Ordinal))
+            {
+                var freezePayload = JsonSerializer.Deserialize<PackageFreezePaymentPayload>(payment.Payload);
+                if (freezePayload is not null && freezeHistoryRepository is not null)
+                {
+                    var freezeTicket = await freezeHistoryRepository.GetByIdAsync(freezePayload.FreezeTicketId, cancellationToken);
+                    if (freezeTicket is not null && freezeTicket.Status == FreezeTicketStatus.PendingPayment)
+                    {
+                        freezeTicket.Cancel("Thanh toán VietQR đã bị hủy hoặc hết hạn");
+                    }
+                }
+            }
             return;
         }
 

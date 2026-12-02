@@ -1,8 +1,13 @@
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Members.DTOs.Response;
+using GymX.Application.Modules.Members.Helpers;
+using GymX.Application.Modules.Payments.DTOs;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
+using GymX.Domain.Constants.Finance;
+using GymX.Domain.Constants.Members;
+using GymX.Domain.Entities.Finance;
 using GymX.Domain.Entities.Members;
 using MediatR;
 
@@ -12,6 +17,11 @@ public class TransferMemberPackageCommandHandler(
     IMemberRepository memberRepository,
     IMemberPackageRepository memberPackageRepository,
     IPackageRepository packageRepository,
+    IInvoiceRepository invoiceRepository,
+    IGenericRepository<Invoice> invoiceGenericRepository,
+    IGenericRepository<MemberPackageTransferHistory> transferHistoryRepository,
+    IPaymentService paymentService,
+    ICurrentUserService currentUserService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<TransferMemberPackageCommand, Result<MemberPackageDetailDto>>
 {
@@ -50,26 +60,93 @@ public class TransferMemberPackageCommandHandler(
         var vnToday = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         var transferDate = command.TransferDate ?? vnToday;
         var ticketCode = string.IsNullOrWhiteSpace(command.TicketCode)
-            ? $"CN-{vnToday:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}"
+            ? VatPricingHelper.GenerateTicketCode("CN")
             : command.TicketCode;
         var newContractNumber = string.IsNullOrWhiteSpace(command.NewContractNumber)
-            ? $"HD-{vnToday:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}"
+            ? VatPricingHelper.GenerateTicketCode("HD")
             : command.NewContractNumber;
         var feePayer = string.IsNullOrWhiteSpace(command.FeePayer) ? "RECIPIENT" : command.FeePayer;
 
-        sourcePackage.TransferTo(command.TargetMemberId, command.TransferFee, feePayer, ticketCode, command.Note);
+        var totalDays = Math.Max(1, sourcePackage.EndDate.DayNumber - sourcePackage.StartDate.DayNumber);
+        var remainingDays = Math.Max(1, sourcePackage.EndDate > transferDate ? sourcePackage.EndDate.DayNumber - transferDate.DayNumber : 30);
 
-        var remainingDays = sourcePackage.EndDate > transferDate ? sourcePackage.EndDate.DayNumber - transferDate.DayNumber : 30;
-        var newEndDate = transferDate.AddDays(Math.Max(1, remainingDays));
+        var sourceInvoices = (await invoiceGenericRepository.GetAllAsync(cancellationToken)).Where(i => i.ReferenceId == sourcePackage.Id).ToList();
+        var sourcePaid = sourceInvoices.Where(i => i.Status == "PAID").Sum(i => i.TotalAmount);
+        var transferredDebt = Math.Max(0m, sourcePackage.PriceAtPurchase - sourcePaid);
+        var usedValue = sourcePackage.TotalSessions.HasValue && sourcePackage.TotalSessions.Value > 0
+            ? Math.Round(sourcePackage.PriceAtPurchase * (sourcePackage.UsedSessions ?? 0) / sourcePackage.TotalSessions.Value, 0, MidpointRounding.AwayFromZero)
+            : Math.Round(sourcePackage.PriceAtPurchase * Math.Clamp(totalDays - remainingDays, 0, totalDays) / totalDays, 0, MidpointRounding.AwayFromZero);
+        var remainingValue = Math.Max(0m, sourcePackage.PriceAtPurchase - usedValue);
+
+        var newStartDate = transferDate;
+        var activateImmediately = command.ActivateImmediately;
+        if (command.SequentialPackageId.HasValue)
+        {
+            var seqPkg = await memberPackageRepository.GetByIdAndMemberIdAsync(command.SequentialPackageId.Value, command.TargetMemberId, cancellationToken);
+            if (seqPkg is not null)
+            {
+                newStartDate = seqPkg.EndDate.AddDays(1);
+                activateImmediately = false;
+            }
+        }
+        var newEndDate = newStartDate.AddDays(remainingDays);
+
+        var feeBase = Math.Max(0m, command.TransferFee ?? 0m);
+        var (_, vatAmount, totalAmount) = VatPricingHelper.Calculate(feeBase, command.ApplyVat, command.VatPercent, command.PriceIncludesVat);
+        var package = await packageRepository.GetByIdAsync(sourcePackage.PackageId, cancellationToken);
+        var currentUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : (Guid?)null;
+        var isOnlineGateway = totalAmount > 0 && PaymentGatewayHelper.IsOnlineGateway(command.PaymentMethod);
+        PaymentGatewayInfoDto? paymentInfo = null;
+        Invoice? invoice = null;
+        Payment? payment = null;
+
+        if (totalAmount > 0)
+        {
+            var payerMemberId = feePayer == "SENDER" ? command.SourceMemberId : command.TargetMemberId;
+            var payerDetail = await memberRepository.GetMemberDetailByIdAsync(payerMemberId, cancellationToken);
+            var customerName = payerDetail?.FullName ?? payerMemberId.ToString()[..8];
+            var customerPhone = payerDetail?.PhoneNumber;
+            var nowUtc = DateTime.UtcNow;
+            var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(DateOnly.FromDateTime(nowUtc), cancellationToken);
+            var referenceType = await PaymentGatewayHelper.ResolvePackageReferenceTypeAsync(packageRepository, package, cancellationToken);
+
+            if (isOnlineGateway)
+            {
+                var orderCode = OrderCodeGenerator.NextOrderCode();
+                var gatewayResult = await paymentService.CreatePaymentLinkAsync(
+                    new CreatePaymentRequest(
+                        OrderCode: orderCode,
+                        Amount: totalAmount,
+                        Description: $"Sang nhuong {ticketCode}",
+                        BuyerName: customerName,
+                        BuyerEmail: payerDetail?.Email,
+                        BuyerPhone: customerPhone),
+                    cancellationToken);
+
+                if (!gatewayResult.IsSuccess)
+                    return Result.Failure<MemberPackageDetailDto>(gatewayResult.Error);
+
+                invoice = Invoice.Create(invoiceNumber, referenceType, sourcePackage.Id, totalAmount, totalAmount, payerMemberId, customerName, customerPhone, command.SalesEmployeeId ?? currentUserId);
+                payment = Payment.Create(invoice.Id, PaymentMethodType.VietQr, totalAmount, orderCode.ToString(), currentUserId, null, gatewayResult.Value.ExpiresAt);
+                paymentInfo = PaymentGatewayHelper.ToInfoDto(gatewayResult.Value, invoice, totalAmount);
+            }
+            else
+            {
+                invoice = Invoice.CreatePaid(invoiceNumber, referenceType, sourcePackage.Id, totalAmount, totalAmount, nowUtc, payerMemberId, customerName, customerPhone, command.SalesEmployeeId ?? currentUserId);
+                payment = Payment.CreateSuccess(invoice.Id, PaymentMethodType.Cash, totalAmount, nowUtc, $"PAY-{invoiceNumber}", currentUserId);
+            }
+        }
+
+        sourcePackage.TransferTo(command.TargetMemberId, totalAmount, feePayer, ticketCode, command.Note);
 
         var newPackage = MemberPackage.Create(
             command.TargetMemberId,
             sourcePackage.PackageId,
-            command.TransferFee ?? 0,
-            transferDate,
+            transferredDebt,
+            newStartDate,
             newEndDate,
             sourcePackage.RemainingCheckins,
-            registeredBy: null,
+            registeredBy: currentUserId,
             totalSessions: sourcePackage.TotalSessions,
             trainerId: sourcePackage.TrainerId);
 
@@ -80,16 +157,62 @@ public class TransferMemberPackageCommandHandler(
             0m,
             0,
             0,
-            sourcePackage.SalesEmployeeId,
+            command.SalesEmployeeId ?? sourcePackage.SalesEmployeeId,
             null,
             sourcePackage.Terms,
             command.Note);
 
-        newPackage.Activate();
-        await memberPackageRepository.AddAsync(newPackage, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        if (activateImmediately)
+        {
+            newPackage.Activate();
+        }
+        else
+        {
+            newPackage.SetExpectedStartDate(newStartDate, "PENDING");
+        }
 
-        var package = await packageRepository.GetByIdAsync(newPackage.PackageId, cancellationToken);
+        var transferHistory = MemberPackageTransferHistory.Create(
+            ticketCode,
+            sourcePackage.Id,
+            newPackage.Id,
+            command.SequentialPackageId,
+            command.SourceMemberId,
+            command.TargetMemberId,
+            transferDate,
+            newContractNumber,
+            remainingDays,
+            sourcePackage.RemainingCheckins,
+            sourcePaid,
+            usedValue,
+            remainingValue,
+            transferredDebt,
+            newStartDate,
+            newEndDate,
+            feeBase,
+            feePayer,
+            command.ApplyVat,
+            command.VatPercent,
+            vatAmount,
+            command.PriceIncludesVat,
+            totalAmount,
+            isOnlineGateway ? 0m : (command.PaidAmount ?? totalAmount),
+            command.PaymentMethod ?? PaymentMethodType.Cash,
+            invoice?.Id,
+            command.SalesEmployeeId ?? currentUserId,
+            activateImmediately,
+            command.Reason,
+            command.Note,
+            isOnlineGateway ? TransferTicketStatus.PendingPayment : TransferTicketStatus.AutoApproved,
+            currentUserService.Email);
+
+        await unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            if (invoice is not null) await invoiceRepository.AddAsync(invoice, cancellationToken);
+            if (payment is not null) await invoiceRepository.AddPaymentAsync(payment, cancellationToken);
+            await memberPackageRepository.AddAsync(newPackage, cancellationToken);
+            await transferHistoryRepository.AddAsync(transferHistory, cancellationToken);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }, cancellationToken);
 
         return Result.Success(new MemberPackageDetailDto
         {
@@ -101,17 +224,16 @@ public class TransferMemberPackageCommandHandler(
             StartDate = newPackage.StartDate.ToString("yyyy-MM-dd"),
             EndDate = newPackage.EndDate.ToString("yyyy-MM-dd"),
             TotalSessions = newPackage.TotalSessions,
-            UsedSessions = 0,
+            UsedSessions = newPackage.UsedSessions,
             RemainingSessions = newPackage.RemainingCheckins,
             Price = newPackage.PriceAtPurchase,
-            TrainerId = newPackage.TrainerId,
-            ContractNumber = newPackage.ContractNumber,
-            ContractDate = newPackage.ContractDate?.ToString("yyyy-MM-dd"),
-            LastTicketCode = ticketCode,
-            TransferFee = command.TransferFee,
+            ContractNumber = newContractNumber,
+            TransferFee = totalAmount,
             FeePayer = feePayer,
+            LastTicketCode = ticketCode,
             Note = command.Note,
-            CreatedDate = newPackage.CreatedDate
+            CreatedDate = newPackage.CreatedDate,
+            PaymentInfo = paymentInfo
         });
     }
 }

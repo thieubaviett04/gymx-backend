@@ -10,4 +10,12 @@ public class TransferPackageRequest
     public string? NewContractNumber { get; set; }
     public DateOnly? TransferDate { get; set; }
     public string? FeePayer { get; set; }
+    public Guid? SequentialPackageId { get; set; }
+    public bool ApplyVat { get; set; }
+    public decimal VatPercent { get; set; }
+    public bool PriceIncludesVat { get; set; }
+    public decimal? PaidAmount { get; set; }
+    public bool ActivateImmediately { get; set; } = true;
+    public Guid? SalesEmployeeId { get; set; }
+    public string? Reason { get; set; }
 }

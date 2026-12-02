@@ -1,15 +1,27 @@
+using System.Text.Json;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Members.DTOs.Response;
+using GymX.Application.Modules.Members.Helpers;
+using GymX.Application.Modules.Payments.DTOs;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
+using GymX.Domain.Constants.Finance;
+using GymX.Domain.Constants.Members;
+using GymX.Domain.Entities.Finance;
+using GymX.Domain.Entities.Members;
 using MediatR;
 
 namespace GymX.Application.Modules.Members.Commands.SuspendMemberPackage;
 
 public class SuspendMemberPackageCommandHandler(
+    IMemberRepository memberRepository,
     IMemberPackageRepository memberPackageRepository,
     IPackageRepository packageRepository,
+    IInvoiceRepository invoiceRepository,
+    IGenericRepository<MemberPackageFreezeHistory> freezeHistoryRepository,
+    IPaymentService paymentService,
+    ICurrentUserService currentUserService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<SuspendMemberPackageCommand, Result<MemberPackageDetailDto>>
 {
@@ -34,22 +46,129 @@ public class SuspendMemberPackageCommandHandler(
 
         var vnToday = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         var freezeStartDate = command.FreezeStartDate ?? vnToday;
-        var suspendedUntil = freezeStartDate.AddDays(command.FreezeDays);
+        var resumeDate = command.ResumeDate
+            ?? (command.FreezeMonths > 0
+                ? freezeStartDate.AddMonths(command.FreezeMonths).AddDays(Math.Max(0, command.FreezeDays))
+                : freezeStartDate.AddDays(Math.Max(1, command.FreezeDays)));
+        var freezeDays = Math.Max(1, resumeDate.DayNumber - freezeStartDate.DayNumber);
+
         var ticketCode = string.IsNullOrWhiteSpace(command.TicketCode)
-            ? $"BL-{vnToday:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}"
+            ? VatPricingHelper.GenerateTicketCode("BL")
             : command.TicketCode;
 
-        memberPackage.Suspend(
-            suspendedUntil,
-            command.Reason,
-            freezeStartDate,
-            command.FreezeFee,
-            ticketCode,
-            command.Note);
-
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        var feeBase = Math.Max(0m, command.FreezeFee ?? 0m);
+        var (_, vatAmount, totalAmount) = VatPricingHelper.Calculate(
+            feeBase,
+            command.ApplyVat,
+            command.VatPercent,
+            command.PriceIncludesVat);
 
         var package = await packageRepository.GetByIdAsync(memberPackage.PackageId, cancellationToken);
+        var currentUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : (Guid?)null;
+        var memberDetail = await memberRepository.GetMemberDetailByIdAsync(command.MemberId, cancellationToken);
+        var customerName = memberDetail?.FullName ?? command.MemberId.ToString()[..8];
+        var customerPhone = memberDetail?.PhoneNumber;
+
+        var isOnlineGateway = totalAmount > 0 && PaymentGatewayHelper.IsOnlineGateway(command.PaymentMethod);
+        PaymentGatewayInfoDto? paymentInfo = null;
+        Invoice? invoice = null;
+        Payment? payment = null;
+
+        var existingCount = (await freezeHistoryRepository.GetAllAsync(cancellationToken)).Count(f => f.MemberPackageId == memberPackage.Id);
+        var shouldActivateNow = command.ActivateImmediately && !isOnlineGateway;
+        var addedExtensionDays = shouldActivateNow ? freezeDays : 0;
+
+        string ticketStatus;
+        if (isOnlineGateway)
+            ticketStatus = FreezeTicketStatus.PendingPayment;
+        else if (shouldActivateNow)
+            ticketStatus = FreezeTicketStatus.Active;
+        else
+            ticketStatus = FreezeTicketStatus.Scheduled;
+
+        Guid? pendingFreezeTicketId = isOnlineGateway ? Guid.NewGuid() : null;
+
+        if (totalAmount > 0)
+        {
+            var nowUtc = DateTime.UtcNow;
+            var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(DateOnly.FromDateTime(nowUtc), cancellationToken);
+            var referenceType = await PaymentGatewayHelper.ResolvePackageReferenceTypeAsync(packageRepository, package, cancellationToken);
+
+            if (isOnlineGateway)
+            {
+                var orderCode = OrderCodeGenerator.NextOrderCode();
+                var gatewayResult = await paymentService.CreatePaymentLinkAsync(
+                    new CreatePaymentRequest(
+                        OrderCode: orderCode,
+                        Amount: totalAmount,
+                        Description: $"Bao luu {ticketCode}",
+                        BuyerName: customerName,
+                        BuyerEmail: memberDetail?.Email,
+                        BuyerPhone: customerPhone),
+                    cancellationToken);
+
+                if (!gatewayResult.IsSuccess)
+                    return Result.Failure<MemberPackageDetailDto>(gatewayResult.Error);
+
+                var freezePayload = JsonSerializer.Serialize(new PackageFreezePaymentPayload(
+                    pendingFreezeTicketId!.Value,
+                    command.ActivateImmediately));
+
+                invoice = Invoice.Create(invoiceNumber, referenceType, memberPackage.Id, totalAmount, totalAmount, command.MemberId, customerName, customerPhone, command.SalesEmployeeId ?? currentUserId);
+                payment = Payment.Create(invoice.Id, PaymentMethodType.VietQr, totalAmount, orderCode.ToString(), currentUserId, freezePayload, gatewayResult.Value.ExpiresAt);
+                paymentInfo = PaymentGatewayHelper.ToInfoDto(gatewayResult.Value, invoice, totalAmount);
+            }
+            else
+            {
+                invoice = Invoice.CreatePaid(invoiceNumber, referenceType, memberPackage.Id, totalAmount, totalAmount, nowUtc, command.MemberId, customerName, customerPhone, command.SalesEmployeeId ?? currentUserId);
+                payment = Payment.CreateSuccess(invoice.Id, PaymentMethodType.Cash, totalAmount, nowUtc, $"PAY-{invoiceNumber}", currentUserId);
+            }
+        }
+
+        if (shouldActivateNow)
+        {
+            memberPackage.Suspend(resumeDate, command.Reason, freezeStartDate, totalAmount, ticketCode, command.Note);
+            memberPackage.AdjustDatesForFreeze(addedExtensionDays);
+        }
+
+        var freezeHistory = MemberPackageFreezeHistory.Create(
+            ticketCode,
+            memberPackage.Id,
+            memberPackage.MemberId,
+            existingCount + 1,
+            freezeStartDate,
+            resumeDate,
+            command.FreezeMonths,
+            freezeDays,
+            addedExtensionDays,
+            feeBase,
+            command.ApplyVat,
+            command.VatPercent,
+            vatAmount,
+            command.PriceIncludesVat,
+            totalAmount,
+            isOnlineGateway ? 0m : (command.PaidAmount ?? totalAmount),
+            command.PaymentMethod ?? PaymentMethodType.Cash,
+            invoice?.Id,
+            command.SalesEmployeeId ?? currentUserId,
+            invoice?.InvoiceNumber,
+            command.Reason,
+            command.Note,
+            ticketStatus,
+            currentUserService.Email);
+
+        if (pendingFreezeTicketId.HasValue)
+        {
+            freezeHistory.Id = pendingFreezeTicketId.Value;
+        }
+
+        await unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            if (invoice is not null) await invoiceRepository.AddAsync(invoice, cancellationToken);
+            if (payment is not null) await invoiceRepository.AddPaymentAsync(payment, cancellationToken);
+            await freezeHistoryRepository.AddAsync(freezeHistory, cancellationToken);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }, cancellationToken);
 
         return Result.Success(new MemberPackageDetailDto
         {
@@ -64,14 +183,15 @@ public class SuspendMemberPackageCommandHandler(
             UsedSessions = memberPackage.UsedSessions,
             RemainingSessions = memberPackage.RemainingCheckins,
             Price = memberPackage.PriceAtPurchase,
-            FrozenDays = command.FreezeDays,
+            FrozenDays = freezeDays,
             FrozenFrom = freezeStartDate.ToString("yyyy-MM-dd"),
-            FrozenUntil = suspendedUntil.ToString("yyyy-MM-dd"),
+            FrozenUntil = resumeDate.ToString("yyyy-MM-dd"),
             FreezeReason = command.Reason,
-            FreezeFee = command.FreezeFee,
+            FreezeFee = totalAmount,
             LastTicketCode = ticketCode,
             Note = memberPackage.NoteForAdmin,
-            CreatedDate = memberPackage.CreatedDate
+            CreatedDate = memberPackage.CreatedDate,
+            PaymentInfo = paymentInfo
         });
     }
 }

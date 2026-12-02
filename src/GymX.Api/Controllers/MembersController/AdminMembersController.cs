@@ -257,9 +257,10 @@ public class AdminMembersController(ISender sender) : ControllerBase
     public async Task<IActionResult> ReinstatePackage(
         [FromRoute] Guid id,
         [FromRoute] Guid packageId,
+        [FromBody] ReinstatePackageRequest? request = null,
         CancellationToken cancellationToken = default)
     {
-        var result = await sender.Send(new ReinstateMemberPackageCommand(id, packageId), cancellationToken);
+        var result = await sender.Send(new ReinstateMemberPackageCommand(id, packageId, request?.ResumeDate), cancellationToken);
 
         if (result.IsSuccess)
         {
@@ -395,3 +396,5 @@ public class AdminMembersController(ISender sender) : ControllerBase
         return BadRequest(new { error = result.Error });
     }
 }
+
+public record ReinstatePackageRequest(DateOnly? ResumeDate);

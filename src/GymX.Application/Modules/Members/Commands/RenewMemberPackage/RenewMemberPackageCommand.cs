@@ -19,7 +19,13 @@ public record RenewMemberPackageCommand(
     DateOnly? ExtensionDate = null,
     decimal DiscountPercent = 0m,
     decimal DiscountAmount = 0m,
-    Guid? SalesEmployeeId = null) : IRequest<Result<MemberPackageDetailDto>>
+    Guid? SalesEmployeeId = null,
+    bool ApplyVat = false,
+    decimal VatPercent = 0m,
+    bool PriceIncludesVat = false,
+    DateOnly? NewEndDate = null,
+    decimal? PaidAmount = null,
+    bool ActivateImmediately = true) : IRequest<Result<MemberPackageDetailDto>>
 {
     public static RenewMemberPackageCommand FromRequest(Guid memberId, RenewPackageRequest req) => new(
         memberId,
@@ -35,5 +41,11 @@ public record RenewMemberPackageCommand(
         req.ExtensionDate,
         req.DiscountPercent,
         req.DiscountAmount,
-        req.SalesEmployeeId);
+        req.SalesEmployeeId,
+        req.ApplyVat,
+        req.VatPercent,
+        req.PriceIncludesVat,
+        req.NewEndDate,
+        req.PaidAmount,
+        req.ActivateImmediately);
 }
