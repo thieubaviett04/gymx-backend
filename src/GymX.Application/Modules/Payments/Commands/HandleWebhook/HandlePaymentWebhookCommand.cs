@@ -24,7 +24,9 @@ public class HandlePaymentWebhookCommandHandler(
     IUnitOfWork unitOfWork,
     IPaymentNotifier paymentNotifier,
     ILogger<HandlePaymentWebhookCommandHandler> logger,
-    IGenericRepository<MemberPackageFreezeHistory>? freezeHistoryRepository = null) : IRequestHandler<HandlePaymentWebhookCommand, Result<bool>>
+    IGenericRepository<MemberPackageFreezeHistory>? freezeHistoryRepository = null,
+    IGenericRepository<MemberPackageRenewalHistory>? renewalHistoryRepository = null,
+    IGenericRepository<MemberPackageTransferHistory>? transferHistoryRepository = null) : IRequestHandler<HandlePaymentWebhookCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(HandlePaymentWebhookCommand request, CancellationToken cancellationToken)
     {
@@ -172,6 +174,39 @@ public class HandlePaymentWebhookCommandHandler(
                     }
                 }
             }
+
+            if (freezeHistoryRepository is not null)
+            {
+                var pendingFreezes = (await freezeHistoryRepository.GetAllAsync(cancellationToken))
+                    .Where(f => f.InvoiceId == invoice.Id && f.Status == FreezeTicketStatus.PendingPayment)
+                    .ToList();
+                foreach (var freezeTicket in pendingFreezes)
+                {
+                    freezeTicket.Cancel("Thanh toán VietQR đã bị hủy hoặc hết hạn");
+                }
+            }
+
+            if (renewalHistoryRepository is not null)
+            {
+                var pendingRenewals = (await renewalHistoryRepository.GetAllAsync(cancellationToken))
+                    .Where(r => r.InvoiceId == invoice.Id && r.Status == RenewalTicketStatus.PendingPayment)
+                    .ToList();
+                foreach (var renewalTicket in pendingRenewals)
+                {
+                    renewalTicket.Cancel("Thanh toán VietQR đã bị hủy hoặc hết hạn");
+                }
+            }
+
+            if (transferHistoryRepository is not null)
+            {
+                var pendingTransfers = (await transferHistoryRepository.GetAllAsync(cancellationToken))
+                    .Where(t => t.InvoiceId == invoice.Id && t.Status == TransferTicketStatus.PendingPayment)
+                    .ToList();
+                foreach (var transferTicket in pendingTransfers)
+                {
+                    transferTicket.Cancel("Thanh toán VietQR đã bị hủy hoặc hết hạn");
+                }
+            }
             return;
         }
 
@@ -179,7 +214,11 @@ public class HandlePaymentWebhookCommandHandler(
     }
 
     private static bool IsPackageReferenceType(string referenceType)
-        => referenceType == InvoiceReferenceType.Package || referenceType == InvoiceReferenceType.PtSession;
+        => referenceType == InvoiceReferenceType.Package
+           || referenceType == InvoiceReferenceType.PtSession
+           || referenceType == InvoiceReferenceType.PackageRenewal
+           || referenceType == InvoiceReferenceType.PackageFreeze
+           || referenceType == InvoiceReferenceType.PackageTransfer;
 
     private async Task UpdatePendingDayTicketsAsync(
         Invoice invoice,

@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
 using GymX.Domain.Contracts;
@@ -12,6 +13,7 @@ public class Package : EntityAuditBase, ISoftDelete
     public decimal Price { get; private set; }
     public int DurationMonths { get; private set; }
     public int DurationDays { get; private set; }
+    public int? TotalSessions { get; private set; }
     public string? Description { get; private set; }
     public string Status { get; private set; } = PackageStatus.Active;
     public DateOnly EffectiveStartDate { get; private set; }
@@ -43,6 +45,21 @@ public class Package : EntityAuditBase, ISoftDelete
         return new string(buffer);
     }
 
+    private static readonly Regex PtTokenRegex = new(@"(^|[\s\-_/()])pt($|[\s\-_/()])", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    public static bool IsPtCategory(string? categoryCode, string? categoryName)
+    {
+        var code = (categoryCode ?? string.Empty).Trim();
+        var name = (categoryName ?? string.Empty).Trim();
+        return PtTokenRegex.IsMatch(code)
+            || PtTokenRegex.IsMatch(name)
+            || code.Contains("personal", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("personal", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("huấn luyện", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("1 kèm 1", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("1-1", StringComparison.OrdinalIgnoreCase);
+    }
+
     public static Package Create(
         string name,
         decimal price,
@@ -52,7 +69,8 @@ public class Package : EntityAuditBase, ISoftDelete
         string? customCode = null,
         Guid? previousPackageId = null,
         Guid? categoryId = null,
-        string? status = null)
+        string? status = null,
+        int? totalSessions = null)
     {
         var normalizedStatus = !string.IsNullOrWhiteSpace(status) && PackageStatus.IsValid(status)
             ? status.Trim().ToUpperInvariant()
@@ -65,6 +83,7 @@ public class Package : EntityAuditBase, ISoftDelete
             Price = price,
             DurationMonths = durationMonths,
             DurationDays = durationMonths * 30,
+            TotalSessions = totalSessions,
             Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
             EffectiveStartDate = effectiveStartDate,
             Status = normalizedStatus,
@@ -85,12 +104,14 @@ public class Package : EntityAuditBase, ISoftDelete
         DateOnly effectiveStartDate,
         string? status,
         string? description = null,
-        Guid? categoryId = null)
+        Guid? categoryId = null,
+        int? totalSessions = null)
     {
         Name = name.Trim();
         Price = price;
         DurationMonths = durationMonths;
         DurationDays = durationMonths * 30;
+        TotalSessions = totalSessions;
         Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
         EffectiveStartDate = effectiveStartDate;
         CategoryId = categoryId;

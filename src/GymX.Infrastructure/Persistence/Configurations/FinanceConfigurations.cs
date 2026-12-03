@@ -18,6 +18,7 @@ public class InvoiceConfiguration : IEntityTypeConfiguration<Invoice>
         builder.Property(i => i.InvoiceNumber).IsRequired().HasMaxLength(30);
         builder.Property(i => i.CustomerName).HasMaxLength(150);
         builder.Property(i => i.CustomerPhone).HasMaxLength(20);
+        builder.Property(i => i.Description).HasMaxLength(500);
         builder.Property(i => i.ReferenceType).IsRequired().HasMaxLength(30);
         builder.Property(i => i.Subtotal).HasColumnType("numeric(12,2)");
         builder.Property(i => i.TotalAmount).HasColumnType("numeric(12,2)");

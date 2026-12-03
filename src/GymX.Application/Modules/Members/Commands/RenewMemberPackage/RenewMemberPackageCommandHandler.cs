@@ -110,80 +110,90 @@ public class RenewMemberPackageCommandHandler(
 
         var nowUtc = DateTime.UtcNow;
         var invoiceDate = DateOnly.FromDateTime(nowUtc);
-        var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(invoiceDate, cancellationToken);
-        var referenceType = await PaymentGatewayHelper.ResolvePackageReferenceTypeAsync(packageRepository, package, cancellationToken);
+        const string referenceType = InvoiceReferenceType.PackageRenewal;
 
-        var isOnlineGateway = PaymentGatewayHelper.IsOnlineGateway(command.PaymentMethod);
+        var isOnlineGateway = effectivePrice > 0m && PaymentGatewayHelper.IsOnlineGateway(command.PaymentMethod);
         PaymentGatewayInfoDto? paymentInfo = null;
-        Invoice invoice;
-        Payment payment;
+        string? invoiceNumber = null;
+        Invoice? invoice = null;
+        Payment? payment = null;
 
-        if (isOnlineGateway)
+        if (effectivePrice > 0m)
         {
-            var orderCode = OrderCodeGenerator.NextOrderCode();
-            var packageCode = package?.PackageCode ?? "PKG";
-            var gatewayResult = await paymentService.CreatePaymentLinkAsync(
-                new CreatePaymentRequest(
-                    OrderCode: orderCode,
-                    Amount: effectivePrice,
-                    Description: $"Gia han {packageCode}",
-                    BuyerName: customerName,
-                    BuyerEmail: memberDetail?.Email,
-                    BuyerPhone: customerPhone),
-                cancellationToken);
+            invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(invoiceDate, cancellationToken);
 
-            if (!gatewayResult.IsSuccess)
+            if (isOnlineGateway)
             {
-                return Result.Failure<MemberPackageDetailDto>(gatewayResult.Error);
+                var orderCode = OrderCodeGenerator.NextOrderCode();
+                var packageCode = package?.PackageCode ?? "PKG";
+                var gatewayResult = await paymentService.CreatePaymentLinkAsync(
+                    new CreatePaymentRequest(
+                        OrderCode: orderCode,
+                        Amount: effectivePrice,
+                        Description: $"Gia han {packageCode}",
+                        BuyerName: customerName,
+                        BuyerEmail: memberDetail?.Email,
+                        BuyerPhone: customerPhone),
+                    cancellationToken);
+
+                if (!gatewayResult.IsSuccess)
+                {
+                    return Result.Failure<MemberPackageDetailDto>(gatewayResult.Error);
+                }
+
+                invoice = Invoice.Create(
+                    invoiceNumber,
+                    referenceType,
+                    memberPackage.Id,
+                    effectivePrice,
+                    effectivePrice,
+                    member.Id,
+                    customerName,
+                    customerPhone,
+                    command.SalesEmployeeId ?? currentUserId,
+                    description: $"Gia hạn gói {package?.Name ?? "hội viên"} - Phiếu {ticketCode}");
+
+                var payloadJson = JsonSerializer.Serialize(
+                    new PackageRenewalPaymentPayload(newEndDate, command.AdditionalSessions, effectivePrice));
+
+                payment = Payment.Create(
+                    invoice.Id,
+                    PaymentMethodType.VietQr,
+                    effectivePrice,
+                    orderCode.ToString(),
+                    currentUserId,
+                    payloadJson,
+                    gatewayResult.Value.ExpiresAt);
+
+                paymentInfo = PaymentGatewayHelper.ToInfoDto(gatewayResult.Value, invoice, effectivePrice);
             }
+            else
+            {
+                invoice = Invoice.CreatePaid(
+                    invoiceNumber,
+                    referenceType,
+                    memberPackage.Id,
+                    effectivePrice,
+                    effectivePrice,
+                    nowUtc,
+                    member.Id,
+                    customerName,
+                    customerPhone,
+                    command.SalesEmployeeId ?? currentUserId,
+                    description: $"Gia hạn gói {package?.Name ?? "hội viên"} - Phiếu {ticketCode}");
 
-            invoice = Invoice.Create(
-                invoiceNumber,
-                referenceType,
-                memberPackage.Id,
-                effectivePrice,
-                effectivePrice,
-                member.Id,
-                customerName,
-                customerPhone,
-                command.SalesEmployeeId ?? currentUserId);
-
-            var payloadJson = JsonSerializer.Serialize(
-                new PackageRenewalPaymentPayload(newEndDate, command.AdditionalSessions, effectivePrice));
-
-            payment = Payment.Create(
-                invoice.Id,
-                PaymentMethodType.VietQr,
-                effectivePrice,
-                orderCode.ToString(),
-                currentUserId,
-                payloadJson,
-                gatewayResult.Value.ExpiresAt);
-
-            paymentInfo = PaymentGatewayHelper.ToInfoDto(gatewayResult.Value, invoice, effectivePrice);
+                payment = Payment.CreateSuccess(
+                    invoice.Id,
+                    PaymentMethodType.Cash,
+                    effectivePrice,
+                    nowUtc,
+                    $"PAY-{invoiceNumber}",
+                    currentUserId);
+            }
         }
-        else
+
+        if (!isOnlineGateway)
         {
-            invoice = Invoice.CreatePaid(
-                invoiceNumber,
-                referenceType,
-                memberPackage.Id,
-                effectivePrice,
-                effectivePrice,
-                nowUtc,
-                member.Id,
-                customerName,
-                customerPhone,
-                command.SalesEmployeeId ?? currentUserId);
-
-            payment = Payment.CreateSuccess(
-                invoice.Id,
-                PaymentMethodType.Cash,
-                effectivePrice,
-                nowUtc,
-                $"PAY-{invoiceNumber}",
-                currentUserId);
-
             if (command.ActivateImmediately)
             {
                 memberPackage.Renew(newEndDate, command.AdditionalSessions, effectivePrice);
@@ -219,7 +229,7 @@ public class RenewMemberPackageCommandHandler(
             effectivePrice,
             isOnlineGateway ? 0m : (command.PaidAmount ?? effectivePrice),
             command.PaymentMethod ?? PaymentMethodType.Cash,
-            invoice.Id,
+            invoice?.Id,
             command.SalesEmployeeId ?? currentUserId,
             invoiceNumber,
             command.Note,
@@ -229,8 +239,8 @@ public class RenewMemberPackageCommandHandler(
 
         await unitOfWork.ExecuteInTransactionAsync(async () =>
         {
-            await invoiceRepository.AddAsync(invoice, cancellationToken);
-            await invoiceRepository.AddPaymentAsync(payment, cancellationToken);
+            if (invoice is not null) await invoiceRepository.AddAsync(invoice, cancellationToken);
+            if (payment is not null) await invoiceRepository.AddPaymentAsync(payment, cancellationToken);
             await renewalHistoryRepository.AddAsync(renewalHistory, cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }, cancellationToken);

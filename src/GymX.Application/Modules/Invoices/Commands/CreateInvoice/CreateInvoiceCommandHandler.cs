@@ -54,7 +54,8 @@ public sealed class CreateInvoiceCommandHandler(
                     memberId,
                     request.CustomerName.Trim(),
                     request.CustomerPhone?.Trim(),
-                    currentUserId);
+                    currentUserId,
+                    description: request.Note);
 
                 await invoiceRepository.AddAsync(createdInvoice, cancellationToken);
 

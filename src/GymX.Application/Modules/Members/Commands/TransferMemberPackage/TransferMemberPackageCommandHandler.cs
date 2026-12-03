@@ -108,7 +108,7 @@ public class TransferMemberPackageCommandHandler(
             var customerPhone = payerDetail?.PhoneNumber;
             var nowUtc = DateTime.UtcNow;
             var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(DateOnly.FromDateTime(nowUtc), cancellationToken);
-            var referenceType = await PaymentGatewayHelper.ResolvePackageReferenceTypeAsync(packageRepository, package, cancellationToken);
+            var referenceType = InvoiceReferenceType.PackageTransfer;
 
             if (isOnlineGateway)
             {
@@ -126,13 +126,13 @@ public class TransferMemberPackageCommandHandler(
                 if (!gatewayResult.IsSuccess)
                     return Result.Failure<MemberPackageDetailDto>(gatewayResult.Error);
 
-                invoice = Invoice.Create(invoiceNumber, referenceType, sourcePackage.Id, totalAmount, totalAmount, payerMemberId, customerName, customerPhone, command.SalesEmployeeId ?? currentUserId);
+                invoice = Invoice.Create(invoiceNumber, referenceType, sourcePackage.Id, totalAmount, totalAmount, payerMemberId, customerName, customerPhone, command.SalesEmployeeId ?? currentUserId, description: $"Phí sang nhượng hợp đồng - Phiếu {ticketCode}");
                 payment = Payment.Create(invoice.Id, PaymentMethodType.VietQr, totalAmount, orderCode.ToString(), currentUserId, null, gatewayResult.Value.ExpiresAt);
                 paymentInfo = PaymentGatewayHelper.ToInfoDto(gatewayResult.Value, invoice, totalAmount);
             }
             else
             {
-                invoice = Invoice.CreatePaid(invoiceNumber, referenceType, sourcePackage.Id, totalAmount, totalAmount, nowUtc, payerMemberId, customerName, customerPhone, command.SalesEmployeeId ?? currentUserId);
+                invoice = Invoice.CreatePaid(invoiceNumber, referenceType, sourcePackage.Id, totalAmount, totalAmount, nowUtc, payerMemberId, customerName, customerPhone, command.SalesEmployeeId ?? currentUserId, description: $"Phí sang nhượng hợp đồng - Phiếu {ticketCode}");
                 payment = Payment.CreateSuccess(invoice.Id, PaymentMethodType.Cash, totalAmount, nowUtc, $"PAY-{invoiceNumber}", currentUserId);
             }
         }

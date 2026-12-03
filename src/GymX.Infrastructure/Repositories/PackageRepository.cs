@@ -124,6 +124,7 @@ public class PackageRepository(ApplicationDbContext context)
                 Price = p.Price,
                 DurationMonths = p.DurationMonths,
                 DurationDays = p.DurationDays,
+                TotalSessions = p.TotalSessions,
                 Description = p.Description,
                 Status = p.Status == PackageStatus.Pending && p.EffectiveStartDate <= today
                     ? PackageStatus.Active
@@ -169,6 +170,7 @@ public class PackageRepository(ApplicationDbContext context)
             Price = package.Price,
             DurationMonths = package.DurationMonths,
             DurationDays = package.DurationDays,
+            TotalSessions = package.TotalSessions,
             Description = package.Description,
             Status = package.Status == PackageStatus.Pending && package.EffectiveStartDate <= today
                 ? PackageStatus.Active

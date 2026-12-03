@@ -39,14 +39,37 @@ public class UpdatePackageCommandHandler(
             categoryName = category.Name;
         }
 
+        var isPtPackage = command.TotalSessions is > 0 || Package.IsPtCategory(categoryCode, categoryName);
+        decimal effectivePrice;
+        int? effectiveTotalSessions;
+
+        if (isPtPackage)
+        {
+            var targetSessions = command.TotalSessions ?? package.TotalSessions;
+            if (!targetSessions.HasValue || targetSessions.Value <= 0)
+            {
+                return Result.Failure<PackageDetailDto>(
+                    Error.Validation("Package.InvalidTotalSessions", "Gói tập PT phải có số buổi tập lớn hơn 0."));
+            }
+
+            effectivePrice = command.Price ?? 0m;
+            effectiveTotalSessions = targetSessions.Value;
+        }
+        else
+        {
+            effectivePrice = command.Price ?? package.Price;
+            effectiveTotalSessions = null;
+        }
+
         package.UpdateInfo(
             command.Name,
-            command.Price ?? package.Price,
+            effectivePrice,
             command.DurationMonths,
             command.EffectiveStartDate,
             command.Status,
             command.Description,
-            targetCategoryId);
+            targetCategoryId,
+            totalSessions: effectiveTotalSessions);
 
         packageRepository.Update(package);
         await unitOfWork.SaveChangesAsync(cancellationToken);

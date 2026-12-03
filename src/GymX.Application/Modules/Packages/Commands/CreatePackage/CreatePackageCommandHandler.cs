@@ -34,6 +34,33 @@ public class CreatePackageCommandHandler(
             categoryName = category.Name;
         }
 
+        var isPtPackage = command.TotalSessions is > 0 || Package.IsPtCategory(categoryCode, categoryName);
+        decimal effectivePrice;
+        int? effectiveTotalSessions;
+
+        if (isPtPackage)
+        {
+            if (!command.TotalSessions.HasValue || command.TotalSessions.Value <= 0)
+            {
+                return Result.Failure<PackageDetailDto>(
+                    Error.Validation("Package.InvalidTotalSessions", "Gói tập PT phải có số buổi tập lớn hơn 0."));
+            }
+
+            effectivePrice = command.Price ?? 0m;
+            effectiveTotalSessions = command.TotalSessions.Value;
+        }
+        else
+        {
+            if (!command.Price.HasValue)
+            {
+                return Result.Failure<PackageDetailDto>(
+                    Error.Validation("Package.InvalidPrice", "Vui lòng nhập giá của gói tập."));
+            }
+
+            effectivePrice = command.Price.Value;
+            effectiveTotalSessions = null;
+        }
+
         string packageCode;
         do
         {
@@ -42,13 +69,14 @@ public class CreatePackageCommandHandler(
 
         var package = Package.Create(
             command.Name,
-            command.Price!.Value,
+            effectivePrice,
             command.DurationMonths,
             command.EffectiveStartDate,
             command.Description,
             packageCode,
             categoryId: command.CategoryId,
-            status: command.Status);
+            status: command.Status,
+            totalSessions: effectiveTotalSessions);
 
         await packageRepository.AddAsync(package, cancellationToken);
 

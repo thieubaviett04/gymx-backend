@@ -58,6 +58,7 @@ public record CancelRenewalTicketCommand(Guid TicketId, string? Reason = null) :
 public class CancelRenewalTicketCommandHandler(
     IMemberPackageRepository memberPackageRepository,
     IGenericRepository<MemberPackageRenewalHistory> renewalRepository,
+    IInvoiceRepository invoiceRepository,
     ICurrentUserService currentUserService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<CancelRenewalTicketCommand, Result<RenewalTicketDetailDto>>
@@ -78,6 +79,16 @@ public class CancelRenewalTicketCommandHandler(
         }
 
         ticket.Cancel(command.Reason, currentUserService.Email ?? "System");
+
+        if (ticket.InvoiceId.HasValue)
+        {
+            var invoice = await invoiceRepository.GetByIdAsync(ticket.InvoiceId.Value, cancellationToken);
+            if (invoice is not null && invoice.Status != InvoiceStatus.Cancelled)
+            {
+                invoice.Cancel();
+            }
+        }
+
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var detail = await memberPackageRepository.GetRenewalTicketDetailAsync(ticket.Id, cancellationToken);
@@ -126,6 +137,7 @@ public record CancelFreezeTicketCommand(Guid TicketId, string? Reason = null) : 
 public class CancelFreezeTicketCommandHandler(
     IMemberPackageRepository memberPackageRepository,
     IGenericRepository<MemberPackageFreezeHistory> freezeRepository,
+    IInvoiceRepository invoiceRepository,
     ICurrentUserService currentUserService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<CancelFreezeTicketCommand, Result<FreezeTicketDetailDto>>
@@ -155,6 +167,16 @@ public class CancelFreezeTicketCommandHandler(
         }
 
         ticket.Cancel(command.Reason, currentUserService.Email ?? "System");
+
+        if (ticket.InvoiceId.HasValue)
+        {
+            var invoice = await invoiceRepository.GetByIdAsync(ticket.InvoiceId.Value, cancellationToken);
+            if (invoice is not null && invoice.Status != InvoiceStatus.Cancelled)
+            {
+                invoice.Cancel();
+            }
+        }
+
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var detail = await memberPackageRepository.GetFreezeTicketDetailAsync(ticket.Id, cancellationToken);
@@ -222,6 +244,7 @@ public record CancelTransferTicketCommand(Guid TicketId, string? Reason = null) 
 public class CancelTransferTicketCommandHandler(
     IMemberPackageRepository memberPackageRepository,
     IGenericRepository<MemberPackageTransferHistory> transferRepository,
+    IInvoiceRepository invoiceRepository,
     ICurrentUserService currentUserService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<CancelTransferTicketCommand, Result<TransferTicketDetailDto>>
@@ -236,6 +259,16 @@ public class CancelTransferTicketCommandHandler(
             return Result.Failure<TransferTicketDetailDto>(Error.Conflict("TransferTicket.AlreadyCancelled", "Phiếu sang nhượng đã hủy."));
 
         ticket.Cancel(command.Reason, currentUserService.Email ?? "System");
+
+        if (ticket.InvoiceId.HasValue)
+        {
+            var invoice = await invoiceRepository.GetByIdAsync(ticket.InvoiceId.Value, cancellationToken);
+            if (invoice is not null && invoice.Status != InvoiceStatus.Cancelled)
+            {
+                invoice.Cancel();
+            }
+        }
+
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var detail = await memberPackageRepository.GetTransferTicketDetailAsync(ticket.Id, cancellationToken);
