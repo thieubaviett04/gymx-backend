@@ -17,6 +17,9 @@ public class GetMembersPagedQueryHandler(IMemberRepository memberRepository)
             request.Status,
             request.PageIndex,
             request.PageSize,
+            request.CustomerSource,
+            request.AttendanceLevel,
+            request.DebtStatus,
             cancellationToken);
 
         return Result.Success(result);

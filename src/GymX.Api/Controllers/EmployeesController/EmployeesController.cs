@@ -1,3 +1,4 @@
+using GymX.Application.Modules.Employees.Commands.ChangeEmployeeStatus;
 using GymX.Application.Modules.Employees.Commands.CreateEmployee;
 using GymX.Application.Modules.Employees.Commands.DeleteEmployee;
 using GymX.Application.Modules.Employees.Commands.UpdateEmployee;
@@ -5,6 +6,7 @@ using GymX.Application.Modules.Employees.Commands.UpdateMyEmployeeProfile;
 using GymX.Application.Modules.Employees.DTOs.Request;
 using GymX.Application.Modules.Employees.DTOs.Response;
 using GymX.Application.Modules.Employees.Queries.GetEmployeeById;
+using GymX.Application.Modules.Employees.Queries.GetEmployeeCheckins;
 using GymX.Application.Modules.Employees.Queries.GetEmployees;
 using GymX.Application.Modules.Employees.Queries.GetMyEmployeeProfile;
 using GymX.Domain.Constants;
@@ -38,6 +40,29 @@ public class EmployeesController(ISender sender) : ControllerBase
         };
     }
 
+    [HttpPatch("{id:guid}/status")]
+    [Authorize(Policy = PolicyNames.RequireAdmin)]
+    public async Task<IActionResult> ChangeEmployeeStatus(
+        [FromRoute] Guid id,
+        [FromBody] ChangeEmployeeStatusBody request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(new ChangeEmployeeStatusCommand(id, request.Status), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value, message = "Cập nhật trạng thái nhân viên thành công." });
+        }
+
+        return result.Error.Code switch
+        {
+            "Employee.NotFound" => NotFound(new { error = result.Error }),
+            _ => BadRequest(new { error = result.Error })
+        };
+    }
+
+    public record ChangeEmployeeStatusBody(string Status);
+
     [HttpPatch("/api/v1/employees/me")]
     public async Task<IActionResult> UpdateMyEmployeeProfile([FromBody] UpdateMyEmployeeProfileRequest request, CancellationToken cancellationToken)
     {
@@ -65,10 +90,11 @@ public class EmployeesController(ISender sender) : ControllerBase
         [FromQuery] string? status,
         [FromQuery] int pageIndex = 1,
         [FromQuery] int pageSize = 20,
+        [FromQuery] bool? hasFaceEnrolled = null,
         CancellationToken cancellationToken = default)
     {
         var result = await sender.Send(
-            new GetEmployeesQuery(search, position, status, pageIndex, pageSize),
+            new GetEmployeesQuery(search, position, status, pageIndex, pageSize, hasFaceEnrolled),
             cancellationToken);
 
         if (result.IsSuccess)
@@ -96,7 +122,28 @@ public class EmployeesController(ISender sender) : ControllerBase
 
         return result.Error.Code switch
         {
-            "Auth.Unauthorized" => Unauthorized(new { error = result.Error }),
+            "Employee.NotFound" => NotFound(new { error = result.Error }),
+            _ => BadRequest(new { error = result.Error })
+        };
+    }
+
+    [HttpGet("{id:guid}/checkins")]
+    [Authorize(Policy = PolicyNames.RequireAdmin)]
+    public async Task<IActionResult> GetEmployeeCheckins(
+        [FromRoute] Guid id,
+        [FromQuery] int pageIndex = 1,
+        [FromQuery] int pageSize = 10,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(new GetEmployeeCheckinsQuery(id, pageIndex, pageSize), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value });
+        }
+
+        return result.Error.Code switch
+        {
             "Employee.NotFound" => NotFound(new { error = result.Error }),
             _ => BadRequest(new { error = result.Error })
         };

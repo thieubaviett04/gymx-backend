@@ -33,6 +33,12 @@ public class GetEmployeeFaceDetailQueryHandler(
         var faceData = await faceDataRepository.GetByUserIdAsync(employee.UserId, cancellationToken);
 
         var hasFace = faceData is not null && faceData.Status == FaceDataStatus.Active;
+        string? enrolledByName = null;
+        if (faceData?.EnrolledBy is Guid enrolledById)
+        {
+            var enrolledByUser = await userRepository.GetByIdAsync(enrolledById, cancellationToken);
+            enrolledByName = enrolledByUser?.FullName;
+        }
 
         var dto = new EmployeeFaceDetailDto
         {
@@ -46,7 +52,9 @@ public class GetEmployeeFaceDetailQueryHandler(
             Provider = faceData?.Provider ?? FaceDataProvider.FacePlusPlus,
             ExternalFaceId = faceData?.ExternalFaceId,
             EnrolledAt = faceData?.EnrolledAt,
-            EnrolledBy = faceData?.EnrolledBy
+            EnrolledBy = faceData?.EnrolledBy,
+            EnrolledByName = enrolledByName,
+            UpdatedAt = faceData?.LastModifiedDate ?? faceData?.EnrolledAt
         };
 
         return Result.Success(dto);

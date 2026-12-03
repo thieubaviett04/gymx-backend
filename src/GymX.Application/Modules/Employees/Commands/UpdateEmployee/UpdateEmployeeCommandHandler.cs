@@ -74,11 +74,11 @@ public class UpdateEmployeeCommandHandler(
             }
         }
 
-        employee.UpdateInfo(command.Position, command.BaseSalaryRate, command.EmploymentStatus);
+        employee.UpdateInfo(command.Position, command.BaseSalaryRate, command.EmploymentStatus, command.Nickname, command.InternalNote, command.Province, command.Ward);
 
         if (!string.IsNullOrWhiteSpace(command.EmploymentStatus))
         {
-            if (command.EmploymentStatus == EmployeeStatus.Inactive)
+            if (command.EmploymentStatus == EmployeeStatus.Inactive || command.EmploymentStatus == EmployeeStatus.OnLeave)
             {
                 user.SetAccountStatus(AccountStatus.Inactive);
             }

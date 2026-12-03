@@ -1,5 +1,6 @@
 using GymX.Application.Modules.Members.Commands.ActivateMemberPackage;
 using GymX.Application.Modules.Members.Commands.CancelMemberPackage;
+using GymX.Application.Modules.Members.Commands.ChangeMemberStatus;
 using GymX.Application.Modules.Members.Commands.CreateMember;
 using GymX.Application.Modules.Members.Commands.DeleteMember;
 using GymX.Application.Modules.Members.Commands.RegisterMemberPackage;
@@ -73,11 +74,14 @@ public class AdminMembersController(ISender sender) : ControllerBase
         [FromQuery] int? page,
         [FromQuery] int pageIndex = 1,
         [FromQuery] int pageSize = 20,
+        [FromQuery] string? customerSource = null,
+        [FromQuery] string? attendanceLevel = null,
+        [FromQuery] string? debtStatus = null,
         CancellationToken cancellationToken = default)
     {
         var effectivePage = page ?? pageIndex;
         var result = await sender.Send(
-            new GetMembersPagedQuery(search, status, effectivePage, pageSize),
+            new GetMembersPagedQuery(search, status, effectivePage, pageSize, customerSource, attendanceLevel, debtStatus),
             cancellationToken);
 
         if (result.IsSuccess)
@@ -108,6 +112,26 @@ public class AdminMembersController(ISender sender) : ControllerBase
             _ => BadRequest(new { error = result.Error })
         };
     }
+
+    [HttpPatch("{id:guid}/status")]
+    public async Task<IActionResult> ChangeMemberStatus(
+        [FromRoute] Guid id,
+        [FromBody] ChangeStatusBody request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(new ChangeMemberStatusCommand(id, request.Status), cancellationToken);
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value, message = "Cập nhật trạng thái hội viên thành công." });
+        }
+        return result.Error.Code switch
+        {
+            "Member.NotFound" => NotFound(new { error = result.Error }),
+            _ => BadRequest(new { error = result.Error })
+        };
+    }
+
+    public record ChangeStatusBody(string Status);
 
     [HttpPost]
     public async Task<IActionResult> CreateMember(

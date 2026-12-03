@@ -58,7 +58,14 @@ public class CreateMemberCommandHandler(
             DateOnly.FromDateTime(DateTime.UtcNow),
             command.EmergencyContactName,
             command.EmergencyContactPhone,
-            command.HealthNote);
+            command.HealthNote,
+            command.NationalId,
+            command.CustomerSource,
+            command.AssignedEmployeeId,
+            command.ReferredByMemberId,
+            command.Province,
+            command.Ward,
+            command.EmergencyContactRelation);
 
         await memberRepository.AddAsync(member, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);

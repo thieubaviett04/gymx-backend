@@ -40,6 +40,17 @@ public class UpdateMemberCommandHandler(
             }
         }
 
+        if (!string.IsNullOrWhiteSpace(command.Email) && command.Email != user.Email)
+        {
+            var existingEmail = await userRepository.GetByEmailAsync(command.Email, cancellationToken);
+            if (existingEmail is not null && existingEmail.Id != user.Id)
+            {
+                return Result.Failure<MemberDetailDto>(
+                    Error.Conflict("User.EmailExists", "Email này đã được sử dụng bởi tài khoản khác."));
+            }
+            user.UpdateEmail(command.Email);
+        }
+
         user.UpdatePartialProfileInfo(
             command.FullName,
             command.PhoneNumber,
@@ -50,7 +61,19 @@ public class UpdateMemberCommandHandler(
         member.UpdatePartialProfile(
             command.EmergencyContactName,
             command.EmergencyContactPhone,
-            command.HealthNote);
+            command.HealthNote,
+            command.NationalId,
+            command.CustomerSource,
+            command.AssignedEmployeeId,
+            command.ReferredByMemberId,
+            command.Province,
+            command.Ward,
+            command.EmergencyContactRelation);
+
+        if (!string.IsNullOrWhiteSpace(command.MemberStatus))
+        {
+            member.ChangeStatus(command.MemberStatus);
+        }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

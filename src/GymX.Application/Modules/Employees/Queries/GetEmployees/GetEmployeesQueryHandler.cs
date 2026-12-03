@@ -21,6 +21,7 @@ public class GetEmployeesQueryHandler(IEmployeeRepository employeeRepository)
             request.Status,
             pageIndex,
             pageSize,
+            request.HasFaceEnrolled,
             cancellationToken);
 
         return Result.Success(result);

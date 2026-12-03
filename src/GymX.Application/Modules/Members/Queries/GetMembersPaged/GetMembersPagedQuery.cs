@@ -8,4 +8,7 @@ public record GetMembersPagedQuery(
     string? Search = null,
     string? Status = null,
     int PageIndex = 1,
-    int PageSize = 20) : IRequest<Result<PagedResult<MemberSummaryDto>>>;
+    int PageSize = 20,
+    string? CustomerSource = null,
+    string? AttendanceLevel = null,
+    string? DebtStatus = null) : IRequest<Result<PagedResult<MemberSummaryDto>>>;
