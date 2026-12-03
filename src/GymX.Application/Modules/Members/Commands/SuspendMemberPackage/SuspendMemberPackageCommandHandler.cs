@@ -91,7 +91,7 @@ public class SuspendMemberPackageCommandHandler(
         if (totalAmount > 0)
         {
             var nowUtc = DateTime.UtcNow;
-            var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(DateOnly.FromDateTime(nowUtc), cancellationToken);
+            var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(DateOnly.FromDateTime(nowUtc.AddHours(7)), cancellationToken);
             var referenceType = InvoiceReferenceType.PackageFreeze;
 
             if (isOnlineGateway)

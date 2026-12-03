@@ -327,9 +327,10 @@ public class AdminMembersController(ISender sender) : ControllerBase
     public async Task<IActionResult> ActivatePackage(
         [FromRoute] Guid id,
         [FromRoute] Guid packageId,
+        [FromBody] ActivatePackageRequest? request = null,
         CancellationToken cancellationToken = default)
     {
-        var result = await sender.Send(new ActivateMemberPackageCommand(id, packageId), cancellationToken);
+        var result = await sender.Send(new ActivateMemberPackageCommand(id, packageId, request?.ActivationDate), cancellationToken);
 
         if (result.IsSuccess)
         {
@@ -422,3 +423,4 @@ public class AdminMembersController(ISender sender) : ControllerBase
 }
 
 public record ReinstatePackageRequest(DateOnly? ResumeDate);
+public record ActivatePackageRequest(DateOnly? ActivationDate = null);

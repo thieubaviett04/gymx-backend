@@ -28,16 +28,29 @@ public class ActivateMemberPackageCommandHandler(
         }
 
         var today = DateOnly.FromDateTime(dateTimeProvider.UtcNow.AddHours(7));
+        var activationDate = command.ActivationDate ?? today;
 
-        if (memberPackage.StartDate > today)
+        if (activationDate < today)
         {
-            var durationDays = memberPackage.EndDate.DayNumber - memberPackage.StartDate.DayNumber;
+            return Result.Failure<MemberPackageDetailDto>(
+                Error.Validation("MemberPackage.InvalidActivationDate", "Ngày kích hoạt không được trước ngày hôm nay."));
+        }
+
+        if (memberPackage.StartDate >= today && activationDate > memberPackage.StartDate)
+        {
+            return Result.Failure<MemberPackageDetailDto>(
+                Error.Validation("MemberPackage.InvalidActivationDate", "Ngày kích hoạt không được vượt quá ngày bắt đầu hợp đồng."));
+        }
+
+        if (command.ActivationDate.HasValue || memberPackage.StartDate > today)
+        {
+            var durationDays = Math.Max(1, memberPackage.EndDate.DayNumber - memberPackage.StartDate.DayNumber);
             typeof(GymX.Domain.Entities.Members.MemberPackage)
                 .GetProperty("StartDate")?
-                .SetValue(memberPackage, today);
+                .SetValue(memberPackage, activationDate);
             typeof(GymX.Domain.Entities.Members.MemberPackage)
                 .GetProperty("EndDate")?
-                .SetValue(memberPackage, today.AddDays(durationDays));
+                .SetValue(memberPackage, activationDate.AddDays(durationDays));
         }
 
         memberPackage.Activate();

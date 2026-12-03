@@ -59,13 +59,14 @@ public record GetTransferTicketsQuery(
     DateOnly? FromDate,
     DateOnly? ToDate,
     int Page = 1,
-    int PageSize = 20) : IRequest<PagedResult<TransferTicketSummaryDto>>;
+    int PageSize = 20,
+    Guid? MemberPackageId = null) : IRequest<PagedResult<TransferTicketSummaryDto>>;
 
 public class GetTransferTicketsQueryHandler(IMemberPackageRepository repository)
     : IRequestHandler<GetTransferTicketsQuery, PagedResult<TransferTicketSummaryDto>>
 {
     public Task<PagedResult<TransferTicketSummaryDto>> Handle(GetTransferTicketsQuery request, CancellationToken cancellationToken)
-        => repository.GetTransferTicketsPagedAsync(request.Search, request.Status, request.FromDate, request.ToDate, request.Page, request.PageSize, cancellationToken);
+        => repository.GetTransferTicketsPagedAsync(request.Search, request.Status, request.FromDate, request.ToDate, request.Page, request.PageSize, request.MemberPackageId, cancellationToken);
 }
 
 public record GetTransferTicketDetailQuery(Guid TicketId) : IRequest<TransferTicketDetailDto?>;

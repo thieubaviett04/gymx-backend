@@ -2,6 +2,7 @@ using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Members.DTOs.Response;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
+using GymX.Domain.Constants.Finance;
 using GymX.Domain.Entities.Members;
 using GymX.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -10,6 +11,15 @@ namespace GymX.Infrastructure.Repositories;
 
 public class MemberPackageRepository(ApplicationDbContext context) : GenericRepository<MemberPackage>(context), IMemberPackageRepository
 {
+    private static int ComputeDaysRemaining(string status, DateOnly endDate, DateOnly? suspendedUntil, DateOnly todayVn)
+    {
+        if (string.Equals(status, MemberPackageStatus.Suspended, StringComparison.OrdinalIgnoreCase) && suspendedUntil.HasValue)
+        {
+            return Math.Max(0, endDate.DayNumber - suspendedUntil.Value.DayNumber);
+        }
+
+        return endDate.DayNumber - todayVn.DayNumber;
+    }
     public Task<MemberPackage?> GetActiveByMemberIdAsync(Guid memberId, CancellationToken cancellationToken = default)
     {
         return DbSet
@@ -218,7 +228,7 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
             x.Status,
             x.StartDate.ToString("yyyy-MM-dd"),
             x.EndDate.ToString("yyyy-MM-dd"),
-            x.EndDate.DayNumber - todayVn.DayNumber,
+            ComputeDaysRemaining(x.Status, x.EndDate, x.SuspendedUntil, todayVn),
             x.TotalSessions,
             x.UsedSessions,
             x.RemainingCheckins,
@@ -375,7 +385,7 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
             raw.Status,
             raw.StartDate.ToString("yyyy-MM-dd"),
             raw.EndDate.ToString("yyyy-MM-dd"),
-            raw.EndDate.DayNumber - todayVn.DayNumber,
+            ComputeDaysRemaining(raw.Status, raw.EndDate, raw.SuspendedUntil, todayVn),
             raw.TotalSessions,
             raw.UsedSessions,
             raw.RemainingCheckins,
@@ -414,6 +424,9 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
 
         var freezeHistory = freezeHistoryRaw.Select(f => new MemberPackageFreezeHistoryItemDto(
             f.Id,
+            string.IsNullOrWhiteSpace(f.TicketCode)
+                ? $"BL-{f.CreatedDate.AddHours(7):yyyyMMdd}-{f.Id.ToString("N")[..6].ToUpperInvariant()}"
+                : f.TicketCode,
             f.FreezeNumber,
             f.FreezeStartDate.ToString("yyyy-MM-dd"),
             f.ResumeDate.ToString("yyyy-MM-dd"),
@@ -433,6 +446,9 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
 
         var renewalHistory = renewalHistoryRaw.Select(r => new MemberPackageRenewalHistoryItemDto(
             r.Id,
+            string.IsNullOrWhiteSpace(r.TicketCode)
+                ? $"GH-{r.CreatedDate.AddHours(7):yyyyMMdd}-{r.Id.ToString("N")[..6].ToUpperInvariant()}"
+                : r.TicketCode,
             r.RenewalNumber,
             r.PreviousEndDate.ToString("yyyy-MM-dd"),
             r.NewEndDate.ToString("yyyy-MM-dd"),
@@ -479,10 +495,16 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
             raw.TrainerName,
             mc.Method,
             raw.TotalSessions.HasValue ? 1 : 0,
-            mc.Status == "Success",
+            string.Equals(mc.Status, "SUCCESS", StringComparison.OrdinalIgnoreCase),
             mc.Note)).ToList();
 
-        var totalPaid = invoices.Where(i => i.Status == "Paid").Sum(i => i.Amount);
+        var totalPaid = invoices
+            .Where(i =>
+                string.Equals(i.Status, InvoiceStatus.Paid, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(i.ReferenceType, InvoiceReferenceType.PackageFreeze, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(i.ReferenceType, InvoiceReferenceType.PackageTransfer, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(i.ReferenceType, InvoiceReferenceType.PackageCancellation, StringComparison.OrdinalIgnoreCase))
+            .Sum(i => i.Amount);
         var totalAmountWithVat = raw.PriceAtPurchase + raw.VatAmount;
         var remainingDebt = Math.Max(0, totalAmountWithVat - totalPaid);
         var paymentStatus = remainingDebt <= 0 ? "Đã thanh toán" : (totalPaid > 0 ? "Thanh toán một phần" : "Chưa thanh toán");
@@ -916,6 +938,7 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
         DateOnly? toDate,
         int page,
         int pageSize,
+        Guid? memberPackageId = null,
         CancellationToken cancellationToken = default)
     {
         var query = from t in Context.MemberPackageTransferHistories.AsNoTracking()
@@ -931,6 +954,7 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
                         t.TicketCode,
                         t.SourceMemberPackageId,
                         t.TargetMemberPackageId,
+                        t.SequentialPackageId,
                         SourceContractNumber = smp.ContractNumber,
                         t.NewContractNumber,
                         t.SourceMemberId,
@@ -971,6 +995,15 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
         {
             var normalized = status.Trim().ToUpperInvariant();
             query = query.Where(x => x.Status == normalized);
+        }
+
+        if (memberPackageId.HasValue)
+        {
+            var pkgId = memberPackageId.Value;
+            query = query.Where(x =>
+                x.SourceMemberPackageId == pkgId ||
+                x.TargetMemberPackageId == pkgId ||
+                x.SequentialPackageId == pkgId);
         }
 
         if (fromDate.HasValue)

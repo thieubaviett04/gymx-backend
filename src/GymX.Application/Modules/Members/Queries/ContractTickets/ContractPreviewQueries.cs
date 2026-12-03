@@ -48,6 +48,8 @@ public class GetTransferPreviewQueryHandler(
         {
             var targetPackages = (await memberPackageRepository.GetAllAsync(cancellationToken))
                 .Where(x => x.MemberId == request.TargetMemberId.Value &&
+                     x.PackageId == mp.PackageId &&
+                     x.EndDate >= todayVn &&
                      (x.Status == MemberPackageStatus.Active || x.Status == MemberPackageStatus.Suspended))
                 .ToList();
             var pkgIds = targetPackages.Select(x => x.PackageId).Distinct().ToList();

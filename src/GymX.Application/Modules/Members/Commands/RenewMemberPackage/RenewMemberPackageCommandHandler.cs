@@ -109,7 +109,7 @@ public class RenewMemberPackageCommandHandler(
         var customerPhone = memberDetail?.PhoneNumber ?? member.EmergencyContactPhone;
 
         var nowUtc = DateTime.UtcNow;
-        var invoiceDate = DateOnly.FromDateTime(nowUtc);
+        var invoiceDate = DateOnly.FromDateTime(nowUtc.AddHours(7));
         const string referenceType = InvoiceReferenceType.PackageRenewal;
 
         var isOnlineGateway = effectivePrice > 0m && PaymentGatewayHelper.IsOnlineGateway(command.PaymentMethod);

@@ -4,4 +4,4 @@ using MediatR;
 
 namespace GymX.Application.Modules.Members.Commands.ActivateMemberPackage;
 
-public record ActivateMemberPackageCommand(Guid MemberId, Guid PackageId) : IRequest<Result<MemberPackageDetailDto>>;
+public record ActivateMemberPackageCommand(Guid MemberId, Guid PackageId, DateOnly? ActivationDate = null) : IRequest<Result<MemberPackageDetailDto>>;

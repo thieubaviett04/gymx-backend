@@ -92,8 +92,9 @@ public class AdminContractTicketsController(IMediator mediator) : ControllerBase
         [FromQuery] DateOnly? toDate,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
+        [FromQuery] Guid? memberPackageId = null,
         CancellationToken cancellationToken = default)
-        => Ok(await mediator.Send(new GetTransferTicketsQuery(search, status, fromDate, toDate, page, pageSize), cancellationToken));
+        => Ok(await mediator.Send(new GetTransferTicketsQuery(search, status, fromDate, toDate, page, pageSize, memberPackageId), cancellationToken));
 
     [HttpGet("package-transfers/{ticketId:guid}")]
     public async Task<IActionResult> GetTransferTicketDetail(Guid ticketId, CancellationToken cancellationToken)

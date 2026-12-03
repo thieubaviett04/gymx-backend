@@ -28,6 +28,7 @@ public class CreateCancellationTicketCommandHandler(
     IMemberRepository memberRepository,
     IMemberPackageRepository memberPackageRepository,
     IGenericRepository<MemberPackageCancellationHistory> cancellationRepository,
+    IGenericRepository<MemberPackageFreezeHistory> freezeRepository,
     IInvoiceRepository invoiceRepository,
     IGenericRepository<Invoice> invoiceGenericRepository,
     IGenericRepository<Expense> expenseRepository,
@@ -96,7 +97,7 @@ public class CreateCancellationTicketCommandHandler(
                 var memberDetail = await memberRepository.GetMemberDetailByIdAsync(mp.MemberId, cancellationToken);
                 var customerName = memberDetail?.FullName ?? mp.MemberId.ToString()[..8];
                 var customerPhone = memberDetail?.PhoneNumber;
-                var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(DateOnly.FromDateTime(nowUtc), cancellationToken);
+                var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(DateOnly.FromDateTime(nowUtc.AddHours(7)), cancellationToken);
                 cancelFeeInvoice = Invoice.CreatePaid(
                     invoiceNumber,
                     InvoiceReferenceType.PackageCancellation,
@@ -137,6 +138,17 @@ public class CreateCancellationTicketCommandHandler(
             currentUserName);
 
         mp.Cancel(command.Reason, currentUserName);
+
+        var activeOrScheduledFreezes = (await freezeRepository.GetAllAsync(cancellationToken))
+            .Where(f => f.MemberPackageId == mp.Id &&
+                 (f.Status == FreezeTicketStatus.Active ||
+                  f.Status == FreezeTicketStatus.Scheduled ||
+                  f.Status == FreezeTicketStatus.PendingPayment))
+            .ToList();
+        foreach (var freezeTicket in activeOrScheduledFreezes)
+        {
+            freezeTicket.Cancel("Hợp đồng đã bị hủy", currentUserName);
+        }
 
         foreach (var inv in invoices.Where(i => i.Status == "PENDING"))
         {

@@ -354,7 +354,7 @@ public class MemberRepository(ApplicationDbContext context) : GenericRepository<
             TotalPaid = totalPaid,
             RemainingDebt = remainingDebt,
             TotalCheckins = totalCheckins,
-            LastCheckinAt = lastCheckin.HasValue ? lastCheckin.Value.ToString("yyyy-MM-ddTHH:mm:ss") : null,
+            LastCheckinAt = lastCheckin.HasValue ? lastCheckin.Value.ToString("yyyy-MM-ddTHH:mm:ssZ") : null,
             DaysSinceLastCheckin = daysSinceLastCheckin,
             HasFaceEnrolled = hasFaceEnrolled
         };
@@ -376,8 +376,8 @@ public class MemberRepository(ApplicationDbContext context) : GenericRepository<
                            select new MemberCheckinDto
                            {
                                Id = c.Id,
-                               CheckinAt = c.CheckInAt.ToString("yyyy-MM-ddTHH:mm:ss"),
-                               CheckoutAt = c.CheckOutAt.HasValue ? c.CheckOutAt.Value.ToString("yyyy-MM-ddTHH:mm:ss") : null,
+                               CheckinAt = c.CheckInAt.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+                               CheckoutAt = c.CheckOutAt.HasValue ? c.CheckOutAt.Value.ToString("yyyy-MM-ddTHH:mm:ssZ") : null,
                                Method = c.Method,
                                Status = c.Status,
                                Note = c.Note,
@@ -416,7 +416,7 @@ public class MemberRepository(ApplicationDbContext context) : GenericRepository<
                                    .OrderByDescending(p => p.PaidAt)
                                    .Select(p => p.Method)
                                    .FirstOrDefault() ?? "CASH",
-                               CreatedAt = inv.IssuedAt.ToString("yyyy-MM-ddTHH:mm:ss"),
+                               CreatedAt = inv.IssuedAt.ToString("yyyy-MM-ddTHH:mm:ssZ"),
                                StaffName = u != null ? u.FullName : null
                            })
                            .Skip((pageIndex - 1) * pageSize)

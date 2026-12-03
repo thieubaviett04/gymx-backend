@@ -131,7 +131,7 @@ public class RegisterMemberPackageCommandHandler(
         var customerPhone = memberDetail?.PhoneNumber ?? member.EmergencyContactPhone;
 
         var nowUtc = DateTime.UtcNow;
-        var invoiceDate = DateOnly.FromDateTime(nowUtc);
+        var invoiceDate = DateOnly.FromDateTime(nowUtc.AddHours(7));
         var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(invoiceDate, cancellationToken);
         var referenceType = await PaymentGatewayHelper.ResolvePackageReferenceTypeAsync(packageRepository, package, cancellationToken);
 

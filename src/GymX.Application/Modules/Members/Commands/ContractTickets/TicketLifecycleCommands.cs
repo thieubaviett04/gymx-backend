@@ -156,8 +156,11 @@ public class CancelFreezeTicketCommandHandler(
         {
             if (ticket.Status == FreezeTicketStatus.Active || ticket.Status == FreezeTicketStatus.Scheduled)
             {
-                mp.Reinstate(0);
-                mp.AdjustDatesForFreeze(-ticket.AddedExtensionDays);
+                if (mp.Status == MemberPackageStatus.Suspended)
+                {
+                    mp.Reinstate(0);
+                    mp.AdjustDatesForFreeze(-ticket.AddedExtensionDays);
+                }
             }
             else if (ticket.Status == FreezeTicketStatus.EarlyResumed || ticket.Status == FreezeTicketStatus.Resumed)
             {
@@ -258,6 +261,21 @@ public class CancelTransferTicketCommandHandler(
         if (ticket.Status == TransferTicketStatus.Cancelled)
             return Result.Failure<TransferTicketDetailDto>(Error.Conflict("TransferTicket.AlreadyCancelled", "Phiếu sang nhượng đã hủy."));
 
+        var sourceMp = await memberPackageRepository.GetByIdAsync(ticket.SourceMemberPackageId, cancellationToken);
+        if (sourceMp is not null && sourceMp.Status == MemberPackageStatus.TransferredOut)
+        {
+            sourceMp.RevokeTransfer();
+        }
+
+        if (ticket.TargetMemberPackageId.HasValue)
+        {
+            var targetMp = await memberPackageRepository.GetByIdAsync(ticket.TargetMemberPackageId.Value, cancellationToken);
+            if (targetMp is not null && targetMp.Status != MemberPackageStatus.Cancelled)
+            {
+                targetMp.Cancel(command.Reason ?? $"Hủy phiếu sang nhượng {ticket.TicketCode}", currentUserService.Email ?? "System");
+            }
+        }
+
         ticket.Cancel(command.Reason, currentUserService.Email ?? "System");
 
         if (ticket.InvoiceId.HasValue)
@@ -309,12 +327,26 @@ public class PayMemberPackageCommandHandler(
         var currentUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : (Guid?)null;
 
         var invoices = (await invoiceGenericRepository.GetAllAsync(cancellationToken)).Where(i => i.ReferenceId == mp.Id).ToList();
-        var totalPaid = invoices.Where(i => i.Status == "PAID").Sum(i => i.TotalAmount);
+        var totalPaid = invoices
+            .Where(i =>
+                string.Equals(i.Status, InvoiceStatus.Paid, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(i.ReferenceType, InvoiceReferenceType.PackageFreeze, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(i.ReferenceType, InvoiceReferenceType.PackageTransfer, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(i.ReferenceType, InvoiceReferenceType.PackageCancellation, StringComparison.OrdinalIgnoreCase))
+            .Sum(i => i.TotalAmount);
         var remainingDebt = Math.Max(0m, mp.PriceAtPurchase - totalPaid);
         var payAmount = command.Amount > 0 ? command.Amount : remainingDebt;
 
+        foreach (var pendingInv in invoices.Where(i =>
+            string.Equals(i.Status, InvoiceStatus.Pending, StringComparison.OrdinalIgnoreCase) &&
+            (string.Equals(i.ReferenceType, InvoiceReferenceType.Package, StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(i.ReferenceType, InvoiceReferenceType.PtSession, StringComparison.OrdinalIgnoreCase))))
+        {
+            pendingInv.Cancel();
+        }
+
         var nowUtc = DateTime.UtcNow;
-        var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(DateOnly.FromDateTime(nowUtc), cancellationToken);
+        var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(DateOnly.FromDateTime(nowUtc.AddHours(7)), cancellationToken);
         var referenceType = await PaymentGatewayHelper.ResolvePackageReferenceTypeAsync(packageRepository, package, cancellationToken);
 
         var isOnlineGateway = PaymentGatewayHelper.IsOnlineGateway(command.PaymentMethod);
@@ -338,13 +370,13 @@ public class PayMemberPackageCommandHandler(
             if (!gatewayResult.IsSuccess)
                 return Result.Failure<MemberPackageDetailDto>(gatewayResult.Error);
 
-            invoice = Invoice.Create(invoiceNumber, referenceType, mp.Id, payAmount, payAmount, mp.MemberId, customerName, customerPhone, currentUserId);
+            invoice = Invoice.Create(invoiceNumber, referenceType, mp.Id, payAmount, payAmount, mp.MemberId, customerName, customerPhone, currentUserId, description: $"Thanh toán hợp đồng {mp.ContractNumber ?? package?.Name ?? mp.Id.ToString()[..8]}");
             payment = Payment.Create(invoice.Id, PaymentMethodType.VietQr, payAmount, orderCode.ToString(), currentUserId, null, gatewayResult.Value.ExpiresAt);
             paymentInfo = PaymentGatewayHelper.ToInfoDto(gatewayResult.Value, invoice, payAmount);
         }
         else
         {
-            invoice = Invoice.CreatePaid(invoiceNumber, referenceType, mp.Id, payAmount, payAmount, nowUtc, mp.MemberId, customerName, customerPhone, currentUserId);
+            invoice = Invoice.CreatePaid(invoiceNumber, referenceType, mp.Id, payAmount, payAmount, nowUtc, mp.MemberId, customerName, customerPhone, currentUserId, description: $"Thanh toán hợp đồng {mp.ContractNumber ?? package?.Name ?? mp.Id.ToString()[..8]}");
             payment = Payment.CreateSuccess(invoice.Id, PaymentMethodType.Cash, payAmount, nowUtc, $"PAY-{invoiceNumber}", currentUserId);
             if (mp.Status == MemberPackageStatus.PendingPayment)
             {
