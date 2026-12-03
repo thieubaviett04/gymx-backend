@@ -2,9 +2,22 @@ using GymX.Domain.Common.Models;
 
 namespace GymX.Application.Common.Interfaces;
 
+public record FaceSearchMatch(string FaceToken, double Confidence);
+
 public interface IFaceRecognitionService
 {
     Task<Result<string>> RegisterFaceAsync(byte[] imageBytes, CancellationToken cancellationToken = default);
+
+    Task<Result<string>> DetectFaceAsync(byte[] imageBytes, CancellationToken cancellationToken = default);
+
+    Task<Result<IReadOnlyList<FaceSearchMatch>>> SearchFacesInFaceSetAsync(
+        string faceToken,
+        int maxResults = 5,
+        CancellationToken cancellationToken = default);
+
+    Task<Result> AddFaceToFaceSetAsync(string faceToken, CancellationToken cancellationToken = default);
+
+    Task<Result> RemoveFaceFromFaceSetAsync(string faceToken, CancellationToken cancellationToken = default);
 
     Task<Result<string>> IdentifyFaceAsync(
         byte[] imageBytes,

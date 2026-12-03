@@ -12,6 +12,13 @@ public class MemberSummaryDto
     public string Status { get; set; } = string.Empty;
     public string? ActivePackageName { get; set; }
     public string? ActivePackageExpiry { get; set; }
+    public string? NationalId { get; set; }
+    public string? CustomerSource { get; set; }
+    public Guid? AssignedEmployeeId { get; set; }
+    public string? AssignedEmployeeName { get; set; }
+    public decimal RemainingDebt { get; set; }
+    public int? DaysSinceLastCheckin { get; set; }
+    public bool HasFaceEnrolled { get; set; }
     public string JoinedAt { get; set; } = string.Empty;
     public DateTime CreatedDate { get; set; }
 }

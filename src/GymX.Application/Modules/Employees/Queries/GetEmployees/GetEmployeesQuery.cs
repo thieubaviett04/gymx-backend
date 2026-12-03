@@ -9,4 +9,5 @@ public record GetEmployeesQuery(
     string? Position = null,
     string? Status = null,
     int PageIndex = 1,
-    int PageSize = 20) : IRequest<Result<PagedResult<EmployeeSummaryDto>>>;
+    int PageSize = 20,
+    bool? HasFaceEnrolled = null) : IRequest<Result<PagedResult<EmployeeSummaryDto>>>;

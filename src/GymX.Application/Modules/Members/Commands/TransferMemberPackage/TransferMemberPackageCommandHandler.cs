@@ -20,6 +20,7 @@ public class TransferMemberPackageCommandHandler(
     IInvoiceRepository invoiceRepository,
     IGenericRepository<Invoice> invoiceGenericRepository,
     IGenericRepository<MemberPackageTransferHistory> transferHistoryRepository,
+    IGenericRepository<MemberPackageFreezeHistory> freezeHistoryRepository,
     IPaymentService paymentService,
     ICurrentUserService currentUserService,
     IUnitOfWork unitOfWork)
@@ -83,11 +84,15 @@ public class TransferMemberPackageCommandHandler(
         if (command.SequentialPackageId.HasValue)
         {
             var seqPkg = await memberPackageRepository.GetByIdAndMemberIdAsync(command.SequentialPackageId.Value, command.TargetMemberId, cancellationToken);
-            if (seqPkg is not null)
+            if (seqPkg is null ||
+                seqPkg.PackageId != sourcePackage.PackageId ||
+                (seqPkg.Status != MemberPackageStatus.Active && seqPkg.Status != MemberPackageStatus.Suspended))
             {
-                newStartDate = seqPkg.EndDate.AddDays(1);
-                activateImmediately = false;
+                return Result.Failure<MemberPackageDetailDto>(
+                    Error.Validation("MemberPackage.InvalidSequentialPackage", "Hợp đồng nối tiếp phải thuộc hội viên nhận, cùng gói tập và đang còn hiệu lực hoặc đang bảo lưu."));
             }
+            newStartDate = seqPkg.EndDate.AddDays(1);
+            activateImmediately = false;
         }
         var newEndDate = newStartDate.AddDays(remainingDays);
 
@@ -107,8 +112,8 @@ public class TransferMemberPackageCommandHandler(
             var customerName = payerDetail?.FullName ?? payerMemberId.ToString()[..8];
             var customerPhone = payerDetail?.PhoneNumber;
             var nowUtc = DateTime.UtcNow;
-            var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(DateOnly.FromDateTime(nowUtc), cancellationToken);
-            var referenceType = await PaymentGatewayHelper.ResolvePackageReferenceTypeAsync(packageRepository, package, cancellationToken);
+            var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(DateOnly.FromDateTime(nowUtc.AddHours(7)), cancellationToken);
+            var referenceType = InvoiceReferenceType.PackageTransfer;
 
             if (isOnlineGateway)
             {
@@ -126,18 +131,27 @@ public class TransferMemberPackageCommandHandler(
                 if (!gatewayResult.IsSuccess)
                     return Result.Failure<MemberPackageDetailDto>(gatewayResult.Error);
 
-                invoice = Invoice.Create(invoiceNumber, referenceType, sourcePackage.Id, totalAmount, totalAmount, payerMemberId, customerName, customerPhone, command.SalesEmployeeId ?? currentUserId);
+                invoice = Invoice.Create(invoiceNumber, referenceType, sourcePackage.Id, totalAmount, totalAmount, payerMemberId, customerName, customerPhone, command.SalesEmployeeId ?? currentUserId, description: $"Phí sang nhượng hợp đồng - Phiếu {ticketCode}");
                 payment = Payment.Create(invoice.Id, PaymentMethodType.VietQr, totalAmount, orderCode.ToString(), currentUserId, null, gatewayResult.Value.ExpiresAt);
                 paymentInfo = PaymentGatewayHelper.ToInfoDto(gatewayResult.Value, invoice, totalAmount);
             }
             else
             {
-                invoice = Invoice.CreatePaid(invoiceNumber, referenceType, sourcePackage.Id, totalAmount, totalAmount, nowUtc, payerMemberId, customerName, customerPhone, command.SalesEmployeeId ?? currentUserId);
+                invoice = Invoice.CreatePaid(invoiceNumber, referenceType, sourcePackage.Id, totalAmount, totalAmount, nowUtc, payerMemberId, customerName, customerPhone, command.SalesEmployeeId ?? currentUserId, description: $"Phí sang nhượng hợp đồng - Phiếu {ticketCode}");
                 payment = Payment.CreateSuccess(invoice.Id, PaymentMethodType.Cash, totalAmount, nowUtc, $"PAY-{invoiceNumber}", currentUserId);
             }
         }
 
         sourcePackage.TransferTo(command.TargetMemberId, totalAmount, feePayer, ticketCode, command.Note);
+
+        var pendingSourceFreezes = (await freezeHistoryRepository.GetAllAsync(cancellationToken))
+            .Where(f => f.MemberPackageId == sourcePackage.Id &&
+                 (f.Status == FreezeTicketStatus.Scheduled || f.Status == FreezeTicketStatus.PendingPayment))
+            .ToList();
+        foreach (var freezeTicket in pendingSourceFreezes)
+        {
+            freezeTicket.Cancel("Hợp đồng đã được sang nhượng", currentUserService.Email ?? "System");
+        }
 
         var newPackage = MemberPackage.Create(
             command.TargetMemberId,

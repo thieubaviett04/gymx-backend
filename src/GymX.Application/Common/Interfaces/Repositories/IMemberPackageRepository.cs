@@ -21,7 +21,7 @@ public interface IMemberPackageRepository : IGenericRepository<MemberPackage>
     Task<RenewalTicketDetailDto?> GetRenewalTicketDetailAsync(Guid ticketId, CancellationToken cancellationToken = default);
     Task<PagedResult<FreezeTicketSummaryDto>> GetFreezeTicketsPagedAsync(string? search, string? status, DateOnly? fromDate, DateOnly? toDate, int page, int pageSize, CancellationToken cancellationToken = default);
     Task<FreezeTicketDetailDto?> GetFreezeTicketDetailAsync(Guid ticketId, CancellationToken cancellationToken = default);
-    Task<PagedResult<TransferTicketSummaryDto>> GetTransferTicketsPagedAsync(string? search, string? status, DateOnly? fromDate, DateOnly? toDate, int page, int pageSize, CancellationToken cancellationToken = default);
+    Task<PagedResult<TransferTicketSummaryDto>> GetTransferTicketsPagedAsync(string? search, string? status, DateOnly? fromDate, DateOnly? toDate, int page, int pageSize, Guid? memberPackageId = null, CancellationToken cancellationToken = default);
     Task<TransferTicketDetailDto?> GetTransferTicketDetailAsync(Guid ticketId, CancellationToken cancellationToken = default);
     Task<PagedResult<CancellationTicketSummaryDto>> GetCancellationTicketsPagedAsync(string? search, string? status, DateOnly? fromDate, DateOnly? toDate, int page, int pageSize, CancellationToken cancellationToken = default);
     Task<CancellationTicketDetailDto?> GetCancellationTicketDetailAsync(Guid ticketId, CancellationToken cancellationToken = default);

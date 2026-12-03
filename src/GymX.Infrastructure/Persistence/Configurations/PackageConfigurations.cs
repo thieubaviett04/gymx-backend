@@ -19,6 +19,7 @@ public class PackageConfiguration : IEntityTypeConfiguration<Package>
         builder.Property(p => p.PackageCode).IsRequired().HasMaxLength(20);
         builder.Property(p => p.Name).IsRequired().HasMaxLength(100);
         builder.Property(p => p.Price).HasColumnType("numeric(12,2)");
+        builder.Property(p => p.TotalSessions);
         builder.Property(p => p.Status).IsRequired().HasMaxLength(20);
 
         builder.HasOne(p => p.PreviousPackage)

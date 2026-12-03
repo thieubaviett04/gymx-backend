@@ -330,25 +330,25 @@ public class FinancialAnalyticsRepository(ApplicationDbContext context) : IFinan
             .GroupBy(i =>
             {
                 var refType = (string?)i.ReferenceType;
-                return string.IsNullOrWhiteSpace(refType) ? "OTHER" : refType.Trim().ToUpperInvariant();
-            })
-            .Select(group =>
-            {
-                var categoryName = group.Key switch
+                var normalized = string.IsNullOrWhiteSpace(refType) ? "OTHER" : refType.Trim().ToUpperInvariant();
+                return normalized switch
                 {
                     InvoiceReferenceType.Package => "Gói tập hội viên",
                     InvoiceReferenceType.PtSession or "PT_PACKAGE" => "Gói tập PT",
+                    InvoiceReferenceType.PackageRenewal => "Gia hạn gói tập",
+                    InvoiceReferenceType.PackageFreeze or InvoiceReferenceType.PackageTransfer or InvoiceReferenceType.PackageCancellation => "Phí dịch vụ hợp đồng",
                     InvoiceReferenceType.DayTicket => "Vé tập theo ngày",
-                    InvoiceReferenceType.General or "POS_RETAIL" or "RETAIL" or "SERVICE_FEE" or "OTHER" => "Bán lẻ & Dịch vụ khác",
                     _ => "Bán lẻ & Dịch vụ khác"
                 };
-
+            })
+            .Select(group =>
+            {
                 var revenue = group.Sum(x => (decimal)x.TotalAmount);
                 var percentage = totalRevenue > 0 ? Math.Round((double)(revenue / totalRevenue) * 100, 1) : 0.0;
 
                 return new CategoryBreakdownDto
                 {
-                    CategoryName = categoryName,
+                    CategoryName = group.Key,
                     Revenue = revenue,
                     Percentage = percentage
                 };

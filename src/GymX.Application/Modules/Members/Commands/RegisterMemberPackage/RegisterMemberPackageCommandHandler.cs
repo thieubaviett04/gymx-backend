@@ -5,6 +5,7 @@ using GymX.Application.Modules.Payments.DTOs;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
 using GymX.Domain.Constants.Finance;
+using GymX.Domain.Entities.Employees;
 using GymX.Domain.Entities.Finance;
 using GymX.Domain.Entities.Members;
 using MediatR;
@@ -57,26 +58,38 @@ public class RegisterMemberPackageCommandHandler(
             .AddMonths(Math.Max(0, command.BonusMonths))
             .AddDays(durationDays + Math.Max(0, command.BonusDays));
 
-        var basePrice = command.Price ?? package.Price;
-        var discountByPercent = Math.Round(basePrice * (Math.Clamp(command.DiscountPercent, 0m, 100m) / 100m), 0);
-        var effectivePrice = Math.Max(0m, basePrice - discountByPercent - Math.Max(0m, command.DiscountAmount));
-        var vatPercent = command.ApplyVat ? (command.VatPercent > 0m ? command.VatPercent : 10m) : 0m;
-        var vatAmount = command.ApplyVat ? Math.Round(effectivePrice * (vatPercent / 100m), 0) : 0m;
-        var finalTotalAmount = effectivePrice + vatAmount;
-        var bonusSessions = Math.Max(0, command.BonusSessions);
-        int? initialTotalSessions = bonusSessions > 0 ? bonusSessions : null;
-
-        var currentUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : (Guid?)null;
-        var creatorId = command.CreatorEmployeeId ?? currentUserId;
+        Trainer? trainer = null;
         if (command.TrainerId.HasValue && trainerRepository is not null)
         {
-            var trainer = await trainerRepository.GetByIdAsync(command.TrainerId.Value, cancellationToken);
+            trainer = await trainerRepository.GetByIdAsync(command.TrainerId.Value, cancellationToken);
             if (trainer is null)
             {
                 return Result.Failure<MemberPackageDetailDto>(
                     Error.NotFound("Trainer.NotFound", "Không tìm thấy huấn luyện viên (PT)."));
             }
         }
+
+        if (package.TotalSessions is > 0 && trainer is null)
+        {
+            return Result.Failure<MemberPackageDetailDto>(
+                Error.Validation("MemberPackage.TrainerRequired", "Vui lòng chọn huấn luyện viên (PT) cho gói tập PT."));
+        }
+
+        var basePrice = package.TotalSessions is > 0 && trainer is not null && trainer.PricePerSession > 0
+            ? package.TotalSessions.Value * trainer.PricePerSession
+            : (command.Price ?? package.Price);
+        var discountByPercent = Math.Round(basePrice * (Math.Clamp(command.DiscountPercent, 0m, 100m) / 100m), 0);
+        var effectivePrice = Math.Max(0m, basePrice - discountByPercent - Math.Max(0m, command.DiscountAmount));
+        var vatPercent = command.ApplyVat ? (command.VatPercent > 0m ? command.VatPercent : 10m) : 0m;
+        var vatAmount = command.ApplyVat ? Math.Round(effectivePrice * (vatPercent / 100m), 0) : 0m;
+        var finalTotalAmount = effectivePrice + vatAmount;
+        var packageSessions = package.TotalSessions is > 0 ? package.TotalSessions.Value : 0;
+        var bonusSessions = Math.Max(0, command.BonusSessions);
+        var combinedSessions = packageSessions + bonusSessions;
+        int? initialTotalSessions = combinedSessions > 0 ? combinedSessions : null;
+
+        var currentUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : (Guid?)null;
+        var creatorId = command.CreatorEmployeeId ?? currentUserId;
 
         var contractNumber = string.IsNullOrWhiteSpace(command.ContractNumber)
             ? $"HD-{vnToday:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}"
@@ -118,7 +131,7 @@ public class RegisterMemberPackageCommandHandler(
         var customerPhone = memberDetail?.PhoneNumber ?? member.EmergencyContactPhone;
 
         var nowUtc = DateTime.UtcNow;
-        var invoiceDate = DateOnly.FromDateTime(nowUtc);
+        var invoiceDate = DateOnly.FromDateTime(nowUtc.AddHours(7));
         var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(invoiceDate, cancellationToken);
         var referenceType = await PaymentGatewayHelper.ResolvePackageReferenceTypeAsync(packageRepository, package, cancellationToken);
 
@@ -154,7 +167,8 @@ public class RegisterMemberPackageCommandHandler(
                 member.Id,
                 customerName,
                 customerPhone,
-                currentUserId);
+                currentUserId,
+                description: $"Đăng ký gói {package.Name} ({contractNumber})");
 
             payment = Payment.Create(
                 invoice.Id,
@@ -180,7 +194,8 @@ public class RegisterMemberPackageCommandHandler(
                 member.Id,
                 customerName,
                 customerPhone,
-                currentUserId);
+                currentUserId,
+                description: $"Đăng ký gói {package.Name} ({contractNumber})");
 
             payment = Payment.CreateSuccess(
                 invoice.Id,

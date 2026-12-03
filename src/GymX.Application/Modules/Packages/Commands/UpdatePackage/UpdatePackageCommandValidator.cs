@@ -10,9 +10,17 @@ public class UpdatePackageCommandValidator : AbstractValidator<UpdatePackageComm
             .NotEmpty().WithMessage("Tên gói tập không được để trống.")
             .MaximumLength(100).WithMessage("Tên gói tập tối đa 100 ký tự.");
 
-        RuleFor(x => x.Price)
-            .NotNull().WithMessage("Vui lòng nhập giá của gói tập.")
-            .GreaterThanOrEqualTo(0).WithMessage("Giá gói tập phải là số thực không âm.");
+        When(x => x.Price.HasValue, () =>
+        {
+            RuleFor(x => x.Price!.Value)
+                .GreaterThanOrEqualTo(0).WithMessage("Giá gói tập phải là số thực không âm.");
+        });
+
+        When(x => x.TotalSessions.HasValue, () =>
+        {
+            RuleFor(x => x.TotalSessions!.Value)
+                .GreaterThan(0).WithMessage("Số buổi tập phải là số nguyên dương lớn hơn 0.");
+        });
 
         RuleFor(x => x.DurationMonths)
             .GreaterThan(0).WithMessage("Thời hạn gói tập phải là số nguyên dương.");

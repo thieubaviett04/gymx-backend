@@ -14,11 +14,24 @@ public class MemberDetailDto
     public string? Address { get; set; }
     public string? EmergencyContactName { get; set; }
     public string? EmergencyContactPhone { get; set; }
+    public string? EmergencyContactRelation { get; set; }
     public string? HealthNote { get; set; }
+    public string? NationalId { get; set; }
+    public string? Province { get; set; }
+    public string? Ward { get; set; }
+    public string? CustomerSource { get; set; }
+    public Guid? AssignedEmployeeId { get; set; }
+    public string? AssignedEmployeeName { get; set; }
+    public Guid? ReferredByMemberId { get; set; }
+    public string? ReferredByMemberName { get; set; }
     public string Status { get; set; } = string.Empty;
     public string JoinedAt { get; set; } = string.Empty;
     public DateTime CreatedDate { get; set; }
     public MemberPackageDetailDto? ActivePackage { get; set; }
+    public decimal TotalPaid { get; set; }
+    public decimal RemainingDebt { get; set; }
     public int TotalCheckins { get; set; }
     public string? LastCheckinAt { get; set; }
+    public int? DaysSinceLastCheckin { get; set; }
+    public bool HasFaceEnrolled { get; set; }
 }

@@ -25,8 +25,10 @@ public record CreateCancellationTicketCommand(
     string? Note = null) : IRequest<Result<CancellationTicketDetailDto>>;
 
 public class CreateCancellationTicketCommandHandler(
+    IMemberRepository memberRepository,
     IMemberPackageRepository memberPackageRepository,
     IGenericRepository<MemberPackageCancellationHistory> cancellationRepository,
+    IGenericRepository<MemberPackageFreezeHistory> freezeRepository,
     IInvoiceRepository invoiceRepository,
     IGenericRepository<Invoice> invoiceGenericRepository,
     IGenericRepository<Expense> expenseRepository,
@@ -83,6 +85,41 @@ public class CreateCancellationTicketCommandHandler(
             expenseId = refundExpense.Id;
         }
 
+        var remainingValue = Math.Max(0m, totalPaid - usedValue);
+        Invoice? cancelFeeInvoice = null;
+        Payment? cancelFeePayment = null;
+        if (command.CancelFee > 0m && command.RefundAmount <= 0m)
+        {
+            var netCollectableFee = Math.Max(0m, command.CancelFee - remainingValue);
+            if (netCollectableFee > 0m)
+            {
+                var nowUtc = DateTime.UtcNow;
+                var memberDetail = await memberRepository.GetMemberDetailByIdAsync(mp.MemberId, cancellationToken);
+                var customerName = memberDetail?.FullName ?? mp.MemberId.ToString()[..8];
+                var customerPhone = memberDetail?.PhoneNumber;
+                var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(DateOnly.FromDateTime(nowUtc.AddHours(7)), cancellationToken);
+                cancelFeeInvoice = Invoice.CreatePaid(
+                    invoiceNumber,
+                    InvoiceReferenceType.PackageCancellation,
+                    mp.Id,
+                    netCollectableFee,
+                    netCollectableFee,
+                    nowUtc,
+                    mp.MemberId,
+                    customerName,
+                    customerPhone,
+                    currentUserId,
+                    description: $"Phí hủy hợp đồng {mp.ContractNumber ?? mp.Id.ToString()[..8]} - Phiếu {ticketCode}");
+                cancelFeePayment = Payment.CreateSuccess(
+                    cancelFeeInvoice.Id,
+                    PaymentMethodType.Cash,
+                    netCollectableFee,
+                    nowUtc,
+                    $"PAY-{invoiceNumber}",
+                    currentUserId);
+            }
+        }
+
         var ticket = MemberPackageCancellationHistory.Create(
             ticketCode,
             mp.Id,
@@ -102,6 +139,17 @@ public class CreateCancellationTicketCommandHandler(
 
         mp.Cancel(command.Reason, currentUserName);
 
+        var activeOrScheduledFreezes = (await freezeRepository.GetAllAsync(cancellationToken))
+            .Where(f => f.MemberPackageId == mp.Id &&
+                 (f.Status == FreezeTicketStatus.Active ||
+                  f.Status == FreezeTicketStatus.Scheduled ||
+                  f.Status == FreezeTicketStatus.PendingPayment))
+            .ToList();
+        foreach (var freezeTicket in activeOrScheduledFreezes)
+        {
+            freezeTicket.Cancel("Hợp đồng đã bị hủy", currentUserName);
+        }
+
         foreach (var inv in invoices.Where(i => i.Status == "PENDING"))
         {
             inv.Cancel();
@@ -109,6 +157,14 @@ public class CreateCancellationTicketCommandHandler(
 
         await unitOfWork.ExecuteInTransactionAsync(async () =>
         {
+            if (cancelFeeInvoice is not null)
+            {
+                await invoiceRepository.AddAsync(cancelFeeInvoice, cancellationToken);
+            }
+            if (cancelFeePayment is not null)
+            {
+                await invoiceRepository.AddPaymentAsync(cancelFeePayment, cancellationToken);
+            }
             if (refundExpense is not null)
             {
                 await expenseRepository.AddAsync(refundExpense, cancellationToken);
@@ -129,6 +185,8 @@ public record RevokeCancellationTicketCommand(Guid TicketId, string? Reason = nu
 public class RevokeCancellationTicketCommandHandler(
     IMemberPackageRepository memberPackageRepository,
     IGenericRepository<MemberPackageCancellationHistory> cancellationRepository,
+    IGenericRepository<Expense> expenseRepository,
+    IGenericRepository<Invoice> invoiceGenericRepository,
     ICurrentUserService currentUserService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<RevokeCancellationTicketCommand, Result<CancellationTicketDetailDto>>
@@ -148,6 +206,30 @@ public class RevokeCancellationTicketCommandHandler(
 
         ticket.Revoke(currentUserService.Email ?? "System", command.Reason);
         mp.RevokeCancel(ticket.PreviousPackageStatus);
+
+        if (ticket.ExpenseId.HasValue)
+        {
+            var expense = await expenseRepository.GetByIdAsync(ticket.ExpenseId.Value, cancellationToken);
+            if (expense is not null && expense.Status != ExpenseStatus.Cancelled)
+            {
+                var currentUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : Guid.Empty;
+                var cancelReason = string.IsNullOrWhiteSpace(command.Reason)
+                    ? $"Thu hồi phiếu hủy hợp đồng {ticket.TicketCode}"
+                    : $"Thu hồi phiếu hủy {ticket.TicketCode}: {command.Reason.Trim()}";
+                expense.Cancel(currentUserId, cancelReason);
+            }
+        }
+
+        var cancelFeeInvoices = (await invoiceGenericRepository.GetAllAsync(cancellationToken))
+            .Where(i =>
+                i.ReferenceId == ticket.MemberPackageId &&
+                i.ReferenceType == InvoiceReferenceType.PackageCancellation &&
+                i.Status != InvoiceStatus.Cancelled)
+            .ToList();
+        foreach (var inv in cancelFeeInvoices)
+        {
+            inv.Cancel();
+        }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

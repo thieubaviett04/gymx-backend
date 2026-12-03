@@ -75,6 +75,9 @@ public class MemberRepository(ApplicationDbContext context) : GenericRepository<
         string? status,
         int pageIndex,
         int pageSize,
+        string? customerSource = null,
+        string? attendanceLevel = null,
+        string? debtStatus = null,
         CancellationToken cancellationToken = default)
     {
         var query = Context.Members.AsNoTracking().Where(m => !m.IsDeleted);
@@ -85,22 +88,71 @@ public class MemberRepository(ApplicationDbContext context) : GenericRepository<
             query = query.Where(m => m.MemberStatus == stat);
         }
 
+        if (!string.IsNullOrWhiteSpace(customerSource))
+        {
+            var src = customerSource.Trim().ToUpperInvariant();
+            query = query.Where(m => m.CustomerSource == src);
+        }
+
+        if (!string.IsNullOrWhiteSpace(attendanceLevel))
+        {
+            var nowUtc = DateTime.UtcNow;
+            var level = attendanceLevel.Trim().ToUpperInvariant();
+            if (level == "NEVER_CHECKED_IN")
+            {
+                query = query.Where(m => !Context.MemberCheckins.Any(c => c.MemberId == m.Id));
+            }
+            else if (level == "ABSENT_7D" || level == "ABSENT_15D" || level == "ABSENT_30D")
+            {
+                var days = level == "ABSENT_7D" ? 7 : level == "ABSENT_15D" ? 15 : 30;
+                var cutoff = nowUtc.AddDays(-days);
+                query = query.Where(m =>
+                    Context.MemberCheckins.Any(c => c.MemberId == m.Id) &&
+                    Context.MemberCheckins.Where(c => c.MemberId == m.Id).Max(c => c.CheckInAt) <= cutoff);
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(debtStatus))
+        {
+            var debt = debtStatus.Trim().ToUpperInvariant();
+            if (debt == "HAS_DEBT")
+            {
+                query = query.Where(m =>
+                    Context.Invoices
+                        .Where(i => i.MemberId == m.Id && i.Status != "PAID" && i.Status != "CANCELLED")
+                        .Sum(i => i.TotalAmount) > 0);
+            }
+            else if (debt == "PAID")
+            {
+                query = query.Where(m =>
+                    Context.Invoices
+                        .Where(i => i.MemberId == m.Id && i.Status != "PAID" && i.Status != "CANCELLED")
+                        .Sum(i => i.TotalAmount) <= 0);
+            }
+        }
+
         var combinedQuery = from m in query
             join u in Context.Users.AsNoTracking() on m.UserId equals u.Id
+            join ae in Context.Employees.AsNoTracking() on m.AssignedEmployeeId equals ae.Id into assignedEmps
+            from ae in assignedEmps.DefaultIfEmpty()
+            join aeu in Context.Users.AsNoTracking() on ae.UserId equals aeu.Id into assignedUsers
+            from aeu in assignedUsers.DefaultIfEmpty()
             select new
             {
                 Member = m,
-                User = u
+                User = u,
+                AssignedEmployeeName = aeu != null ? aeu.FullName : null
             };
 
         if (!string.IsNullOrWhiteSpace(search))
         {
-            var keyword = search.Trim().ToLower();
+            var pattern = $"%{search.Trim()}%";
             combinedQuery = combinedQuery.Where(x =>
-                x.Member.MemberCode.ToLower().Contains(keyword) ||
-                x.User.FullName.ToLower().Contains(keyword) ||
-                (x.User.Email != null && x.User.Email.ToLower().Contains(keyword)) ||
-                (x.User.PhoneNumber != null && x.User.PhoneNumber.Contains(keyword)));
+                EF.Functions.ILike(x.Member.MemberCode, pattern) ||
+                EF.Functions.ILike(x.User.FullName, pattern) ||
+                (x.User.Email != null && EF.Functions.ILike(x.User.Email, pattern)) ||
+                (x.User.PhoneNumber != null && EF.Functions.ILike(x.User.PhoneNumber, pattern)) ||
+                (x.Member.NationalId != null && EF.Functions.ILike(x.Member.NationalId, pattern)));
         }
 
         var totalCount = await combinedQuery.LongCountAsync(cancellationToken);
@@ -119,8 +171,21 @@ public class MemberRepository(ApplicationDbContext context) : GenericRepository<
                 x.User.PhoneNumber,
                 x.User.AvatarUrl,
                 x.Member.MemberStatus,
+                x.Member.NationalId,
+                x.Member.CustomerSource,
+                x.Member.AssignedEmployeeId,
+                x.AssignedEmployeeName,
                 x.Member.JoinDate,
-                x.Member.CreatedDate
+                x.Member.CreatedDate,
+                RemainingDebt = Context.Invoices
+                    .Where(i => i.MemberId == x.Member.Id && i.Status != "PAID" && i.Status != "CANCELLED")
+                    .Sum(i => (decimal?)i.TotalAmount) ?? 0m,
+                LastCheckinAt = Context.MemberCheckins
+                    .Where(c => c.MemberId == x.Member.Id)
+                    .OrderByDescending(c => c.CheckInAt)
+                    .Select(c => (DateTime?)c.CheckInAt)
+                    .FirstOrDefault(),
+                HasFaceEnrolled = Context.FaceData.Any(f => f.UserId == x.User.Id && f.Status == "ACTIVE" && f.ExternalFaceId != null)
             })
             .ToListAsync(cancellationToken);
 
@@ -142,9 +207,13 @@ public class MemberRepository(ApplicationDbContext context) : GenericRepository<
             .GroupBy(p => p.MemberId)
             .ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.EndDate).First());
 
+        var todayUtc = DateTime.UtcNow.Date;
         var items = memberItems.Select(x =>
         {
             activePackageDict.TryGetValue(x.Id, out var activePkg);
+            int? daysSinceLastCheckin = x.LastCheckinAt.HasValue
+                ? Math.Max(0, (int)(todayUtc - x.LastCheckinAt.Value.Date).TotalDays)
+                : null;
             return new MemberSummaryDto
             {
                 Id = x.Id,
@@ -157,6 +226,13 @@ public class MemberRepository(ApplicationDbContext context) : GenericRepository<
                 Status = x.MemberStatus,
                 ActivePackageName = activePkg?.PackageName,
                 ActivePackageExpiry = activePkg != null ? activePkg.EndDate.ToString("yyyy-MM-dd") : null,
+                NationalId = x.NationalId,
+                CustomerSource = x.CustomerSource,
+                AssignedEmployeeId = x.AssignedEmployeeId,
+                AssignedEmployeeName = x.AssignedEmployeeName,
+                RemainingDebt = Math.Max(0m, x.RemainingDebt),
+                DaysSinceLastCheckin = daysSinceLastCheckin,
+                HasFaceEnrolled = x.HasFaceEnrolled,
                 JoinedAt = x.JoinDate.ToString("yyyy-MM-dd"),
                 CreatedDate = x.CreatedDate
             };
@@ -212,6 +288,41 @@ public class MemberRepository(ApplicationDbContext context) : GenericRepository<
             .Select(c => (DateTime?)c.CheckInAt)
             .FirstOrDefaultAsync(cancellationToken);
 
+        var assignedEmployeeName = raw.Member.AssignedEmployeeId.HasValue
+            ? await (from e in Context.Employees.AsNoTracking()
+                     join u in Context.Users.AsNoTracking() on e.UserId equals u.Id
+                     where e.Id == raw.Member.AssignedEmployeeId.Value
+                     select u.FullName).FirstOrDefaultAsync(cancellationToken)
+            : null;
+
+        var referredByMemberName = raw.Member.ReferredByMemberId.HasValue
+            ? await (from rm in Context.Members.AsNoTracking()
+                     join u in Context.Users.AsNoTracking() on rm.UserId equals u.Id
+                     where rm.Id == raw.Member.ReferredByMemberId.Value
+                     select u.FullName).FirstOrDefaultAsync(cancellationToken)
+            : null;
+
+        var invoiceTotals = await Context.Invoices
+            .AsNoTracking()
+            .Where(i => i.MemberId == memberId && i.Status != "CANCELLED")
+            .GroupBy(_ => 1)
+            .Select(g => new
+            {
+                TotalPaid = g.Where(i => i.Status == "PAID").Sum(i => i.TotalAmount),
+                TotalAmount = g.Sum(i => i.TotalAmount)
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var hasFaceEnrolled = await Context.FaceData
+            .AsNoTracking()
+            .AnyAsync(f => f.UserId == raw.User.Id && f.Status == "ACTIVE" && f.ExternalFaceId != null, cancellationToken);
+
+        var totalPaid = invoiceTotals?.TotalPaid ?? 0m;
+        var remainingDebt = Math.Max(0m, (invoiceTotals?.TotalAmount ?? 0m) - totalPaid);
+        int? daysSinceLastCheckin = lastCheckin.HasValue
+            ? Math.Max(0, (int)(DateTime.UtcNow.Date - lastCheckin.Value.Date).TotalDays)
+            : null;
+
         return new MemberDetailDto
         {
             Id = raw.Member.Id,
@@ -226,13 +337,26 @@ public class MemberRepository(ApplicationDbContext context) : GenericRepository<
             Address = raw.User.Address,
             EmergencyContactName = raw.Member.EmergencyContactName,
             EmergencyContactPhone = raw.Member.EmergencyContactPhone,
+            EmergencyContactRelation = raw.Member.EmergencyContactRelation,
             HealthNote = raw.Member.HealthNote,
+            NationalId = raw.Member.NationalId,
+            Province = raw.Member.Province,
+            Ward = raw.Member.Ward,
+            CustomerSource = raw.Member.CustomerSource,
+            AssignedEmployeeId = raw.Member.AssignedEmployeeId,
+            AssignedEmployeeName = assignedEmployeeName,
+            ReferredByMemberId = raw.Member.ReferredByMemberId,
+            ReferredByMemberName = referredByMemberName,
             Status = raw.Member.MemberStatus,
             JoinedAt = raw.Member.JoinDate.ToString("yyyy-MM-dd"),
             CreatedDate = raw.Member.CreatedDate,
             ActivePackage = activePkgRaw,
+            TotalPaid = totalPaid,
+            RemainingDebt = remainingDebt,
             TotalCheckins = totalCheckins,
-            LastCheckinAt = lastCheckin.HasValue ? lastCheckin.Value.ToString("yyyy-MM-ddTHH:mm:ss") : null
+            LastCheckinAt = lastCheckin.HasValue ? lastCheckin.Value.ToString("yyyy-MM-ddTHH:mm:ssZ") : null,
+            DaysSinceLastCheckin = daysSinceLastCheckin,
+            HasFaceEnrolled = hasFaceEnrolled
         };
     }
 
@@ -252,8 +376,8 @@ public class MemberRepository(ApplicationDbContext context) : GenericRepository<
                            select new MemberCheckinDto
                            {
                                Id = c.Id,
-                               CheckinAt = c.CheckInAt.ToString("yyyy-MM-ddTHH:mm:ss"),
-                               CheckoutAt = c.CheckOutAt.HasValue ? c.CheckOutAt.Value.ToString("yyyy-MM-ddTHH:mm:ss") : null,
+                               CheckinAt = c.CheckInAt.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+                               CheckoutAt = c.CheckOutAt.HasValue ? c.CheckOutAt.Value.ToString("yyyy-MM-ddTHH:mm:ssZ") : null,
                                Method = c.Method,
                                Status = c.Status,
                                Note = c.Note,
@@ -287,8 +411,12 @@ public class MemberRepository(ApplicationDbContext context) : GenericRepository<
                                Type = inv.ReferenceType,
                                Amount = inv.TotalAmount,
                                Description = inv.CustomerName,
-                               PaymentMethod = inv.Status,
-                               CreatedAt = inv.IssuedAt.ToString("yyyy-MM-ddTHH:mm:ss"),
+                               PaymentMethod = Context.Payments
+                                   .Where(p => p.InvoiceId == inv.Id && p.Status == "SUCCESS")
+                                   .OrderByDescending(p => p.PaidAt)
+                                   .Select(p => p.Method)
+                                   .FirstOrDefault() ?? "CASH",
+                               CreatedAt = inv.IssuedAt.ToString("yyyy-MM-ddTHH:mm:ssZ"),
                                StaffName = u != null ? u.FullName : null
                            })
                            .Skip((pageIndex - 1) * pageSize)

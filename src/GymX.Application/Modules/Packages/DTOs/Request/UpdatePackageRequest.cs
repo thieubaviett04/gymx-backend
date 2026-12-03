@@ -5,6 +5,7 @@ public class UpdatePackageRequest
     public string Name { get; set; } = string.Empty;
     public decimal? Price { get; set; }
     public int DurationMonths { get; set; }
+    public int? TotalSessions { get; set; }
     public string? Description { get; set; }
     public Guid? CategoryId { get; set; }
     public string? Status { get; set; }

@@ -118,7 +118,9 @@ public class InvoiceRepository(ApplicationDbContext context) : IInvoiceRepositor
                                invoice.IssuedAt,
                                invoice.PaidAt,
                                payment != null ? payment.Method : null,
-                               creator != null ? creator.FullName : null);
+                               creator != null ? creator.FullName : null,
+                               payment != null ? payment.GatewayTransactionRef : null,
+                               invoice.Description);
 
         return await invoiceQuery.FirstOrDefaultAsync(cancellationToken);
     }
@@ -182,8 +184,11 @@ public class InvoiceRepository(ApplicationDbContext context) : IInvoiceRepositor
                                invoice.Status,
                                invoice.IssuedAt,
                                invoice.PaidAt,
+                               invoice.CreatedDate,
                                PaymentMethod = payment != null ? payment.Method : null,
-                               CreatorName = creator != null ? creator.FullName : null
+                               CreatorName = creator != null ? creator.FullName : null,
+                               PaymentOrderCode = payment != null ? payment.GatewayTransactionRef : null,
+                               invoice.Description
                            };
 
         if (!string.IsNullOrWhiteSpace(search))
@@ -216,13 +221,16 @@ public class InvoiceRepository(ApplicationDbContext context) : IInvoiceRepositor
 
         invoiceQuery = sortBy?.Trim().ToLowerInvariant() switch
         {
-            "date_asc" => invoiceQuery.OrderBy(x => x.IssuedAt),
-            "amount_desc" => invoiceQuery.OrderByDescending(x => x.TotalAmount),
-            "amount_asc" => invoiceQuery.OrderBy(x => x.TotalAmount),
-            _ => invoiceQuery.OrderByDescending(x => x.IssuedAt)
+            "date_asc" => invoiceQuery.OrderBy(x => x.IssuedAt).ThenBy(x => x.CreatedDate),
+            "amount_desc" => invoiceQuery.OrderByDescending(x => x.TotalAmount).ThenByDescending(x => x.CreatedDate),
+            "amount_asc" => invoiceQuery.OrderBy(x => x.TotalAmount).ThenByDescending(x => x.CreatedDate),
+            _ => invoiceQuery.OrderByDescending(x => x.CreatedDate).ThenByDescending(x => x.IssuedAt).ThenByDescending(x => x.InvoiceNumber)
         };
 
         var totalCount = await invoiceQuery.CountAsync(cancellationToken);
+        var totalPaidAmount = await invoiceQuery
+            .Where(x => x.Status == InvoiceStatus.Paid)
+            .SumAsync(x => (decimal?)x.TotalAmount, cancellationToken) ?? 0m;
 
         var rawItems = await invoiceQuery
             .Skip((pageIndex - 1) * pageSize)
@@ -244,8 +252,10 @@ public class InvoiceRepository(ApplicationDbContext context) : IInvoiceRepositor
             x.IssuedAt,
             x.PaidAt,
             x.PaymentMethod,
-            x.CreatorName)).ToList();
+            x.CreatorName,
+            x.PaymentOrderCode,
+            x.Description)).ToList();
 
-        return new PagedResult<InvoiceSummaryDto>(items, totalCount, pageIndex, pageSize);
+        return new PagedResult<InvoiceSummaryDto>(items, totalCount, pageIndex, pageSize, totalPaidAmount);
     }
 }

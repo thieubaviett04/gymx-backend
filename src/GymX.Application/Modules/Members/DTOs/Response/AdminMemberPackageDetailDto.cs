@@ -38,6 +38,7 @@ public sealed record MemberPackageFreezeLifecycleDto(
 
 public sealed record MemberPackageFreezeHistoryItemDto(
     Guid Id,
+    string TicketCode,
     int FreezeNumber,
     string FreezeStartDate,
     string ResumeDate,
@@ -52,6 +53,7 @@ public sealed record MemberPackageFreezeHistoryItemDto(
 
 public sealed record MemberPackageRenewalHistoryItemDto(
     Guid Id,
+    string TicketCode,
     int RenewalNumber,
     string PreviousEndDate,
     string NewEndDate,

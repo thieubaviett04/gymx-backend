@@ -12,10 +12,20 @@ public class MemberConfiguration : IEntityTypeConfiguration<Member>
         
         builder.HasIndex(m => m.UserId).IsUnique();
         builder.HasIndex(m => m.MemberCode).IsUnique();
+        builder.HasIndex(m => m.NationalId)
+            .IsUnique()
+            .HasFilter("\"IsDeleted\" = false AND \"NationalId\" IS NOT NULL");
+        builder.HasIndex(m => m.AssignedEmployeeId);
+        builder.HasIndex(m => m.CustomerSource);
 
         builder.Property(m => m.MemberCode).IsRequired().HasMaxLength(20);
         builder.Property(m => m.EmergencyContactName).HasMaxLength(150);
         builder.Property(m => m.EmergencyContactPhone).HasMaxLength(20);
+        builder.Property(m => m.EmergencyContactRelation).HasMaxLength(50);
+        builder.Property(m => m.NationalId).HasMaxLength(20);
+        builder.Property(m => m.Province).HasMaxLength(100);
+        builder.Property(m => m.Ward).HasMaxLength(100);
+        builder.Property(m => m.CustomerSource).HasMaxLength(30);
         builder.Property(m => m.MemberStatus).IsRequired().HasMaxLength(20);
 
         builder.HasOne<GymX.Domain.Entities.Identity.User>()

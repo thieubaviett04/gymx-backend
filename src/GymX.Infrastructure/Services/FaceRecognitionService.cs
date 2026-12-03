@@ -24,30 +24,155 @@ public class FaceRecognitionService(
             return Result<string>.Failure(detectResult.Error);
         }
 
-        var temporaryFaceToken = detectResult.Value;
-
-        if (!string.IsNullOrWhiteSpace(_options.FaceSetToken))
+        var faceToken = detectResult.Value;
+        var addResult = await AddFaceToFaceSetAsync(faceToken, cancellationToken);
+        if (addResult.IsFailure)
         {
-            try
-            {
-                var addFaceUrl = $"{_options.BaseUrl}/facepp/v3/faceset/addface";
-                using var addContent = new MultipartFormDataContent();
-                addContent.AddQuotedField("api_key", _options.ApiKey);
-                addContent.AddQuotedField("api_secret", _options.ApiSecret);
-                addContent.AddQuotedField("faceset_token", _options.FaceSetToken);
-                addContent.AddQuotedField("face_tokens", temporaryFaceToken);
-
-                var addResponse = await httpClient.PostAsync(addFaceUrl, addContent, cancellationToken);
-                var addResponseBody = await addResponse.Content.ReadAsStringAsync(cancellationToken);
-                logger.LogInformation("Face++ AddFace result: {StatusCode} {Response}", (int)addResponse.StatusCode, addResponseBody);
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Lỗi khi gọi Face++ AddFace");
-            }
+            return Result<string>.Failure(addResult.Error);
         }
 
-        return Result<string>.Success(temporaryFaceToken);
+        return Result<string>.Success(faceToken);
+    }
+
+    public async Task<Result<IReadOnlyList<FaceSearchMatch>>> SearchFacesInFaceSetAsync(
+        string faceToken,
+        int maxResults = 5,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(_options.FaceSetToken))
+        {
+            return Result.Success<IReadOnlyList<FaceSearchMatch>>(Array.Empty<FaceSearchMatch>());
+        }
+
+        var searchUrl = $"{_options.BaseUrl}/facepp/v3/search";
+
+        for (int retry = 0; retry < 4; retry++)
+        {
+            using var searchContent = new MultipartFormDataContent();
+            searchContent.AddQuotedField("api_key", _options.ApiKey);
+            searchContent.AddQuotedField("api_secret", _options.ApiSecret);
+            searchContent.AddQuotedField("faceset_token", _options.FaceSetToken);
+            searchContent.AddQuotedField("face_token", faceToken);
+            searchContent.AddQuotedField("return_result_count", maxResults.ToString());
+
+            var searchResponse = await httpClient.PostAsync(searchUrl, searchContent, cancellationToken);
+            var searchResponseBody = await searchResponse.Content.ReadAsStringAsync(cancellationToken);
+
+            if (searchResponse.IsSuccessStatusCode)
+            {
+                using var doc = JsonDocument.Parse(searchResponseBody);
+                var matches = new List<FaceSearchMatch>();
+                if (doc.RootElement.TryGetProperty("results", out var results))
+                {
+                    foreach (var item in results.EnumerateArray())
+                    {
+                        var token = item.GetProperty("face_token").GetString();
+                        var confidence = item.GetProperty("confidence").GetDouble();
+                        if (!string.IsNullOrWhiteSpace(token))
+                        {
+                            matches.Add(new FaceSearchMatch(token, confidence));
+                        }
+                    }
+                }
+                return Result.Success<IReadOnlyList<FaceSearchMatch>>(matches);
+            }
+
+            if (searchResponseBody.Contains("EMPTY_FACESET"))
+            {
+                return Result.Success<IReadOnlyList<FaceSearchMatch>>(Array.Empty<FaceSearchMatch>());
+            }
+
+            if (searchResponseBody.Contains("CONCURRENCY_LIMIT_EXCEEDED"))
+            {
+                await Task.Delay(500 * (retry + 1), cancellationToken);
+                continue;
+            }
+
+            logger.LogWarning("Face++ Search error {StatusCode}: {Response}", (int)searchResponse.StatusCode, searchResponseBody);
+            break;
+        }
+
+        return Result.Failure<IReadOnlyList<FaceSearchMatch>>(
+            Error.Failure("FaceRecognition.SearchFailed", "Lỗi khi tìm kiếm khuôn mặt trong hệ thống."));
+    }
+
+    public async Task<Result> AddFaceToFaceSetAsync(string faceToken, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(_options.FaceSetToken))
+        {
+            return Result.Success();
+        }
+
+        var addFaceUrl = $"{_options.BaseUrl}/facepp/v3/faceset/addface";
+
+        for (int retry = 0; retry < 4; retry++)
+        {
+            using var addContent = new MultipartFormDataContent();
+            addContent.AddQuotedField("api_key", _options.ApiKey);
+            addContent.AddQuotedField("api_secret", _options.ApiSecret);
+            addContent.AddQuotedField("faceset_token", _options.FaceSetToken);
+            addContent.AddQuotedField("face_tokens", faceToken);
+
+            var addResponse = await httpClient.PostAsync(addFaceUrl, addContent, cancellationToken);
+            var addResponseBody = await addResponse.Content.ReadAsStringAsync(cancellationToken);
+
+            if (addResponse.IsSuccessStatusCode)
+            {
+                logger.LogInformation("Face++ AddFace result: {StatusCode} {Response}", (int)addResponse.StatusCode, addResponseBody);
+                return Result.Success();
+            }
+
+            if (addResponseBody.Contains("CONCURRENCY_LIMIT_EXCEEDED"))
+            {
+                await Task.Delay(500 * (retry + 1), cancellationToken);
+                continue;
+            }
+
+            logger.LogWarning("Face++ AddFace error {StatusCode}: {Response}", (int)addResponse.StatusCode, addResponseBody);
+            break;
+        }
+
+        return Result.Failure(Error.Failure(
+            "FaceRecognition.AddFaceFailed",
+            "Không thể lưu dữ liệu khuôn mặt vào hệ thống nhận diện. Vui lòng thử lại."));
+    }
+
+    public async Task<Result> RemoveFaceFromFaceSetAsync(string faceToken, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(_options.FaceSetToken) || string.IsNullOrWhiteSpace(faceToken))
+        {
+            return Result.Success();
+        }
+
+        var removeFaceUrl = $"{_options.BaseUrl}/facepp/v3/faceset/removeface";
+
+        for (int retry = 0; retry < 4; retry++)
+        {
+            using var removeContent = new MultipartFormDataContent();
+            removeContent.AddQuotedField("api_key", _options.ApiKey);
+            removeContent.AddQuotedField("api_secret", _options.ApiSecret);
+            removeContent.AddQuotedField("faceset_token", _options.FaceSetToken);
+            removeContent.AddQuotedField("face_tokens", faceToken);
+
+            var removeResponse = await httpClient.PostAsync(removeFaceUrl, removeContent, cancellationToken);
+            var removeResponseBody = await removeResponse.Content.ReadAsStringAsync(cancellationToken);
+
+            if (removeResponse.IsSuccessStatusCode)
+            {
+                return Result.Success();
+            }
+
+            if (removeResponseBody.Contains("CONCURRENCY_LIMIT_EXCEEDED"))
+            {
+                await Task.Delay(500 * (retry + 1), cancellationToken);
+                continue;
+            }
+
+            logger.LogWarning("Face++ RemoveFace error {StatusCode}: {Response}", (int)removeResponse.StatusCode, removeResponseBody);
+            break;
+        }
+
+        return Result.Success();
     }
 
     public async Task<Result<string>> IdentifyFaceAsync(
@@ -136,7 +261,7 @@ public class FaceRecognitionService(
     {
         var compareUrl = $"{_options.BaseUrl}/facepp/v3/compare";
 
-        for (int retry = 0; retry < 3; retry++)
+        for (int retry = 0; retry < 4; retry++)
         {
             using var compareContent = new MultipartFormDataContent();
             compareContent.AddQuotedField("api_key", _options.ApiKey);
@@ -158,7 +283,7 @@ public class FaceRecognitionService(
 
             if (responseBody.Contains("CONCURRENCY_LIMIT_EXCEEDED"))
             {
-                await Task.Delay(400 * (retry + 1), cancellationToken);
+                await Task.Delay(500 * (retry + 1), cancellationToken);
                 continue;
             }
 
@@ -169,22 +294,41 @@ public class FaceRecognitionService(
         return Result<double>.Failure(Error.Failure("FaceRecognition.CompareFailed", "Lỗi khi so sánh khuôn mặt"));
     }
 
-    private async Task<Result<string>> DetectFaceAsync(byte[] imageBytes, CancellationToken cancellationToken)
+    public async Task<Result<string>> DetectFaceAsync(byte[] imageBytes, CancellationToken cancellationToken = default)
     {
         var detectUrl = $"{_options.BaseUrl}/facepp/v3/detect";
 
-        using var detectContent = new MultipartFormDataContent();
-        detectContent.AddQuotedField("api_key", _options.ApiKey);
-        detectContent.AddQuotedField("api_secret", _options.ApiSecret);
-        detectContent.AddQuotedField("return_attributes", "blur,facequality");
-        detectContent.AddQuotedFile("image_file", "face.jpg", imageBytes, "image/jpeg");
+        HttpResponseMessage? detectResponse = null;
+        string detectResponseBody = string.Empty;
 
-        var detectResponse = await httpClient.PostAsync(detectUrl, detectContent, cancellationToken);
-        var detectResponseBody = await detectResponse.Content.ReadAsStringAsync(cancellationToken);
-
-        if (!detectResponse.IsSuccessStatusCode)
+        for (int retry = 0; retry < 4; retry++)
         {
-            logger.LogError("Face++ Detect API error {StatusCode}: {Response}", (int)detectResponse.StatusCode, detectResponseBody);
+            using var detectContent = new MultipartFormDataContent();
+            detectContent.AddQuotedField("api_key", _options.ApiKey);
+            detectContent.AddQuotedField("api_secret", _options.ApiSecret);
+            detectContent.AddQuotedField("return_attributes", "blur,facequality");
+            detectContent.AddQuotedFile("image_file", "face.jpg", imageBytes, "image/jpeg");
+
+            detectResponse = await httpClient.PostAsync(detectUrl, detectContent, cancellationToken);
+            detectResponseBody = await detectResponse.Content.ReadAsStringAsync(cancellationToken);
+
+            if (detectResponse.IsSuccessStatusCode)
+            {
+                break;
+            }
+
+            if (detectResponseBody.Contains("CONCURRENCY_LIMIT_EXCEEDED"))
+            {
+                await Task.Delay(500 * (retry + 1), cancellationToken);
+                continue;
+            }
+
+            break;
+        }
+
+        if (detectResponse is null || !detectResponse.IsSuccessStatusCode)
+        {
+            logger.LogError("Face++ Detect API error {StatusCode}: {Response}", (int?)detectResponse?.StatusCode, detectResponseBody);
             return Result<string>.Failure(EmployeeFaceErrors.DetectFailed);
         }
 

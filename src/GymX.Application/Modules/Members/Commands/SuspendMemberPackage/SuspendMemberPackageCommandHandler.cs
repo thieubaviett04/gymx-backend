@@ -91,8 +91,8 @@ public class SuspendMemberPackageCommandHandler(
         if (totalAmount > 0)
         {
             var nowUtc = DateTime.UtcNow;
-            var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(DateOnly.FromDateTime(nowUtc), cancellationToken);
-            var referenceType = await PaymentGatewayHelper.ResolvePackageReferenceTypeAsync(packageRepository, package, cancellationToken);
+            var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(DateOnly.FromDateTime(nowUtc.AddHours(7)), cancellationToken);
+            var referenceType = InvoiceReferenceType.PackageFreeze;
 
             if (isOnlineGateway)
             {
@@ -114,13 +114,13 @@ public class SuspendMemberPackageCommandHandler(
                     pendingFreezeTicketId!.Value,
                     command.ActivateImmediately));
 
-                invoice = Invoice.Create(invoiceNumber, referenceType, memberPackage.Id, totalAmount, totalAmount, command.MemberId, customerName, customerPhone, command.SalesEmployeeId ?? currentUserId);
+                invoice = Invoice.Create(invoiceNumber, referenceType, memberPackage.Id, totalAmount, totalAmount, command.MemberId, customerName, customerPhone, command.SalesEmployeeId ?? currentUserId, description: $"Phí bảo lưu hợp đồng - Phiếu {ticketCode}");
                 payment = Payment.Create(invoice.Id, PaymentMethodType.VietQr, totalAmount, orderCode.ToString(), currentUserId, freezePayload, gatewayResult.Value.ExpiresAt);
                 paymentInfo = PaymentGatewayHelper.ToInfoDto(gatewayResult.Value, invoice, totalAmount);
             }
             else
             {
-                invoice = Invoice.CreatePaid(invoiceNumber, referenceType, memberPackage.Id, totalAmount, totalAmount, nowUtc, command.MemberId, customerName, customerPhone, command.SalesEmployeeId ?? currentUserId);
+                invoice = Invoice.CreatePaid(invoiceNumber, referenceType, memberPackage.Id, totalAmount, totalAmount, nowUtc, command.MemberId, customerName, customerPhone, command.SalesEmployeeId ?? currentUserId, description: $"Phí bảo lưu hợp đồng - Phiếu {ticketCode}");
                 payment = Payment.CreateSuccess(invoice.Id, PaymentMethodType.Cash, totalAmount, nowUtc, $"PAY-{invoiceNumber}", currentUserId);
             }
         }

@@ -66,7 +66,11 @@ public class CreateEmployeeCommandHandler(
             command.Position,
             command.BaseSalaryRate,
             hiredAt,
-            command.NationalId);
+            command.NationalId,
+            command.Nickname,
+            command.InternalNote,
+            command.Province,
+            command.Ward);
         await employeeRepository.AddAsync(employee, cancellationToken);
 
         if (command.Position == RoleCode.Trainer)

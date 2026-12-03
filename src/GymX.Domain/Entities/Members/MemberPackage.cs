@@ -126,7 +126,10 @@ public class MemberPackage : EntityAuditBase
 
     public void Activate()
     {
-        Status = MemberPackageStatus.Active;
+        if (Status != MemberPackageStatus.Suspended)
+        {
+            Status = MemberPackageStatus.Active;
+        }
         ActivatedAt ??= DateTime.UtcNow;
     }
 
@@ -184,7 +187,10 @@ public class MemberPackage : EntityAuditBase
 
     public void Reinstate(int extensionDays = 0)
     {
-        Status = MemberPackageStatus.Active;
+        if (Status != MemberPackageStatus.Suspended)
+        {
+            Status = MemberPackageStatus.Active;
+        }
         if (extensionDays > 0)
         {
             EndDate = EndDate.AddDays(extensionDays);
@@ -204,6 +210,16 @@ public class MemberPackage : EntityAuditBase
         if (!string.IsNullOrWhiteSpace(note)) NoteForAdmin = note;
     }
 
+    public void RevokeTransfer()
+    {
+        if (Status != MemberPackageStatus.Suspended)
+        {
+            Status = MemberPackageStatus.Active;
+        }
+        TransferredToMemberId = null;
+        TransferredAt = null;
+    }
+
     public void RecordRenewalMetadata(string? ticketCode, string? note)
     {
         if (!string.IsNullOrWhiteSpace(ticketCode)) LastTicketCode = ticketCode;
@@ -219,7 +235,10 @@ public class MemberPackage : EntityAuditBase
             RemainingCheckins = (RemainingCheckins ?? 0) + additionalSessions.Value;
             TotalSessions = (TotalSessions ?? 0) + additionalSessions.Value;
         }
-        Status = MemberPackageStatus.Active;
+        if (Status != MemberPackageStatus.Suspended)
+        {
+            Status = MemberPackageStatus.Active;
+        }
     }
 
     public void DeductCheckin()

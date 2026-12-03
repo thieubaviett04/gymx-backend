@@ -19,7 +19,11 @@ public record CreateEmployeeCommand(
     Guid? SpecializationId = null,
     short? ExperienceYears = null,
     decimal? PricePerSession = null,
-    string? Description = null) : IRequest<Result<EmployeeDetailDto>>
+    string? Description = null,
+    string? Nickname = null,
+    string? InternalNote = null,
+    string? Province = null,
+    string? Ward = null) : IRequest<Result<EmployeeDetailDto>>
 {
     public static CreateEmployeeCommand FromRequest(CreateEmployeeRequest req) => new(
         req.FullName.Trim(),
@@ -35,5 +39,9 @@ public record CreateEmployeeCommand(
         req.SpecializationId,
         req.ExperienceYears,
         req.PricePerSession,
-        string.IsNullOrWhiteSpace(req.Description) ? null : req.Description.Trim());
+        string.IsNullOrWhiteSpace(req.Description) ? null : req.Description.Trim(),
+        string.IsNullOrWhiteSpace(req.Nickname) ? null : req.Nickname.Trim(),
+        string.IsNullOrWhiteSpace(req.InternalNote) ? null : req.InternalNote.Trim(),
+        string.IsNullOrWhiteSpace(req.Province) ? null : req.Province.Trim(),
+        string.IsNullOrWhiteSpace(req.Ward) ? null : req.Ward.Trim());
 }

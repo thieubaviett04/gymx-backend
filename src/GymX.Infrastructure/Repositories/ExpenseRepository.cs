@@ -99,10 +99,13 @@ public class ExpenseRepository(ApplicationDbContext context)
             "date_desc" => expenseQuery.OrderByDescending(item => item.Expense.ExpenseDate).ThenByDescending(item => item.Expense.CreatedDate),
             "amount_asc" => expenseQuery.OrderBy(item => item.Expense.Amount),
             "amount_desc" => expenseQuery.OrderByDescending(item => item.Expense.Amount),
-            _ => expenseQuery.OrderByDescending(item => item.Expense.ExpenseDate).ThenByDescending(item => item.Expense.CreatedDate)
+            _ => expenseQuery.OrderByDescending(item => item.Expense.CreatedDate).ThenByDescending(item => item.Expense.ExpenseDate)
         };
 
         var totalCount = await orderedQuery.CountAsync(cancellationToken);
+        var totalConfirmedAmount = await expenseQuery
+            .Where(item => item.Expense.Status != ExpenseStatus.Cancelled)
+            .SumAsync(item => (decimal?)item.Expense.Amount, cancellationToken) ?? 0m;
 
         var items = await orderedQuery
             .Skip((pageIndex - 1) * pageSize)
@@ -121,7 +124,7 @@ public class ExpenseRepository(ApplicationDbContext context)
             })
             .ToListAsync(cancellationToken);
 
-        return new PagedResult<ExpenseSummaryDto>(items, totalCount, pageIndex, pageSize);
+        return new PagedResult<ExpenseSummaryDto>(items, totalCount, pageIndex, pageSize, totalConfirmedAmount);
     }
 
     public async Task<ExpenseDetailDto?> GetExpenseDetailByIdAsync(Guid id, CancellationToken cancellationToken = default)
