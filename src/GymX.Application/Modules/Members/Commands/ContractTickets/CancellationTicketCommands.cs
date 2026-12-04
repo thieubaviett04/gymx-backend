@@ -29,6 +29,7 @@ public class CreateCancellationTicketCommandHandler(
     IMemberPackageRepository memberPackageRepository,
     IGenericRepository<MemberPackageCancellationHistory> cancellationRepository,
     IGenericRepository<MemberPackageFreezeHistory> freezeRepository,
+    IGenericRepository<MemberPackageRenewalHistory> renewalRepository,
     IInvoiceRepository invoiceRepository,
     IGenericRepository<Invoice> invoiceGenericRepository,
     IGenericRepository<Expense> expenseRepository,
@@ -49,13 +50,24 @@ public class CreateCancellationTicketCommandHandler(
             return Result.Failure<CancellationTicketDetailDto>(Error.Validation("Cancellation.InvalidAmount", "Phí hủy và số tiền hoàn không được âm."));
 
         var invoices = (await invoiceGenericRepository.GetAllAsync(cancellationToken)).Where(i => i.ReferenceId == mp.Id).ToList();
-        var totalPaid = invoices.Where(i => i.Status == "PAID").Sum(i => i.TotalAmount);
+        var totalPaid = invoices
+            .Where(i =>
+                string.Equals(i.Status, InvoiceStatus.Paid, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(i.ReferenceType, InvoiceReferenceType.PackageFreeze, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(i.ReferenceType, InvoiceReferenceType.PackageTransfer, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(i.ReferenceType, InvoiceReferenceType.PackageCancellation, StringComparison.OrdinalIgnoreCase))
+            .Sum(i => i.TotalAmount);
 
         if (command.RefundAmount > totalPaid)
             return Result.Failure<CancellationTicketDetailDto>(Error.Validation("Cancellation.RefundExceedsPaid", "Số tiền hoàn không được vượt quá tổng đã thu."));
 
         var todayVn = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         var cancelDate = command.CancelDate ?? todayVn;
+        if (cancelDate < todayVn)
+        {
+            return Result.Failure<CancellationTicketDetailDto>(
+                Error.Validation("MemberPackage.PastCancelDateNotAllowed", "Ngày hủy không được nhỏ hơn ngày hiện tại."));
+        }
         var totalDays = Math.Max(1, mp.EndDate.DayNumber - mp.StartDate.DayNumber);
         var remainingDays = Math.Max(0, mp.EndDate.DayNumber - todayVn.DayNumber);
         var usedValue = mp.TotalSessions.HasValue && mp.TotalSessions.Value > 0
@@ -150,6 +162,14 @@ public class CreateCancellationTicketCommandHandler(
             freezeTicket.Cancel("Hợp đồng đã bị hủy", currentUserName);
         }
 
+        var pendingRenewals = (await renewalRepository.GetAllAsync(cancellationToken))
+            .Where(r => r.MemberPackageId == mp.Id && r.Status == RenewalTicketStatus.PendingPayment)
+            .ToList();
+        foreach (var renewalTicket in pendingRenewals)
+        {
+            renewalTicket.Cancel("Hợp đồng đã bị hủy", currentUserName);
+        }
+
         foreach (var inv in invoices.Where(i => i.Status == "PENDING"))
         {
             inv.Cancel();
@@ -185,6 +205,7 @@ public record RevokeCancellationTicketCommand(Guid TicketId, string? Reason = nu
 public class RevokeCancellationTicketCommandHandler(
     IMemberPackageRepository memberPackageRepository,
     IGenericRepository<MemberPackageCancellationHistory> cancellationRepository,
+    IGenericRepository<MemberPackageFreezeHistory> freezeRepository,
     IGenericRepository<Expense> expenseRepository,
     IGenericRepository<Invoice> invoiceGenericRepository,
     ICurrentUserService currentUserService,
@@ -206,6 +227,25 @@ public class RevokeCancellationTicketCommandHandler(
 
         ticket.Revoke(currentUserService.Email ?? "System", command.Reason);
         mp.RevokeCancel(ticket.PreviousPackageStatus);
+
+        if (mp.Status == MemberPackageStatus.Suspended)
+        {
+            var autoCancelledFreeze = (await freezeRepository.GetAllAsync(cancellationToken))
+                .Where(f => f.MemberPackageId == mp.Id &&
+                     f.Status == FreezeTicketStatus.Cancelled &&
+                     f.CancelReason == "Hợp đồng đã bị hủy")
+                .OrderByDescending(f => f.CancelledAt)
+                .FirstOrDefault();
+
+            if (autoCancelledFreeze is not null)
+            {
+                autoCancelledFreeze.RevokeCancel();
+            }
+            else
+            {
+                mp.Reinstate(0);
+            }
+        }
 
         if (ticket.ExpenseId.HasValue)
         {

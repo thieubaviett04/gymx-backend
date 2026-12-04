@@ -177,6 +177,7 @@ public class MemberPackageTransferHistoryConfiguration : IEntityTypeConfiguratio
         builder.Property(t => t.RemainingValueSnapshot).HasColumnType("numeric(12,2)");
         builder.Property(t => t.TransferredDebtAmount).HasColumnType("numeric(12,2)");
         builder.Property(t => t.TransferFee).HasColumnType("numeric(12,2)");
+        builder.Property(t => t.TrainerUpgradeFee).HasColumnType("numeric(12,2)");
         builder.Property(t => t.FeePayer).IsRequired().HasMaxLength(20);
         builder.Property(t => t.VatPercent).HasColumnType("numeric(5,2)");
         builder.Property(t => t.VatAmount).HasColumnType("numeric(12,2)");

@@ -35,6 +35,7 @@ public class MemberPackageDetailDto
     public string? CustomerSignedDate { get; set; }
     public string? Terms { get; set; }
     public decimal? FreezeFee { get; set; }
+    public Guid? TicketId { get; set; }
     public string? LastTicketCode { get; set; }
     public decimal? TransferFee { get; set; }
     public string? FeePayer { get; set; }

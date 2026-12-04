@@ -218,6 +218,9 @@ public class MemberPackage : EntityAuditBase
         }
         TransferredToMemberId = null;
         TransferredAt = null;
+        TransferFee = null;
+        FeePayer = null;
+        LastTicketCode = null;
     }
 
     public void RecordRenewalMetadata(string? ticketCode, string? note)
@@ -226,16 +229,21 @@ public class MemberPackage : EntityAuditBase
         if (!string.IsNullOrWhiteSpace(note)) NoteForAdmin = note;
     }
 
-    public void Renew(DateOnly newEndDate, int? additionalSessions, decimal priceAtRenewal)
+    public void Renew(DateOnly newEndDate, int? additionalSessions, decimal priceAtRenewal, decimal vatAtRenewal = 0m, string? targetStatus = null)
     {
         EndDate = newEndDate;
-        PriceAtPurchase += priceAtRenewal;
+        PriceAtPurchase = Math.Max(0m, PriceAtPurchase + priceAtRenewal);
+        VatAmount = Math.Max(0m, VatAmount + vatAtRenewal);
         if (additionalSessions.HasValue)
         {
-            RemainingCheckins = (RemainingCheckins ?? 0) + additionalSessions.Value;
-            TotalSessions = (TotalSessions ?? 0) + additionalSessions.Value;
+            RemainingCheckins = Math.Max(0, (RemainingCheckins ?? 0) + additionalSessions.Value);
+            TotalSessions = Math.Max(0, (TotalSessions ?? 0) + additionalSessions.Value);
         }
-        if (Status != MemberPackageStatus.Suspended)
+        if (!string.IsNullOrWhiteSpace(targetStatus))
+        {
+            Status = targetStatus;
+        }
+        else if (Status != MemberPackageStatus.Suspended)
         {
             Status = MemberPackageStatus.Active;
         }

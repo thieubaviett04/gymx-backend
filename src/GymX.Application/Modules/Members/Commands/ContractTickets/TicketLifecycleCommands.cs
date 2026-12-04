@@ -37,10 +37,13 @@ public class UpdateRenewalTicketCommandHandler(
             return Result.Failure<RenewalTicketDetailDto>(Error.Conflict("RenewalTicket.Cancelled", "Không thể sửa phiếu đã hủy."));
 
         var mp = await memberPackageRepository.GetByIdAsync(ticket.MemberPackageId, cancellationToken);
+        if (mp is not null && (mp.Status == MemberPackageStatus.Cancelled || mp.Status == MemberPackageStatus.TransferredOut))
+            return Result.Failure<RenewalTicketDetailDto>(Error.Conflict("MemberPackage.InvalidStatus", "Không thể sửa phiếu gia hạn trên hợp đồng đã hủy hoặc đã sang nhượng."));
+
         if (mp is not null && ticket.Status == RenewalTicketStatus.Active)
         {
             var deltaSessions = command.AddedSessions - ticket.AddedSessions;
-            mp.Renew(command.NewEndDate, deltaSessions == 0 ? null : deltaSessions, 0m);
+            mp.Renew(command.NewEndDate, deltaSessions == 0 ? null : deltaSessions, 0m, 0m, mp.Status == MemberPackageStatus.Expired ? MemberPackageStatus.Expired : null);
         }
 
         ticket.UpdateDetails(command.AddedMonths, command.AddedDays, command.AddedSessions, command.ExtensionDate, command.NewEndDate, command.Note);
@@ -73,9 +76,16 @@ public class CancelRenewalTicketCommandHandler(
             return Result.Failure<RenewalTicketDetailDto>(Error.Conflict("RenewalTicket.AlreadyCancelled", "Phiếu gia hạn đã hủy."));
 
         var mp = await memberPackageRepository.GetByIdAsync(ticket.MemberPackageId, cancellationToken);
+        if (mp is not null && (mp.Status == MemberPackageStatus.Cancelled || mp.Status == MemberPackageStatus.TransferredOut))
+            return Result.Failure<RenewalTicketDetailDto>(Error.Conflict("MemberPackage.InvalidStatus", "Không thể hủy phiếu gia hạn trên hợp đồng đã hủy hoặc đã sang nhượng."));
+
         if (mp is not null && ticket.Status == RenewalTicketStatus.Active)
         {
-            mp.Renew(ticket.PreviousEndDate, ticket.AddedSessions > 0 ? -ticket.AddedSessions : null, -ticket.TotalAmount);
+            var preVat = Math.Max(0m, ticket.TotalAmount - ticket.VatAmount);
+            var targetStatus = !string.IsNullOrWhiteSpace(ticket.PreviousPackageStatus)
+                ? ticket.PreviousPackageStatus
+                : (mp.Status == MemberPackageStatus.Suspended ? MemberPackageStatus.Suspended : MemberPackageStatus.Active);
+            mp.Renew(ticket.PreviousEndDate, ticket.AddedSessions > 0 ? -ticket.AddedSessions : null, -preVat, -ticket.VatAmount, targetStatus);
         }
 
         ticket.Cancel(command.Reason, currentUserService.Email ?? "System");
@@ -83,7 +93,7 @@ public class CancelRenewalTicketCommandHandler(
         if (ticket.InvoiceId.HasValue)
         {
             var invoice = await invoiceRepository.GetByIdAsync(ticket.InvoiceId.Value, cancellationToken);
-            if (invoice is not null && invoice.Status != InvoiceStatus.Cancelled)
+            if (invoice is not null && invoice.Status == InvoiceStatus.Pending)
             {
                 invoice.Cancel();
             }
@@ -122,7 +132,21 @@ public class UpdateFreezeTicketCommandHandler(
         if (ticket.Status == FreezeTicketStatus.Cancelled)
             return Result.Failure<FreezeTicketDetailDto>(Error.Conflict("FreezeTicket.Cancelled", "Không thể sửa phiếu đã hủy."));
 
-        ticket.UpdateDetails(command.FreezeStartDate, command.ResumeDate, command.FreezeMonths, command.FreezeDays, command.Reason, command.Note);
+        var mp = await memberPackageRepository.GetByIdAsync(ticket.MemberPackageId, cancellationToken);
+        int? updatedExtensionDays = null;
+        if (mp is not null && ticket.Status == FreezeTicketStatus.Active)
+        {
+            var newExtensionDays = Math.Max(0, command.ResumeDate.DayNumber - command.FreezeStartDate.DayNumber);
+            var deltaDays = newExtensionDays - ticket.AddedExtensionDays;
+            mp.Suspend(command.ResumeDate, command.Reason, command.FreezeStartDate, ticket.TotalAmount, ticket.TicketCode, command.Note);
+            if (deltaDays != 0)
+            {
+                mp.AdjustDatesForFreeze(deltaDays);
+            }
+            updatedExtensionDays = newExtensionDays;
+        }
+
+        ticket.UpdateDetails(command.FreezeStartDate, command.ResumeDate, command.FreezeMonths, command.FreezeDays, command.Reason, command.Note, updatedExtensionDays);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var detail = await memberPackageRepository.GetFreezeTicketDetailAsync(ticket.Id, cancellationToken);
@@ -154,7 +178,7 @@ public class CancelFreezeTicketCommandHandler(
         var mp = await memberPackageRepository.GetByIdAsync(ticket.MemberPackageId, cancellationToken);
         if (mp is not null)
         {
-            if (ticket.Status == FreezeTicketStatus.Active || ticket.Status == FreezeTicketStatus.Scheduled)
+            if (ticket.Status == FreezeTicketStatus.Active)
             {
                 if (mp.Status == MemberPackageStatus.Suspended)
                 {
@@ -174,7 +198,7 @@ public class CancelFreezeTicketCommandHandler(
         if (ticket.InvoiceId.HasValue)
         {
             var invoice = await invoiceRepository.GetByIdAsync(ticket.InvoiceId.Value, cancellationToken);
-            if (invoice is not null && invoice.Status != InvoiceStatus.Cancelled)
+            if (invoice is not null && invoice.Status == InvoiceStatus.Pending)
             {
                 invoice.Cancel();
             }
@@ -213,8 +237,6 @@ public class DeleteFreezeTicketCommandHandler(
 
 public record UpdateTransferTicketCommand(
     Guid TicketId,
-    string? Reason,
-    string? Note,
     string? FeePayer) : IRequest<Result<TransferTicketDetailDto>>;
 
 public class UpdateTransferTicketCommandHandler(
@@ -232,7 +254,7 @@ public class UpdateTransferTicketCommandHandler(
         if (ticket.Status == TransferTicketStatus.Cancelled)
             return Result.Failure<TransferTicketDetailDto>(Error.Conflict("TransferTicket.Cancelled", "Không thể sửa phiếu đã hủy."));
 
-        ticket.UpdateDetails(command.Reason, command.Note, command.FeePayer);
+        ticket.UpdateDetails(null, null, command.FeePayer);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var detail = await memberPackageRepository.GetTransferTicketDetailAsync(ticket.Id, cancellationToken);
@@ -261,27 +283,17 @@ public class CancelTransferTicketCommandHandler(
         if (ticket.Status == TransferTicketStatus.Cancelled)
             return Result.Failure<TransferTicketDetailDto>(Error.Conflict("TransferTicket.AlreadyCancelled", "Phiếu sang nhượng đã hủy."));
 
-        var sourceMp = await memberPackageRepository.GetByIdAsync(ticket.SourceMemberPackageId, cancellationToken);
-        if (sourceMp is not null && sourceMp.Status == MemberPackageStatus.TransferredOut)
-        {
-            sourceMp.RevokeTransfer();
-        }
-
-        if (ticket.TargetMemberPackageId.HasValue)
-        {
-            var targetMp = await memberPackageRepository.GetByIdAsync(ticket.TargetMemberPackageId.Value, cancellationToken);
-            if (targetMp is not null && targetMp.Status != MemberPackageStatus.Cancelled)
-            {
-                targetMp.Cancel(command.Reason ?? $"Hủy phiếu sang nhượng {ticket.TicketCode}", currentUserService.Email ?? "System");
-            }
-        }
-
-        ticket.Cancel(command.Reason, currentUserService.Email ?? "System");
+        await ContractTicketActivationHelper.RevertTransferOnCancelAsync(
+            ticket,
+            memberPackageRepository,
+            command.Reason,
+            currentUserService.Email ?? "System",
+            cancellationToken);
 
         if (ticket.InvoiceId.HasValue)
         {
             var invoice = await invoiceRepository.GetByIdAsync(ticket.InvoiceId.Value, cancellationToken);
-            if (invoice is not null && invoice.Status != InvoiceStatus.Cancelled)
+            if (invoice is not null && invoice.Status == InvoiceStatus.Pending)
             {
                 invoice.Cancel();
             }
@@ -334,7 +346,7 @@ public class PayMemberPackageCommandHandler(
                 !string.Equals(i.ReferenceType, InvoiceReferenceType.PackageTransfer, StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(i.ReferenceType, InvoiceReferenceType.PackageCancellation, StringComparison.OrdinalIgnoreCase))
             .Sum(i => i.TotalAmount);
-        var remainingDebt = Math.Max(0m, mp.PriceAtPurchase - totalPaid);
+        var remainingDebt = Math.Max(0m, mp.PriceAtPurchase + mp.VatAmount - totalPaid);
         var payAmount = command.Amount > 0 ? command.Amount : remainingDebt;
 
         foreach (var pendingInv in invoices.Where(i =>
@@ -342,6 +354,22 @@ public class PayMemberPackageCommandHandler(
             (string.Equals(i.ReferenceType, InvoiceReferenceType.Package, StringComparison.OrdinalIgnoreCase) ||
              string.Equals(i.ReferenceType, InvoiceReferenceType.PtSession, StringComparison.OrdinalIgnoreCase))))
         {
+            var oldPayment = await invoiceRepository.GetPaymentByInvoiceIdAsync(pendingInv.Id, cancellationToken);
+            if (oldPayment is not null && oldPayment.Status == PaymentTransactionStatus.Pending)
+            {
+                if (long.TryParse(oldPayment.GatewayTransactionRef, out var oldOrderCode))
+                {
+                    try
+                    {
+                        await paymentService.CancelPaymentAsync(oldOrderCode, cancellationToken);
+                    }
+                    catch
+                    {
+                        // Ignore gateway cancel error if link already expired/cancelled
+                    }
+                }
+                oldPayment.Cancel();
+            }
             pendingInv.Cancel();
         }
 

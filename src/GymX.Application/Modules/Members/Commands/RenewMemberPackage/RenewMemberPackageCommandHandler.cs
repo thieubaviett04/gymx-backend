@@ -85,7 +85,7 @@ public class RenewMemberPackageCommandHandler(
 
         var discountByPercent = Math.Round(command.Price * (Math.Clamp(command.DiscountPercent, 0m, 100m) / 100m), 0);
         var baseAfterDiscount = Math.Max(0m, command.Price - discountByPercent - Math.Max(0m, command.DiscountAmount));
-        var (_, vatAmount, effectivePrice) = VatPricingHelper.Calculate(
+        var (preVatRenewal, vatAmount, effectivePrice) = VatPricingHelper.Calculate(
             baseAfterDiscount,
             command.ApplyVat,
             command.VatPercent,
@@ -102,6 +102,11 @@ public class RenewMemberPackageCommandHandler(
         var previousStatus = memberPackage.Status;
         var newStartDate = isFromToday ? today : memberPackage.StartDate;
         var extensionDate = command.ExtensionDate ?? today;
+        if (extensionDate < today)
+        {
+            return Result.Failure<MemberPackageDetailDto>(
+                Error.Validation("MemberPackage.PastExtensionDateNotAllowed", "Ngày gia hạn không được nhỏ hơn ngày hiện tại."));
+        }
 
         var currentUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : (Guid?)null;
         var memberDetail = await memberRepository.GetMemberDetailByIdAsync(member.Id, cancellationToken);
@@ -196,7 +201,7 @@ public class RenewMemberPackageCommandHandler(
         {
             if (command.ActivateImmediately)
             {
-                memberPackage.Renew(newEndDate, command.AdditionalSessions, effectivePrice);
+                memberPackage.Renew(newEndDate, command.AdditionalSessions, preVatRenewal, vatAmount);
             }
             memberPackage.RecordRenewalMetadata(ticketCode, command.Note);
         }
@@ -258,6 +263,7 @@ public class RenewMemberPackageCommandHandler(
             UsedSessions = memberPackage.UsedSessions,
             RemainingSessions = memberPackage.RemainingCheckins,
             Price = memberPackage.PriceAtPurchase,
+            TicketId = renewalHistory.Id,
             LastTicketCode = ticketCode,
             Note = command.Note,
             CreatedDate = memberPackage.CreatedDate,

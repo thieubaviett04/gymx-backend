@@ -10,6 +10,10 @@ public class TicketContractImpactDto
     public string? NewEndDate { get; set; }
     public int? PreviousTotalSessions { get; set; }
     public int? NewTotalSessions { get; set; }
+    public decimal? PreviousTotalAmount { get; set; }
+    public decimal? NewTotalAmount { get; set; }
+    public decimal? PreviousRemainingDebt { get; set; }
+    public decimal? NewRemainingDebt { get; set; }
     public string? PreviousStatus { get; set; }
     public string? NewStatus { get; set; }
 }
@@ -95,6 +99,7 @@ public class FreezeTicketSummaryDto
     public int AddedExtensionDays { get; set; }
     public decimal TotalAmount { get; set; }
     public decimal PaidAmount { get; set; }
+    public decimal RemainingDebt { get; set; }
     public string Status { get; set; } = string.Empty;
     public string? Reason { get; set; }
     public string? CreatedByName { get; set; }
@@ -143,6 +148,7 @@ public class TransferTicketSummaryDto
     public decimal TransferredDebtAmount { get; set; }
     public decimal TotalAmount { get; set; }
     public decimal PaidAmount { get; set; }
+    public decimal RemainingDebt { get; set; }
     public string FeePayer { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
     public string? CreatedByName { get; set; }
@@ -158,6 +164,7 @@ public class TransferTicketDetailDto : TransferTicketSummaryDto
     public string NewStartDate { get; set; } = string.Empty;
     public string NewEndDate { get; set; } = string.Empty;
     public decimal TransferFee { get; set; }
+    public decimal TrainerUpgradeFee { get; set; }
     public bool ApplyVat { get; set; }
     public decimal VatPercent { get; set; }
     public decimal VatAmount { get; set; }
@@ -167,8 +174,6 @@ public class TransferTicketDetailDto : TransferTicketSummaryDto
     public Guid? SalesEmployeeId { get; set; }
     public string? SalesEmployeeName { get; set; }
     public bool ActivateImmediately { get; set; }
-    public string? Reason { get; set; }
-    public string? Note { get; set; }
     public DateTime? CancelledAt { get; set; }
     public string? CancelReason { get; set; }
     public string? CancelledByName { get; set; }
@@ -219,6 +224,9 @@ public class SequentialPackageOptionDto
     public string PackageName { get; set; } = string.Empty;
     public string EndDate { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
+    public Guid? TrainerId { get; set; }
+    public string? TrainerName { get; set; }
+    public bool MatchesTrainer { get; set; }
 }
 
 public class TransferPreviewDto
@@ -230,6 +238,13 @@ public class TransferPreviewDto
     public int RemainingDays { get; set; }
     public int? RemainingSessions { get; set; }
     public decimal RemainingDebt { get; set; }
+    public bool IsPtPackage { get; set; }
+    public Guid? SourceTrainerId { get; set; }
+    public string? SourceTrainerName { get; set; }
+    public decimal SourceTrainerPricePerSession { get; set; }
+    public decimal TargetTrainerPricePerSession { get; set; }
+    public decimal TrainerUpgradeFee { get; set; }
+    public bool RequireSequential { get; set; }
     public List<SequentialPackageOptionDto> SequentialPackages { get; set; } = [];
 }
 

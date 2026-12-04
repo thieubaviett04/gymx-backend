@@ -38,8 +38,7 @@ public class ReinstateMemberPackageCommandHandler(
         var vnToday = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         var effectiveDate = command.ResumeDate ?? vnToday;
         var activeFreeze = (await freezeHistoryRepository.GetAllAsync(cancellationToken))
-            .Where(f => f.MemberPackageId == memberPackage.Id &&
-                 (f.Status == FreezeTicketStatus.Active || f.Status == FreezeTicketStatus.Scheduled))
+            .Where(f => f.MemberPackageId == memberPackage.Id && f.Status == FreezeTicketStatus.Active)
             .OrderByDescending(f => f.CreatedDate)
             .FirstOrDefault();
 

@@ -111,7 +111,7 @@ public class MemberPackageFreezeHistory : EntityAuditBase
             : FreezeTicketStatus.Resumed;
     }
 
-    public void UpdateDetails(DateOnly freezeStartDate, DateOnly resumeDate, int freezeMonths, int freezeDays, string? reason, string? note)
+    public void UpdateDetails(DateOnly freezeStartDate, DateOnly resumeDate, int freezeMonths, int freezeDays, string? reason, string? note, int? addedExtensionDays = null)
     {
         FreezeStartDate = freezeStartDate;
         ResumeDate = resumeDate;
@@ -119,6 +119,10 @@ public class MemberPackageFreezeHistory : EntityAuditBase
         FreezeDays = freezeDays;
         Reason = reason;
         Note = note;
+        if (addedExtensionDays.HasValue)
+        {
+            AddedExtensionDays = addedExtensionDays.Value;
+        }
     }
 
     public void Cancel(string? reason = null, string? cancelledByName = null)
@@ -127,6 +131,14 @@ public class MemberPackageFreezeHistory : EntityAuditBase
         CancelledAt ??= DateTime.UtcNow;
         if (!string.IsNullOrWhiteSpace(reason)) CancelReason = reason;
         if (!string.IsNullOrWhiteSpace(cancelledByName)) CancelledByName = cancelledByName;
+    }
+
+    public void RevokeCancel()
+    {
+        Status = FreezeTicketStatus.Active;
+        CancelledAt = null;
+        CancelReason = null;
+        CancelledByName = null;
     }
 
     public void SoftDelete()

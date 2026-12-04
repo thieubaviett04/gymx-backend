@@ -46,6 +46,11 @@ public class SuspendMemberPackageCommandHandler(
 
         var vnToday = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         var freezeStartDate = command.FreezeStartDate ?? vnToday;
+        if (freezeStartDate < vnToday)
+        {
+            return Result.Failure<MemberPackageDetailDto>(
+                Error.Validation("MemberPackage.PastFreezeDateNotAllowed", "Ngày bắt đầu bảo lưu không được nhỏ hơn ngày hiện tại."));
+        }
         var resumeDate = command.ResumeDate
             ?? (command.FreezeMonths > 0
                 ? freezeStartDate.AddMonths(command.FreezeMonths).AddDays(Math.Max(0, command.FreezeDays))
@@ -75,7 +80,7 @@ public class SuspendMemberPackageCommandHandler(
         Payment? payment = null;
 
         var existingCount = (await freezeHistoryRepository.GetAllAsync(cancellationToken)).Count(f => f.MemberPackageId == memberPackage.Id);
-        var shouldActivateNow = command.ActivateImmediately && !isOnlineGateway;
+        var shouldActivateNow = command.ActivateImmediately && !isOnlineGateway && freezeStartDate <= vnToday;
         var addedExtensionDays = shouldActivateNow ? freezeDays : 0;
 
         string ticketStatus;
@@ -183,11 +188,12 @@ public class SuspendMemberPackageCommandHandler(
             UsedSessions = memberPackage.UsedSessions,
             RemainingSessions = memberPackage.RemainingCheckins,
             Price = memberPackage.PriceAtPurchase,
-            FrozenDays = freezeDays,
-            FrozenFrom = freezeStartDate.ToString("yyyy-MM-dd"),
-            FrozenUntil = resumeDate.ToString("yyyy-MM-dd"),
-            FreezeReason = command.Reason,
+            FrozenDays = memberPackage.Status == MemberPackageStatus.Suspended ? freezeDays : null,
+            FrozenFrom = memberPackage.Status == MemberPackageStatus.Suspended ? freezeStartDate.ToString("yyyy-MM-dd") : null,
+            FrozenUntil = memberPackage.Status == MemberPackageStatus.Suspended ? resumeDate.ToString("yyyy-MM-dd") : null,
+            FreezeReason = memberPackage.Status == MemberPackageStatus.Suspended ? command.Reason : null,
             FreezeFee = totalAmount,
+            TicketId = freezeHistory.Id,
             LastTicketCode = ticketCode,
             Note = memberPackage.NoteForAdmin,
             CreatedDate = memberPackage.CreatedDate,

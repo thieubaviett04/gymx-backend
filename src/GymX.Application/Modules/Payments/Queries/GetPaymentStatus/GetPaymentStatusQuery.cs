@@ -31,7 +31,11 @@ public class GetPaymentStatusQueryHandler(
         payment ??= await invoiceRepository.GetPaymentByInvoiceIdAsync(invoice.Id, cancellationToken);
 
         var gatewayStatus = invoice.Status;
-        if (invoice.Status == InvoiceStatus.Pending)
+        if (payment?.Status == PaymentTransactionStatus.Cancelled && invoice.Status == InvoiceStatus.Pending)
+        {
+            gatewayStatus = "CANCELLED";
+        }
+        else if (invoice.Status == InvoiceStatus.Pending)
         {
             var gatewayResult = await paymentService.GetPaymentStatusAsync(request.OrderCode, cancellationToken);
             if (gatewayResult.IsSuccess)
