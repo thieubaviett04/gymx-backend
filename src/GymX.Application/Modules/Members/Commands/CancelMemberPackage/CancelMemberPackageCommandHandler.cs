@@ -10,8 +10,10 @@ namespace GymX.Application.Modules.Members.Commands.CancelMemberPackage;
 public class CancelMemberPackageCommandHandler(
     IMemberPackageRepository memberPackageRepository,
     IGenericRepository<MemberPackageFreezeHistory> freezeRepository,
+    IGenericRepository<MemberPackageRenewalHistory> renewalRepository,
     ICurrentUserService currentUserService,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    IGenericRepository<MemberPackageTransferHistory>? transferRepository = null)
     : IRequestHandler<CancelMemberPackageCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(
@@ -39,6 +41,25 @@ public class CancelMemberPackageCommandHandler(
         foreach (var freezeTicket in activeOrScheduledFreezes)
         {
             freezeTicket.Cancel("Hợp đồng đã bị hủy", currentUserService.Email ?? userName);
+        }
+
+        var pendingRenewals = (await renewalRepository.GetAllAsync(cancellationToken))
+            .Where(r => r.MemberPackageId == memberPackage.Id && r.Status == RenewalTicketStatus.PendingPayment)
+            .ToList();
+        foreach (var renewalTicket in pendingRenewals)
+        {
+            renewalTicket.Cancel("Hợp đồng đã bị hủy", currentUserService.Email ?? userName);
+        }
+
+        if (transferRepository is not null)
+        {
+            var pendingTransfers = (await transferRepository.GetAllAsync(cancellationToken))
+                .Where(t => t.SourceMemberPackageId == memberPackage.Id && t.Status == TransferTicketStatus.PendingPayment)
+                .ToList();
+            foreach (var transferTicket in pendingTransfers)
+            {
+                transferTicket.Cancel("Hợp đồng đã bị hủy", currentUserService.Email ?? userName);
+            }
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);

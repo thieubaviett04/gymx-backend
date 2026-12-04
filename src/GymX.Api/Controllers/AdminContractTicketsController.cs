@@ -44,6 +44,17 @@ public class AdminContractTicketsController(IMediator mediator) : ControllerBase
         return result.IsSuccess ? Ok(result.Value) : BadRequest(result.Error);
     }
 
+    [HttpPost("package-renewals/{ticketId:guid}/pay")]
+    public async Task<IActionResult> PayRenewalTicket(Guid ticketId, [FromBody] PayContractTicketRequest? request, CancellationToken cancellationToken)
+    {
+        var result = await mediator.Send(new PayContractTicketCommand(
+            ContractTicketTypes.Renewal,
+            ticketId,
+            request?.PaymentMethod ?? "VIETQR",
+            request?.PaidAmount), cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : BadRequest(result.Error);
+    }
+
     [HttpGet("package-freezes")]
     public async Task<IActionResult> GetFreezeTickets(
         [FromQuery] string? search,
@@ -77,6 +88,17 @@ public class AdminContractTicketsController(IMediator mediator) : ControllerBase
         return result.IsSuccess ? Ok(result.Value) : BadRequest(result.Error);
     }
 
+    [HttpPost("package-freezes/{ticketId:guid}/pay")]
+    public async Task<IActionResult> PayFreezeTicket(Guid ticketId, [FromBody] PayContractTicketRequest? request, CancellationToken cancellationToken)
+    {
+        var result = await mediator.Send(new PayContractTicketCommand(
+            ContractTicketTypes.Freeze,
+            ticketId,
+            request?.PaymentMethod ?? "VIETQR",
+            request?.PaidAmount), cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : BadRequest(result.Error);
+    }
+
     [HttpDelete("package-freezes/{ticketId:guid}")]
     public async Task<IActionResult> DeleteFreezeTicket(Guid ticketId, CancellationToken cancellationToken)
     {
@@ -106,7 +128,7 @@ public class AdminContractTicketsController(IMediator mediator) : ControllerBase
     [HttpPut("package-transfers/{ticketId:guid}")]
     public async Task<IActionResult> UpdateTransferTicket(Guid ticketId, [FromBody] UpdateTransferTicketRequest request, CancellationToken cancellationToken)
     {
-        var result = await mediator.Send(new UpdateTransferTicketCommand(ticketId, request.Reason, request.Note, request.FeePayer), cancellationToken);
+        var result = await mediator.Send(new UpdateTransferTicketCommand(ticketId, request.FeePayer), cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : BadRequest(result.Error);
     }
 
@@ -114,6 +136,17 @@ public class AdminContractTicketsController(IMediator mediator) : ControllerBase
     public async Task<IActionResult> CancelTransferTicket(Guid ticketId, [FromBody] TicketReasonRequest? request, CancellationToken cancellationToken)
     {
         var result = await mediator.Send(new CancelTransferTicketCommand(ticketId, request?.Reason), cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : BadRequest(result.Error);
+    }
+
+    [HttpPost("package-transfers/{ticketId:guid}/pay")]
+    public async Task<IActionResult> PayTransferTicket(Guid ticketId, [FromBody] PayContractTicketRequest? request, CancellationToken cancellationToken)
+    {
+        var result = await mediator.Send(new PayContractTicketCommand(
+            ContractTicketTypes.Transfer,
+            ticketId,
+            request?.PaymentMethod ?? "VIETQR",
+            request?.PaidAmount), cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : BadRequest(result.Error);
     }
 
@@ -158,8 +191,8 @@ public class AdminContractTicketsController(IMediator mediator) : ControllerBase
     }
 
     [HttpGet("members/{id:guid}/packages/{packageId:guid}/transfer-preview")]
-    public async Task<IActionResult> GetTransferPreview(Guid id, Guid packageId, [FromQuery] Guid? targetMemberId, CancellationToken cancellationToken)
-        => Ok(await mediator.Send(new GetTransferPreviewQuery(id, packageId, targetMemberId), cancellationToken));
+    public async Task<IActionResult> GetTransferPreview(Guid id, Guid packageId, [FromQuery] Guid? targetMemberId, [FromQuery] Guid? trainerId, CancellationToken cancellationToken)
+        => Ok(await mediator.Send(new GetTransferPreviewQuery(id, packageId, targetMemberId, trainerId), cancellationToken));
 
     [HttpGet("members/{id:guid}/packages/{packageId:guid}/cancel-preview")]
     public async Task<IActionResult> GetCancelPreview(Guid id, Guid packageId, CancellationToken cancellationToken)
@@ -184,7 +217,8 @@ public class AdminContractTicketsController(IMediator mediator) : ControllerBase
 public record TicketReasonRequest(string? Reason);
 public record UpdateRenewalTicketRequest(int AddedMonths, int AddedDays, int AddedSessions, DateOnly ExtensionDate, DateOnly NewEndDate, string? Note);
 public record UpdateFreezeTicketRequest(DateOnly FreezeStartDate, DateOnly ResumeDate, int FreezeMonths, int FreezeDays, string? Reason, string? Note);
-public record UpdateTransferTicketRequest(string? Reason, string? Note, string? FeePayer);
+public record UpdateTransferTicketRequest(string? FeePayer);
 public record UpdateCancellationTicketRequest(decimal CancelFee, decimal RefundAmount, DateOnly? RefundDate, string? Reason, string? Note);
 public record CreateCancellationTicketRequest(DateOnly? CancelDate, decimal CancelFee, decimal RefundAmount, DateOnly? RefundDate, string? RefundPaymentMethod, string? TicketCode, string? Reason, string? Note);
 public record PayMemberPackageRequest(decimal Amount, string? PaymentMethod, string? Note);
+public record PayContractTicketRequest(string? PaymentMethod, decimal? PaidAmount);

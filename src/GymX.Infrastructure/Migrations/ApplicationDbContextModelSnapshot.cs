@@ -1886,12 +1886,18 @@ namespace GymX.Infrastructure.Migrations
                     b.Property<Guid?>("TargetMemberPackageId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("TargetTrainerId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("TicketCode")
                         .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
                     b.Property<decimal>("TotalAmount")
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal>("TrainerUpgradeFee")
                         .HasColumnType("numeric(12,2)");
 
                     b.Property<DateOnly>("TransferDate")

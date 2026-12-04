@@ -11,7 +11,6 @@ public record TransferMemberPackageCommand(
     Guid TargetMemberId,
     decimal? TransferFee = null,
     string? PaymentMethod = null,
-    string? Note = null,
     string? TicketCode = null,
     string? NewContractNumber = null,
     DateOnly? TransferDate = null,
@@ -23,7 +22,8 @@ public record TransferMemberPackageCommand(
     decimal? PaidAmount = null,
     bool ActivateImmediately = true,
     Guid? SalesEmployeeId = null,
-    string? Reason = null) : IRequest<Result<MemberPackageDetailDto>>
+    Guid? TrainerId = null,
+    DateOnly? NewStartDate = null) : IRequest<Result<MemberPackageDetailDto>>
 {
     public static TransferMemberPackageCommand FromRequest(Guid sourceMemberId, Guid packageId, TransferPackageRequest req) => new(
         sourceMemberId,
@@ -31,7 +31,6 @@ public record TransferMemberPackageCommand(
         req.TargetMemberId,
         req.TransferFee,
         string.IsNullOrWhiteSpace(req.PaymentMethod) ? null : req.PaymentMethod.Trim(),
-        string.IsNullOrWhiteSpace(req.Note) ? null : req.Note.Trim(),
         string.IsNullOrWhiteSpace(req.TicketCode) ? null : req.TicketCode.Trim(),
         string.IsNullOrWhiteSpace(req.NewContractNumber) ? null : req.NewContractNumber.Trim(),
         req.TransferDate,
@@ -43,5 +42,6 @@ public record TransferMemberPackageCommand(
         req.PaidAmount,
         req.ActivateImmediately,
         req.SalesEmployeeId,
-        string.IsNullOrWhiteSpace(req.Reason) ? null : req.Reason.Trim());
+        req.TrainerId,
+        req.NewStartDate);
 }

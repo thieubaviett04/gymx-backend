@@ -11,14 +11,25 @@ namespace GymX.Infrastructure.Repositories;
 
 public class MemberPackageRepository(ApplicationDbContext context) : GenericRepository<MemberPackage>(context), IMemberPackageRepository
 {
-    private static int ComputeDaysRemaining(string status, DateOnly endDate, DateOnly? suspendedUntil, DateOnly todayVn)
+    private static int ComputeDaysRemaining(string status, DateOnly startDate, DateOnly endDate, DateOnly? suspendedUntil, DateOnly todayVn)
     {
+        if (string.Equals(status, MemberPackageStatus.Cancelled, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(status, MemberPackageStatus.TransferredOut, StringComparison.OrdinalIgnoreCase))
+        {
+            return 0;
+        }
+
         if (string.Equals(status, MemberPackageStatus.Suspended, StringComparison.OrdinalIgnoreCase) && suspendedUntil.HasValue)
         {
             return Math.Max(0, endDate.DayNumber - suspendedUntil.Value.DayNumber);
         }
 
-        return endDate.DayNumber - todayVn.DayNumber;
+        if (startDate > todayVn)
+        {
+            return Math.Max(0, endDate.DayNumber - startDate.DayNumber);
+        }
+
+        return Math.Max(0, endDate.DayNumber - todayVn.DayNumber);
     }
     public Task<MemberPackage?> GetActiveByMemberIdAsync(Guid memberId, CancellationToken cancellationToken = default)
     {
@@ -228,7 +239,7 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
             x.Status,
             x.StartDate.ToString("yyyy-MM-dd"),
             x.EndDate.ToString("yyyy-MM-dd"),
-            ComputeDaysRemaining(x.Status, x.EndDate, x.SuspendedUntil, todayVn),
+            ComputeDaysRemaining(x.Status, x.StartDate, x.EndDate, x.SuspendedUntil, todayVn),
             x.TotalSessions,
             x.UsedSessions,
             x.RemainingCheckins,
@@ -385,7 +396,7 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
             raw.Status,
             raw.StartDate.ToString("yyyy-MM-dd"),
             raw.EndDate.ToString("yyyy-MM-dd"),
-            ComputeDaysRemaining(raw.Status, raw.EndDate, raw.SuspendedUntil, todayVn),
+            ComputeDaysRemaining(raw.Status, raw.StartDate, raw.EndDate, raw.SuspendedUntil, todayVn),
             raw.TotalSessions,
             raw.UsedSessions,
             raw.RemainingCheckins,
@@ -694,12 +705,20 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
                              MemberName = u.FullName,
                              MemberPhone = u.PhoneNumber,
                              PackageName = p.Name,
+                             PackageTotalSessions = p.TotalSessions,
                              SalesEmployeeName = salesUser != null ? salesUser.FullName : null
                          }).FirstOrDefaultAsync(cancellationToken);
 
         if (row == null) return null;
 
         var invoices = await GetTicketInvoicesAsync(row.r.InvoiceId, cancellationToken);
+        var contractPaid = await GetContractPaidAmountAsync(row.mp.Id, cancellationToken);
+        var currentTotal = row.mp.PriceAtPurchase + row.mp.VatAmount;
+        var isActive = string.Equals(row.r.Status, GymX.Domain.Constants.Members.RenewalTicketStatus.Active, StringComparison.OrdinalIgnoreCase);
+        var prevTotal = isActive ? Math.Max(0m, currentTotal - row.r.TotalAmount) : currentTotal;
+        var newTotal = isActive ? currentTotal : currentTotal + row.r.TotalAmount;
+        var paidBefore = isActive ? Math.Max(0m, contractPaid - row.r.PaidAmount) : contractPaid;
+        var effectiveRenewalTotalSessions = row.mp.TotalSessions ?? row.PackageTotalSessions;
 
         return new RenewalTicketDetailDto
         {
@@ -751,6 +770,12 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
                 NewStartDate = row.r.NewStartDate.ToString("yyyy-MM-dd"),
                 PreviousEndDate = row.r.PreviousEndDate.ToString("yyyy-MM-dd"),
                 NewEndDate = row.r.NewEndDate.ToString("yyyy-MM-dd"),
+                PreviousTotalSessions = effectiveRenewalTotalSessions.HasValue ? Math.Max(0, effectiveRenewalTotalSessions.Value - (isActive ? row.r.AddedSessions : 0)) : null,
+                NewTotalSessions = effectiveRenewalTotalSessions.HasValue ? (isActive ? effectiveRenewalTotalSessions : effectiveRenewalTotalSessions.Value + row.r.AddedSessions) : null,
+                PreviousTotalAmount = prevTotal,
+                NewTotalAmount = newTotal,
+                PreviousRemainingDebt = Math.Max(0m, prevTotal - paidBefore),
+                NewRemainingDebt = Math.Max(0m, newTotal - contractPaid),
                 PreviousStatus = row.r.PreviousPackageStatus,
                 NewStatus = row.mp.Status
             },
@@ -848,6 +873,7 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
             AddedExtensionDays = x.AddedExtensionDays,
             TotalAmount = x.TotalAmount,
             PaidAmount = x.PaidAmount,
+            RemainingDebt = Math.Max(0m, x.TotalAmount - x.PaidAmount),
             Status = x.Status,
             Reason = x.Reason,
             CreatedByName = x.CreatedByName,
@@ -875,12 +901,16 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
                              MemberName = u.FullName,
                              MemberPhone = u.PhoneNumber,
                              PackageName = p.Name,
+                             PackageTotalSessions = p.TotalSessions,
                              SalesEmployeeName = salesUser != null ? salesUser.FullName : null
                          }).FirstOrDefaultAsync(cancellationToken);
 
         if (row == null) return null;
 
         var invoices = await GetTicketInvoicesAsync(row.f.InvoiceId, cancellationToken);
+        var contractPaid = await GetContractPaidAmountAsync(row.mp.Id, cancellationToken);
+        var contractTotal = row.mp.PriceAtPurchase + row.mp.VatAmount;
+        var remainingDebt = Math.Max(0m, contractTotal - contractPaid);
 
         return new FreezeTicketDetailDto
         {
@@ -907,6 +937,7 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
             PriceIncludesVat = row.f.PriceIncludesVat,
             TotalAmount = row.f.TotalAmount,
             PaidAmount = row.f.PaidAmount,
+            RemainingDebt = Math.Max(0m, row.f.TotalAmount - row.f.PaidAmount),
             PaymentMethod = row.f.PaymentMethod,
             InvoiceId = row.f.InvoiceId,
             SalesEmployeeId = row.f.SalesEmployeeId,
@@ -923,8 +954,17 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
             {
                 PackageName = row.PackageName,
                 ContractNumber = row.mp.ContractNumber,
+                PreviousStartDate = row.mp.StartDate.ToString("yyyy-MM-dd"),
+                NewStartDate = row.mp.StartDate.ToString("yyyy-MM-dd"),
                 PreviousEndDate = row.mp.EndDate.AddDays(-row.f.AddedExtensionDays).ToString("yyyy-MM-dd"),
                 NewEndDate = row.mp.EndDate.ToString("yyyy-MM-dd"),
+                PreviousTotalSessions = row.mp.TotalSessions ?? row.PackageTotalSessions,
+                NewTotalSessions = row.mp.TotalSessions ?? row.PackageTotalSessions,
+                PreviousTotalAmount = contractTotal,
+                NewTotalAmount = contractTotal,
+                PreviousRemainingDebt = remainingDebt,
+                NewRemainingDebt = remainingDebt,
+                PreviousStatus = MemberPackageStatus.Active,
                 NewStatus = row.mp.Status
             },
             Invoices = invoices
@@ -1041,6 +1081,7 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
             TransferredDebtAmount = x.TransferredDebtAmount,
             TotalAmount = x.TotalAmount,
             PaidAmount = x.PaidAmount,
+            RemainingDebt = Math.Max(0m, x.TotalAmount - x.PaidAmount),
             FeePayer = x.FeePayer,
             Status = x.Status,
             CreatedByName = x.CreatedByName,
@@ -1067,6 +1108,7 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
                              t,
                              smp,
                              PackageName = p.Name,
+                             PackageTotalSessions = p.TotalSessions,
                              SourceMemberCode = sm.MemberCode,
                              SourceMemberName = su.FullName,
                              SourceMemberPhone = su.PhoneNumber,
@@ -1108,6 +1150,7 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
             NewStartDate = row.t.NewStartDate.ToString("yyyy-MM-dd"),
             NewEndDate = row.t.NewEndDate.ToString("yyyy-MM-dd"),
             TransferFee = row.t.TransferFee,
+            TrainerUpgradeFee = row.t.TrainerUpgradeFee,
             FeePayer = row.t.FeePayer,
             ApplyVat = row.t.ApplyVat,
             VatPercent = row.t.VatPercent,
@@ -1115,13 +1158,12 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
             PriceIncludesVat = row.t.PriceIncludesVat,
             TotalAmount = row.t.TotalAmount,
             PaidAmount = row.t.PaidAmount,
+            RemainingDebt = Math.Max(0m, row.t.TotalAmount - row.t.PaidAmount),
             PaymentMethod = row.t.PaymentMethod,
             InvoiceId = row.t.InvoiceId,
             SalesEmployeeId = row.t.SalesEmployeeId,
             SalesEmployeeName = row.SalesEmployeeName,
             ActivateImmediately = row.t.ActivateImmediately,
-            Reason = row.t.Reason,
-            Note = row.t.Note,
             Status = row.t.Status,
             CreatedByName = row.t.CreatedByName,
             CreatedDate = row.t.CreatedDate,
@@ -1136,6 +1178,12 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
                 NewStartDate = row.t.NewStartDate.ToString("yyyy-MM-dd"),
                 PreviousEndDate = row.smp.EndDate.ToString("yyyy-MM-dd"),
                 NewEndDate = row.t.NewEndDate.ToString("yyyy-MM-dd"),
+                PreviousTotalSessions = row.smp.TotalSessions ?? row.PackageTotalSessions,
+                NewTotalSessions = row.smp.TotalSessions ?? row.PackageTotalSessions,
+                PreviousTotalAmount = row.smp.PriceAtPurchase + row.smp.VatAmount,
+                NewTotalAmount = row.smp.PriceAtPurchase + row.smp.VatAmount,
+                PreviousRemainingDebt = Math.Max(0m, row.smp.PriceAtPurchase + row.smp.VatAmount - row.t.SourcePaidSnapshot),
+                NewRemainingDebt = row.t.TransferredDebtAmount,
                 PreviousStatus = MemberPackageStatus.Active,
                 NewStatus = row.smp.Status
             },
@@ -1251,7 +1299,8 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
                              m.MemberCode,
                              MemberName = u.FullName,
                              MemberPhone = u.PhoneNumber,
-                             PackageName = p.Name
+                             PackageName = p.Name,
+                             PackageTotalSessions = p.TotalSessions
                          }).FirstOrDefaultAsync(cancellationToken);
 
         if (row == null) return null;
@@ -1292,11 +1341,31 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
                 NewStartDate = row.mp.StartDate.ToString("yyyy-MM-dd"),
                 PreviousEndDate = row.mp.EndDate.ToString("yyyy-MM-dd"),
                 NewEndDate = row.mp.EndDate.ToString("yyyy-MM-dd"),
+                PreviousTotalSessions = row.mp.TotalSessions ?? row.PackageTotalSessions,
+                NewTotalSessions = row.mp.TotalSessions ?? row.PackageTotalSessions,
+                PreviousTotalAmount = row.mp.PriceAtPurchase + row.mp.VatAmount,
+                NewTotalAmount = row.mp.PriceAtPurchase + row.mp.VatAmount,
+                PreviousRemainingDebt = Math.Max(0m, row.mp.PriceAtPurchase + row.mp.VatAmount - row.c.TotalPaidSnapshot),
+                NewRemainingDebt = row.c.Status == GymX.Domain.Constants.Members.CancellationTicketStatus.Revoked
+                    ? Math.Max(0m, row.mp.PriceAtPurchase + row.mp.VatAmount - row.c.TotalPaidSnapshot)
+                    : 0m,
                 PreviousStatus = row.c.PreviousPackageStatus,
                 NewStatus = row.mp.Status
             },
             Invoices = []
         };
+    }
+
+    private async Task<decimal> GetContractPaidAmountAsync(Guid memberPackageId, CancellationToken cancellationToken)
+    {
+        return await Context.Invoices.AsNoTracking()
+            .Where(i =>
+                i.ReferenceId == memberPackageId &&
+                i.Status == "PAID" &&
+                i.ReferenceType != "PACKAGE_FREEZE" &&
+                i.ReferenceType != "PACKAGE_TRANSFER" &&
+                i.ReferenceType != "PACKAGE_CANCELLATION")
+            .SumAsync(i => i.TotalAmount, cancellationToken);
     }
 
     private async Task<List<TicketInvoiceItemDto>> GetTicketInvoicesAsync(Guid? invoiceId, CancellationToken cancellationToken)
@@ -1312,6 +1381,12 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
                           TotalAmount = inv.TotalAmount,
                           PaidAmount = inv.Status == "PAID" ? inv.TotalAmount : 0m,
                           Status = inv.Status,
+                          PaymentMethod = Context.Payments.AsNoTracking()
+                              .Where(p => p.InvoiceId == inv.Id)
+                              .OrderByDescending(p => p.Status == "SUCCESS")
+                              .ThenByDescending(p => p.CreatedDate)
+                              .Select(p => p.Method)
+                              .FirstOrDefault(),
                           IssuedAt = inv.IssuedAt
                       }).ToListAsync(cancellationToken);
     }

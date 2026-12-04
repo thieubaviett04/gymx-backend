@@ -9,6 +9,7 @@ public class MemberPackageTransferHistory : EntityAuditBase
     public Guid SourceMemberPackageId { get; private set; }
     public Guid? TargetMemberPackageId { get; private set; }
     public Guid? SequentialPackageId { get; private set; }
+    public Guid? TargetTrainerId { get; private set; }
     public Guid SourceMemberId { get; private set; }
     public Guid TargetMemberId { get; private set; }
     public DateOnly TransferDate { get; private set; }
@@ -22,6 +23,7 @@ public class MemberPackageTransferHistory : EntityAuditBase
     public DateOnly NewStartDate { get; private set; }
     public DateOnly NewEndDate { get; private set; }
     public decimal TransferFee { get; private set; }
+    public decimal TrainerUpgradeFee { get; private set; }
     public string FeePayer { get; private set; } = "RECIPIENT";
     public bool ApplyVat { get; private set; }
     public decimal VatPercent { get; private set; }
@@ -75,7 +77,9 @@ public class MemberPackageTransferHistory : EntityAuditBase
         string? reason,
         string? note,
         string status,
-        string? createdByName = null)
+        string? createdByName = null,
+        Guid? targetTrainerId = null,
+        decimal trainerUpgradeFee = 0m)
     {
         return new MemberPackageTransferHistory
         {
@@ -83,6 +87,7 @@ public class MemberPackageTransferHistory : EntityAuditBase
             SourceMemberPackageId = sourceMemberPackageId,
             TargetMemberPackageId = targetMemberPackageId,
             SequentialPackageId = sequentialPackageId,
+            TargetTrainerId = targetTrainerId,
             SourceMemberId = sourceMemberId,
             TargetMemberId = targetMemberId,
             TransferDate = transferDate,
@@ -96,6 +101,7 @@ public class MemberPackageTransferHistory : EntityAuditBase
             NewStartDate = newStartDate,
             NewEndDate = newEndDate,
             TransferFee = transferFee,
+            TrainerUpgradeFee = trainerUpgradeFee,
             FeePayer = string.IsNullOrWhiteSpace(feePayer) ? "RECIPIENT" : feePayer,
             ApplyVat = applyVat,
             VatPercent = vatPercent,

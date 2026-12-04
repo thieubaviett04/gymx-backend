@@ -12,7 +12,7 @@ public class SignalRPaymentNotifier(IHubContext<PaymentHub> hubContext) : IPayme
         CancellationToken cancellationToken = default)
     {
         await hubContext.Clients
-            .Group($"order-{orderCode}")
+            .Groups([$"order-{orderCode}", PaymentHub.AdminPaymentsGroup])
             .SendAsync("PaymentSuccess", payload, cancellationToken);
     }
 
@@ -22,7 +22,7 @@ public class SignalRPaymentNotifier(IHubContext<PaymentHub> hubContext) : IPayme
         CancellationToken cancellationToken = default)
     {
         await hubContext.Clients
-            .Group($"order-{orderCode}")
+            .Groups([$"order-{orderCode}", PaymentHub.AdminPaymentsGroup])
             .SendAsync("PaymentCancelled", payload, cancellationToken);
     }
 }
