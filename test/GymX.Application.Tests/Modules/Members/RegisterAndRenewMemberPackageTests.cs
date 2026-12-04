@@ -501,6 +501,9 @@ public class FakeInvoiceRepo : IInvoiceRepository
     public Task<Payment?> GetPaymentByInvoiceIdAsync(Guid invoiceId, CancellationToken cancellationToken = default)
         => Task.FromResult(SavedPayments.FirstOrDefault(p => p.InvoiceId == invoiceId));
 
+    public Task<IReadOnlyList<Payment>> GetPaymentsByInvoiceIdAsync(Guid invoiceId, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<Payment>>(SavedPayments.Where(p => p.InvoiceId == invoiceId).ToList());
+
     public Task<IReadOnlyList<Payment>> GetExpiredPendingPaymentsAsync(DateTime utcNow, CancellationToken cancellationToken = default)
     {
         IReadOnlyList<Payment> expired = SavedPayments
