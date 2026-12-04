@@ -9,7 +9,6 @@ namespace GymX.Application.Modules.POS.Commands.MarkDayTicketUsed;
 
 public class MarkDayTicketUsedCommandHandler(
     IDayTicketRepository dayTicketRepository,
-    IUserRepository userRepository,
     IUnitOfWork unitOfWork) : IRequestHandler<MarkDayTicketUsedCommand, Result<DayTicketDto>>
 {
     public async Task<Result<DayTicketDto>> Handle(
@@ -19,41 +18,46 @@ public class MarkDayTicketUsedCommandHandler(
         var ticket = await dayTicketRepository.GetByIdAsync(request.Id, cancellationToken);
         if (ticket == null)
         {
-            return Result.Failure<DayTicketDto>(Error.NotFound("DayTicket.NotFound", "Không tìm thấy vé tập."));
+            return Result.Failure<DayTicketDto>(Error.NotFound("DayTicket.NotFound", "Không tìm thấy vé ngày."));
+        }
+
+        if (ticket.Status == TicketStatus.PendingPayment)
+        {
+            return Result.Failure<DayTicketDto>(Error.Validation("DayTicket.PendingPayment", "Vé chưa hoàn tất thanh toán, không thể check-in."));
         }
 
         if (ticket.Status == TicketStatus.Used)
         {
-            return Result.Failure<DayTicketDto>(Error.Conflict("DayTicket.AlreadyUsed", "Vé tập đã được sử dụng trước đó."));
+            return Result.Failure<DayTicketDto>(Error.Conflict("DayTicket.AlreadyUsed", "Vé ngày đã được sử dụng trước đó."));
         }
 
         if (ticket.Status == TicketStatus.Cancelled)
         {
-            return Result.Failure<DayTicketDto>(Error.Validation("DayTicket.Cancelled", "Vé tập đã bị hủy, không thể sử dụng."));
+            return Result.Failure<DayTicketDto>(Error.Validation("DayTicket.Cancelled", "Vé ngày đã bị hủy, không thể sử dụng."));
+        }
+
+        var vnToday = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        if (ticket.TicketDate > vnToday)
+        {
+            return Result.Failure<DayTicketDto>(Error.Validation(
+                "DayTicket.NotEffectiveYet",
+                $"Vé ngày có hiệu lực vào ngày {ticket.TicketDate:dd/MM/yyyy}, chưa đến ngày sử dụng."));
+        }
+
+        if (ticket.TicketDate < vnToday)
+        {
+            return Result.Failure<DayTicketDto>(Error.Validation(
+                "DayTicket.Expired",
+                $"Vé ngày có hiệu lực ngày {ticket.TicketDate:dd/MM/yyyy} đã hết hạn sử dụng."));
         }
 
         ticket.MarkAsUsed();
         dayTicketRepository.Update(ticket);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        var staff = await userRepository.GetByIdAsync(ticket.SoldBy, cancellationToken);
-        var staffName = staff != null ? (string.IsNullOrWhiteSpace(staff.FullName) ? staff.Email : staff.FullName) : null;
-
-        var dto = new DayTicketDto
-        {
-            Id = ticket.Id,
-            TicketCode = $"DT-{ticket.Id.ToString()[..8].ToUpperInvariant()}",
-            GuestName = ticket.GuestName,
-            GuestPhone = ticket.GuestPhone,
-            MemberId = ticket.MemberId,
-            TicketDate = ticket.TicketDate,
-            PriceAtPurchase = ticket.PriceAtPurchase,
-            Status = ticket.Status,
-            UsedAt = ticket.UsedAt,
-            SoldByName = staffName,
-            SoldBy = ticket.SoldBy
-        };
-
-        return Result.Success(dto);
+        var dto = await dayTicketRepository.GetTicketDetailByIdAsync(ticket.Id, cancellationToken);
+        return dto is not null
+            ? Result.Success(dto)
+            : Result.Failure<DayTicketDto>(Error.NotFound("DayTicket.NotFound", "Không tìm thấy vé ngày."));
     }
 }

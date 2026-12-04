@@ -6,19 +6,23 @@ using MediatR;
 namespace GymX.Application.Modules.POS.Queries.GetDayTickets;
 
 public class GetDayTicketsQueryHandler(IDayTicketRepository dayTicketRepository)
-    : IRequestHandler<GetDayTicketsQuery, Result<List<DayTicketDto>>>
+    : IRequestHandler<GetDayTicketsQuery, Result<PagedResult<DayTicketDto>>>
 {
-    public async Task<Result<List<DayTicketDto>>> Handle(
+    public async Task<Result<PagedResult<DayTicketDto>>> Handle(
         GetDayTicketsQuery request,
         CancellationToken cancellationToken)
     {
-        var targetDate = request.Date ?? DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
-        var tickets = await dayTicketRepository.GetTodayTicketsAsync(
-            targetDate,
+        var result = await dayTicketRepository.GetTicketsPagedAsync(
+            request.Date,
+            request.FromDate,
+            request.ToDate,
             request.Search,
             request.Status,
+            request.CustomerType,
+            request.Page,
+            request.PageSize,
             cancellationToken);
 
-        return Result.Success(tickets);
+        return Result.Success(result);
     }
 }

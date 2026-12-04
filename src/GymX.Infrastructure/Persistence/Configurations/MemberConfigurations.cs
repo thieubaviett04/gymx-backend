@@ -81,14 +81,29 @@ public class DayTicketConfiguration : IEntityTypeConfiguration<DayTicket>
     {
         builder.ToTable("day_tickets");
         
+        builder.HasIndex(t => t.TicketCode).IsUnique();
         builder.HasIndex(t => t.MemberId);
         builder.HasIndex(t => t.SoldBy);
         builder.HasIndex(t => t.TicketDate);
+        builder.HasIndex(t => t.InvoiceId);
+        builder.HasIndex(t => t.Status);
 
+        builder.Property(t => t.TicketCode).IsRequired().HasMaxLength(50);
+        builder.Property(t => t.CustomerType).IsRequired().HasMaxLength(20);
         builder.Property(t => t.GuestName).HasMaxLength(150);
         builder.Property(t => t.GuestPhone).HasMaxLength(20);
-        builder.Property(t => t.Status).IsRequired().HasMaxLength(20);
+        builder.Property(t => t.TicketTypeCode).IsRequired().HasMaxLength(50);
+        builder.Property(t => t.TicketTypeName).IsRequired().HasMaxLength(150);
+        builder.Property(t => t.UnitPrice).HasColumnType("numeric(12,2)");
+        builder.Property(t => t.VatPercent).HasColumnType("numeric(5,2)");
+        builder.Property(t => t.VatAmount).HasColumnType("numeric(12,2)");
         builder.Property(t => t.PriceAtPurchase).HasColumnType("numeric(12,2)");
+        builder.Property(t => t.PaymentMethod).IsRequired().HasMaxLength(30);
+        builder.Property(t => t.SoldByName).HasMaxLength(200);
+        builder.Property(t => t.Status).IsRequired().HasMaxLength(20);
+        builder.Property(t => t.CancelReason).HasMaxLength(500);
+        builder.Property(t => t.CancelledByName).HasMaxLength(200);
+        builder.Property(t => t.Note).HasMaxLength(500);
     }
 }
 
