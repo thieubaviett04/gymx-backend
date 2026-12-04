@@ -71,7 +71,7 @@ public class HandlePaymentWebhookCommandHandler(
             else
             {
                 payment?.Cancel();
-                if (!IsPackageReferenceType(invoice.ReferenceType))
+                if (!ShouldPreservePendingOrderOnGatewayCancel(invoice.ReferenceType))
                 {
                     invoice.Cancel();
                     await CancelOrderItemsAsync(invoice, payment, cancellationToken);
@@ -201,6 +201,10 @@ public class HandlePaymentWebhookCommandHandler(
            || referenceType == InvoiceReferenceType.PackageRenewal
            || referenceType == InvoiceReferenceType.PackageFreeze
            || referenceType == InvoiceReferenceType.PackageTransfer;
+
+    private static bool ShouldPreservePendingOrderOnGatewayCancel(string referenceType)
+        => IsPackageReferenceType(referenceType)
+           || referenceType == InvoiceReferenceType.DayTicket;
 
     private async Task UpdatePendingDayTicketsAsync(
         Invoice invoice,
