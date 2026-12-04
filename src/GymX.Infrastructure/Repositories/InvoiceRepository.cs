@@ -50,6 +50,14 @@ public class InvoiceRepository(ApplicationDbContext context) : IInvoiceRepositor
             .FirstOrDefaultAsync(payment => payment.InvoiceId == invoiceId, cancellationToken);
     }
 
+    public async Task<IReadOnlyList<Payment>> GetPaymentsByInvoiceIdAsync(Guid invoiceId, CancellationToken cancellationToken = default)
+    {
+        return await context.Payments
+            .Where(payment => payment.InvoiceId == invoiceId)
+            .OrderByDescending(payment => payment.CreatedDate)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<Payment>> GetExpiredPendingPaymentsAsync(DateTime utcNow, CancellationToken cancellationToken = default)
     {
         return await context.Payments
@@ -97,8 +105,13 @@ public class InvoiceRepository(ApplicationDbContext context) : IInvoiceRepositor
                            from memberUser in memberUserGroup.DefaultIfEmpty()
                            join creator in context.Users.AsNoTracking() on invoice.CreatorId equals creator.Id into creatorGroup
                            from creator in creatorGroup.DefaultIfEmpty()
-                           join payment in context.Payments.AsNoTracking() on invoice.Id equals payment.InvoiceId into paymentGroup
-                           from payment in paymentGroup.DefaultIfEmpty()
+                           join p in context.Payments.AsNoTracking() on invoice.Id equals p.InvoiceId into paymentGroup
+                           from payment in paymentGroup
+                               .OrderByDescending(x => x.Status == PaymentTransactionStatus.Success)
+                               .ThenByDescending(x => x.PaidAt)
+                               .ThenByDescending(x => x.CreatedDate)
+                               .Take(1)
+                               .DefaultIfEmpty()
                            select new InvoiceSummaryDto(
                                invoice.Id,
                                invoice.InvoiceNumber,
@@ -163,8 +176,13 @@ public class InvoiceRepository(ApplicationDbContext context) : IInvoiceRepositor
                            from memberUser in memberUserGroup.DefaultIfEmpty()
                            join creator in context.Users.AsNoTracking() on invoice.CreatorId equals creator.Id into creatorGroup
                            from creator in creatorGroup.DefaultIfEmpty()
-                           join payment in context.Payments.AsNoTracking() on invoice.Id equals payment.InvoiceId into paymentGroup
-                           from payment in paymentGroup.DefaultIfEmpty()
+                           join p in context.Payments.AsNoTracking() on invoice.Id equals p.InvoiceId into paymentGroup
+                           from payment in paymentGroup
+                               .OrderByDescending(x => x.Status == PaymentTransactionStatus.Success)
+                               .ThenByDescending(x => x.PaidAt)
+                               .ThenByDescending(x => x.CreatedDate)
+                               .Take(1)
+                               .DefaultIfEmpty()
                            select new
                            {
                                invoice.Id,

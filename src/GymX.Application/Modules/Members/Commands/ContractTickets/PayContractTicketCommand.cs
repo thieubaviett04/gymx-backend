@@ -1,6 +1,7 @@
 using System.Text.Json;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
+using GymX.Application.Modules.Payments.Commands.HandleWebhook;
 using GymX.Application.Modules.Payments.DTOs;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
@@ -43,7 +44,8 @@ public class PayContractTicketCommandHandler(
     IInvoiceRepository invoiceRepository,
     IPaymentService paymentService,
     ICurrentUserService currentUserService,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    ISender sender)
     : IRequestHandler<PayContractTicketCommand, Result<TicketPaymentResultDto>>
 {
     public async Task<Result<TicketPaymentResultDto>> Handle(
@@ -148,21 +150,39 @@ public class PayContractTicketCommandHandler(
                 Error.Conflict("MemberPackage.NotActive", "Hợp đồng gốc không còn hiệu lực để hoàn tất sang nhượng."));
         }
 
-        var previousPayment = await invoiceRepository.GetPaymentByInvoiceIdAsync(invoice.Id, cancellationToken);
-        var preservedPayload = previousPayment?.Payload;
-        if (previousPayment is not null &&
-            previousPayment.Status == PaymentTransactionStatus.Pending &&
-            long.TryParse(previousPayment.GatewayTransactionRef, out var previousOrderCode))
+        var existingPayments = await invoiceRepository.GetPaymentsByInvoiceIdAsync(invoice.Id, cancellationToken);
+        var preservedPayload = existingPayments
+            .Select(p => p.Payload)
+            .FirstOrDefault(p => !string.IsNullOrWhiteSpace(p));
+        var cancelledAnyPendingPayment = false;
+
+        foreach (var previousPayment in existingPayments.Where(p => p.Status == PaymentTransactionStatus.Pending))
         {
-            try
+            if (long.TryParse(previousPayment.GatewayTransactionRef, out var previousOrderCode))
             {
-                await paymentService.CancelPaymentAsync(previousOrderCode, cancellationToken);
+                try
+                {
+                    var statusResult = await paymentService.GetPaymentStatusAsync(previousOrderCode, cancellationToken);
+                    if (statusResult.IsSuccess &&
+                        string.Equals(statusResult.Value, "PAID", StringComparison.OrdinalIgnoreCase))
+                    {
+                        await sender.Send(new HandlePaymentWebhookCommand(previousOrderCode, true), cancellationToken);
+                        return Result.Failure<TicketPaymentResultDto>(
+                            Error.Conflict(
+                                "Payment.AlreadyPaidOnGateway",
+                                "Giao dịch VietQR trước đó đã được thanh toán trên cổng thanh toán. Hệ thống đã đồng bộ lại trạng thái."));
+                    }
+
+                    await paymentService.CancelPaymentAsync(previousOrderCode, cancellationToken);
+                }
+                catch
+                {
+                    // Ignore gateway cancel failures when an old dynamic QR link has already expired
+                }
             }
-            catch
-            {
-                // Ignore gateway cancel failures when an old dynamic QR link has already expired
-            }
+
             previousPayment.Cancel();
+            cancelledAnyPendingPayment = true;
         }
 
         var currentUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : (Guid?)null;
@@ -186,6 +206,10 @@ public class PayContractTicketCommandHandler(
 
             if (!gatewayResult.IsSuccess)
             {
+                if (cancelledAnyPendingPayment)
+                {
+                    await unitOfWork.SaveChangesAsync(cancellationToken);
+                }
                 return Result.Failure<TicketPaymentResultDto>(gatewayResult.Error);
             }
 

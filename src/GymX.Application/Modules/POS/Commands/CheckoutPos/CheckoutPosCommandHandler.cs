@@ -245,8 +245,8 @@ public sealed class CheckoutPosCommandHandler(
         }
 
         var referenceId = dayTicketsToCreate.Count == 1 ? dayTicketsToCreate[0].Id : Guid.NewGuid();
-        var groupLabel = request.IsGrouped ? " - Gộp 1 phiếu" : string.Empty;
-        var invoiceDescription = $"Bán vé ngày: {catalogItem.Name} (SL: {quantity}{groupLabel}, ngày {effectiveTicketDate:dd/MM/yyyy})";
+        var groupLabel = request.IsGrouped ? " (gộp phiếu)" : string.Empty;
+        var invoiceDescription = $"Thu tiền {catalogItem.Name} x{quantity}{groupLabel} - {effectiveTicketDate:dd/MM/yyyy}";
 
         PaymentGatewayInfoDto? paymentInfo = null;
         Invoice invoice;
