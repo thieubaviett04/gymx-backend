@@ -104,6 +104,30 @@ public static class FinanceSeeder
         var morning = shifts.FirstOrDefault(s => s.Name == "Ca sáng") ?? shifts.First();
         var afternoon = shifts.FirstOrDefault(s => s.Name == "Ca chiều") ?? shifts.First();
 
+        var updatedShiftCapacity = false;
+        if (morning.MaxEmployees != 2)
+        {
+            morning.UpdateMaxEmployees(2);
+            updatedShiftCapacity = true;
+        }
+        if (afternoon.MaxEmployees < 8)
+        {
+            afternoon.UpdateMaxEmployees(8);
+            updatedShiftCapacity = true;
+        }
+        foreach (var sh in shifts)
+        {
+            if (sh.Id != morning.Id && sh.Id != afternoon.Id && sh.MaxEmployees <= 0)
+            {
+                sh.UpdateMaxEmployees(4);
+                updatedShiftCapacity = true;
+            }
+        }
+        if (updatedShiftCapacity)
+        {
+            await context.SaveChangesAsync();
+        }
+
         var inactiveEmployees = await context.Employees
             .Where(e => !e.IsDeleted && (e.EmployeeCode == "NV0018" || e.EmployeeCode == "NV0020"))
             .ToListAsync();
@@ -148,7 +172,29 @@ public static class FinanceSeeder
         var existingSchedulesCount = await context.EmployeeWorkSchedules
             .CountAsync(s => empIds.Contains(s.EmployeeId) && s.WorkDate >= monthStart && s.WorkDate <= monthEnd);
 
-        if (existingSchedulesCount < employees.Count * 26)
+        var morningOverloaded = await context.EmployeeWorkSchedules
+            .Where(s => s.ShiftId == morning.Id &&
+                        s.WorkDate >= monthStart &&
+                        s.WorkDate <= monthEnd &&
+                        (s.Status == ScheduleStatus.Approved || s.Status == ScheduleStatus.Completed))
+            .GroupBy(s => s.WorkDate)
+            .AnyAsync(g => g.Count() > 2);
+
+        var morningRecId = employees
+            .FirstOrDefault(e => !string.Equals(e.Position, "TRAINER", StringComparison.OrdinalIgnoreCase))?.Id;
+        var morningPtId = employees
+            .FirstOrDefault(e => string.Equals(e.Position, "TRAINER", StringComparison.OrdinalIgnoreCase))?.Id;
+
+        var demoReceptionistsPre = employees
+            .Where(e => !string.Equals(e.Position, "TRAINER", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var demoSamplesPre = demoReceptionistsPre.Count >= 3 ? demoReceptionistsPre : employees;
+        var sampleApprovedEmpId = demoSamplesPre.Count >= 3 ? demoSamplesPre[1].Id : (Guid?)null;
+        var sampleCancelledEmpId = demoSamplesPre.Count >= 3 ? demoSamplesPre[2].Id : (Guid?)null;
+        var sampleApprovedDate = todayVn.AddDays(2);
+        var sampleCancelledDate = todayVn.AddDays(3);
+
+        if (existingSchedulesCount < employees.Count * 24 || morningOverloaded)
         {
             var oldSchedules = await context.EmployeeWorkSchedules
                 .Where(s => empIds.Contains(s.EmployeeId) && s.WorkDate >= monthStart && s.WorkDate <= monthEnd)
@@ -168,24 +214,27 @@ public static class FinanceSeeder
             var allSchedules = new List<EmployeeWorkSchedule>();
             var allRecords = new List<EmployeeAttendanceRecord>();
 
-            foreach (var emp in employees)
+            for (var empIdx = 0; empIdx < employees.Count; empIdx++)
             {
+                var emp = employees[empIdx];
                 profiles.TryGetValue(emp.EmployeeCode, out var profile);
                 if (profile.attendedDays == 0)
                 {
                     profile = (26, [], emp.Position == "TRAINER" ? 20 : 0, 10000000m, false);
                 }
 
-                var isTrainer = emp.Position == "TRAINER";
-                var shift = isTrainer ? afternoon : morning;
-                var shiftStart = isTrainer ? new TimeOnly(14, 0) : new TimeOnly(6, 0);
-                var shiftEnd = isTrainer ? new TimeOnly(22, 0) : new TimeOnly(14, 0);
+                // Ca sáng tối đa 2 nhân viên (1 Lễ tân + 1 PT trực sàn), các nhân sự còn lại trực Ca chiều
+                var isMorningCrew = emp.Id == morningRecId || emp.Id == morningPtId;
+                var shift = isMorningCrew ? morning : afternoon;
+                var offDayOfWeek = (DayOfWeek)(empIdx % 7);
 
                 var empSchedules = new List<EmployeeWorkSchedule>();
-                var dayLimit = Math.Min(26, monthEnd.Day);
-                for (var d = 1; d <= dayLimit; d++)
+                for (var d = 1; d <= monthEnd.Day && empSchedules.Count < 26; d++)
                 {
                     var workDate = new DateOnly(todayVn.Year, todayVn.Month, d);
+                    if (workDate.DayOfWeek == offDayOfWeek) continue;
+                    if (!isMorningCrew && emp.Id == sampleCancelledEmpId && workDate == sampleCancelledDate) continue;
+
                     var schedule = EmployeeWorkSchedule.Create(emp.Id, shift.Id, workDate);
                     schedule.Approve(adminId);
                     empSchedules.Add(schedule);
@@ -201,9 +250,9 @@ public static class FinanceSeeder
                 profiles.TryGetValue(emp.EmployeeCode, out var profile);
                 if (profile.attendedDays == 0) profile.attendedDays = 26;
 
-                var isTrainer = emp.Position == "TRAINER";
-                var shiftStart = isTrainer ? new TimeOnly(14, 0) : new TimeOnly(6, 0);
-                var shiftEnd = isTrainer ? new TimeOnly(22, 0) : new TimeOnly(14, 0);
+                var isMorningCrew = emp.Id == morningRecId || emp.Id == morningPtId;
+                var shiftStart = isMorningCrew ? new TimeOnly(6, 0) : new TimeOnly(14, 0);
+                var shiftEnd = isMorningCrew ? new TimeOnly(14, 0) : new TimeOnly(22, 0);
 
                 var empSchedules = allSchedules.Where(s => s.EmployeeId == emp.Id).OrderBy(s => s.WorkDate).ToList();
                 var attendCount = Math.Min(profile.attendedDays, empSchedules.Count);
@@ -211,6 +260,7 @@ public static class FinanceSeeder
                 for (var i = 0; i < attendCount; i++)
                 {
                     var sch = empSchedules[i];
+                    if (sch.WorkDate == sampleApprovedDate && emp.Id == sampleApprovedEmpId) continue;
                     var isLate = profile.lateDays != null && profile.lateDays.Contains(i + 1);
                     var checkInTime = sch.WorkDate.ToDateTime(isLate ? shiftStart.AddMinutes(15) : shiftStart.AddMinutes(-5), DateTimeKind.Utc).AddHours(-7);
                     var checkOutTime = sch.WorkDate.ToDateTime(shiftEnd.AddMinutes(5), DateTimeKind.Utc).AddHours(-7);
@@ -223,6 +273,69 @@ public static class FinanceSeeder
             }
 
             await context.EmployeeAttendanceRecords.AddRangeAsync(allRecords);
+            await context.SaveChangesAsync();
+        }
+
+        // Seed 3 ca mẫu (Chờ duyệt, Đã duyệt chưa chấm công, Đã hủy) trên tuần kế tiếp để test thao tác duyệt/hủy
+        var demoReceptionists = employees
+            .Where(e => !string.Equals(e.Position, "TRAINER", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var demoEmployeesForSamples = demoReceptionists.Count >= 3
+            ? demoReceptionists
+            : employees;
+
+        if (demoEmployeesForSamples.Count >= 3)
+        {
+            var datePending = todayVn.AddDays(1);
+            var dateApproved = todayVn.AddDays(2);
+            var dateCancelled = todayVn.AddDays(3);
+
+            var hasPendingDemo = await context.EmployeeWorkSchedules
+                .AnyAsync(s => s.Status == ScheduleStatus.Registered && s.WorkDate >= todayVn);
+            if (!hasPendingDemo)
+            {
+                var empPending = demoEmployeesForSamples[0];
+                var existsSlot = await context.EmployeeWorkSchedules
+                    .FirstOrDefaultAsync(s => s.EmployeeId == empPending.Id && s.ShiftId == afternoon.Id && s.WorkDate == datePending);
+                if (existsSlot is null)
+                {
+                    await context.EmployeeWorkSchedules.AddAsync(
+                        EmployeeWorkSchedule.Create(empPending.Id, afternoon.Id, datePending, "Đăng ký ca trực chiều bổ sung"));
+                }
+            }
+
+            var hasApprovedFutureDemo = await context.EmployeeWorkSchedules
+                .AnyAsync(s => s.Status == ScheduleStatus.Approved &&
+                               s.WorkDate >= todayVn &&
+                               !context.EmployeeAttendanceRecords.Any(a => a.WorkScheduleId == s.Id));
+            if (!hasApprovedFutureDemo)
+            {
+                var empApproved = demoEmployeesForSamples[1];
+                var existsSlot = await context.EmployeeWorkSchedules
+                    .FirstOrDefaultAsync(s => s.EmployeeId == empApproved.Id && s.ShiftId == afternoon.Id && s.WorkDate == dateApproved);
+                if (existsSlot is null)
+                {
+                    await context.EmployeeWorkSchedules.AddAsync(
+                        EmployeeWorkSchedule.CreateApproved(empApproved.Id, afternoon.Id, dateApproved, adminId, "Ca đã duyệt trực quầy"));
+                }
+            }
+
+            var hasCancelledDemo = await context.EmployeeWorkSchedules
+                .AnyAsync(s => s.Status == ScheduleStatus.Cancelled);
+            if (!hasCancelledDemo)
+            {
+                var empCancelled = demoEmployeesForSamples[2];
+                var existsSlot = await context.EmployeeWorkSchedules
+                    .FirstOrDefaultAsync(s => s.EmployeeId == empCancelled.Id && s.ShiftId == afternoon.Id && s.WorkDate == dateCancelled);
+                if (existsSlot is null)
+                {
+                    var cancelledSchedule = EmployeeWorkSchedule.Create(
+                        empCancelled.Id, afternoon.Id, dateCancelled, "Xin hủy ca do bận việc cá nhân");
+                    cancelledSchedule.Cancel();
+                    await context.EmployeeWorkSchedules.AddAsync(cancelledSchedule);
+                }
+            }
+
             await context.SaveChangesAsync();
         }
 
