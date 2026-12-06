@@ -32,17 +32,49 @@ public class EmployeeWorkSchedule : EntityAuditBase
         };
     }
 
+    public static EmployeeWorkSchedule CreateApproved(Guid employeeId, Guid shiftId, DateOnly workDate, Guid approvedBy, string? note = null)
+    {
+        var nowUtc = DateTime.UtcNow;
+        return new EmployeeWorkSchedule
+        {
+            EmployeeId = employeeId,
+            ShiftId = shiftId,
+            WorkDate = workDate,
+            Status = ScheduleStatus.Approved,
+            RegisteredAt = nowUtc,
+            ApprovedBy = approvedBy == Guid.Empty ? null : approvedBy,
+            ApprovedAt = nowUtc,
+            Note = note
+        };
+    }
+
     public void Approve(Guid approvedBy)
     {
         Status = ScheduleStatus.Approved;
-        ApprovedBy = approvedBy;
+        ApprovedBy = approvedBy == Guid.Empty ? null : approvedBy;
         ApprovedAt = DateTime.UtcNow;
+        RejectedBy = null;
+        RejectedAt = null;
+        RejectionReason = null;
+    }
+
+    public void ReopenAsApproved(Guid approvedBy, string? note = null)
+    {
+        var nowUtc = DateTime.UtcNow;
+        Status = ScheduleStatus.Approved;
+        RegisteredAt = nowUtc;
+        ApprovedBy = approvedBy == Guid.Empty ? null : approvedBy;
+        ApprovedAt = nowUtc;
+        RejectedBy = null;
+        RejectedAt = null;
+        RejectionReason = null;
+        Note = note;
     }
 
     public void Reject(Guid rejectedBy, string? reason)
     {
         Status = ScheduleStatus.Rejected;
-        RejectedBy = rejectedBy;
+        RejectedBy = rejectedBy == Guid.Empty ? null : rejectedBy;
         RejectedAt = DateTime.UtcNow;
         RejectionReason = reason;
     }
@@ -50,5 +82,13 @@ public class EmployeeWorkSchedule : EntityAuditBase
     public void Cancel()
     {
         Status = ScheduleStatus.Cancelled;
+    }
+
+    public void Cancel(Guid cancelledBy, string? reason)
+    {
+        Status = ScheduleStatus.Cancelled;
+        RejectedBy = cancelledBy == Guid.Empty ? null : cancelledBy;
+        RejectedAt = DateTime.UtcNow;
+        RejectionReason = reason;
     }
 }

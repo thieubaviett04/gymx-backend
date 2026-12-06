@@ -1,6 +1,7 @@
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Domain.Common.Models;
+using GymX.Domain.Constants;
 using GymX.Domain.Entities.Attendance;
 using MediatR;
 
@@ -24,6 +25,19 @@ public class AssignWorkScheduleCommandHandler(
                 Error.NotFound("Employee.NotFound", "Không tìm thấy thông tin nhân viên."));
         }
 
+        if (employee.EmploymentStatus != EmployeeStatus.Active)
+        {
+            return Result.Failure<Guid>(
+                Error.Conflict("Employee.Inactive", "Chỉ có thể phân công cho nhân viên đang làm việc."));
+        }
+
+        var vnToday = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        if (command.WorkDate < vnToday)
+        {
+            return Result.Failure<Guid>(
+                Error.Conflict("Schedule.PastDate", "Không thể phân công ca làm việc cho ngày trong quá khứ."));
+        }
+
         var shift = await shiftRepository.GetByIdAsync(command.ShiftId, cancellationToken);
         if (shift is null || shift.Status != "ACTIVE")
         {
@@ -31,19 +45,37 @@ public class AssignWorkScheduleCommandHandler(
                 Error.NotFound("Shift.NotFound", "Không tìm thấy ca làm việc hoặc ca đã ngưng hoạt động."));
         }
 
-        var exists = await workScheduleRepository.ExistsDuplicateAsync(
+        var existing = await workScheduleRepository.GetExistingEntryAsync(
             command.EmployeeId, command.ShiftId, command.WorkDate, cancellationToken);
 
-        if (exists)
+        if (existing is not null &&
+            existing.Status is not (ScheduleStatus.Cancelled or ScheduleStatus.Rejected))
         {
             return Result.Failure<Guid>(
-                Error.Conflict("Schedule.DuplicateEntry", "Nhân viên đã được phân công hoặc đăng ký ca làm việc này."));
+                Error.Conflict("Schedule.DuplicateEntry", "Nhân viên đã được phân công hoặc đã có lịch ở ca làm việc này."));
         }
 
-        var schedule = EmployeeWorkSchedule.Create(
+        var approvedCount = await workScheduleRepository.CountApprovedByShiftAndDateAsync(
+            command.ShiftId, command.WorkDate, cancellationToken);
+
+        if (approvedCount >= shift.MaxEmployees)
+        {
+            return Result.Failure<Guid>(
+                Error.Conflict("Schedule.ShiftFull", "Ca làm việc đã đủ số lượng nhân sự tối đa theo quy định."));
+        }
+
+        if (existing is not null)
+        {
+            existing.ReopenAsApproved(command.ApprovedBy, command.Note);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+            return Result.Success(existing.Id);
+        }
+
+        var schedule = EmployeeWorkSchedule.CreateApproved(
             command.EmployeeId,
             command.ShiftId,
             command.WorkDate,
+            command.ApprovedBy,
             command.Note);
 
         await workScheduleRepository.AddAsync(schedule, cancellationToken);

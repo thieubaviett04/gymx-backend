@@ -8,11 +8,13 @@ public record AssignWorkScheduleCommand(
     Guid EmployeeId,
     Guid ShiftId,
     DateOnly WorkDate,
+    Guid ApprovedBy,
     string? Note = null) : IRequest<Result<Guid>>
 {
-    public static AssignWorkScheduleCommand FromRequest(AssignScheduleRequest req) => new(
+    public static AssignWorkScheduleCommand FromRequest(AssignScheduleRequest req, Guid approvedBy = default) => new(
         req.EmployeeId,
         req.ShiftId,
         req.WorkDate,
+        approvedBy,
         string.IsNullOrWhiteSpace(req.Note) ? null : req.Note.Trim());
 }

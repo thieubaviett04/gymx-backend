@@ -4,4 +4,4 @@ using MediatR;
 
 namespace GymX.Application.Modules.Schedules.Queries.GetWeeklySchedule;
 
-public record GetWeeklyScheduleQuery(DateOnly WeekStart) : IRequest<Result<WeeklyScheduleGridDto>>;
+public record GetWeeklyScheduleQuery(DateOnly WeekStart, bool IncludeCancelled = false) : IRequest<Result<WeeklyScheduleGridDto>>;

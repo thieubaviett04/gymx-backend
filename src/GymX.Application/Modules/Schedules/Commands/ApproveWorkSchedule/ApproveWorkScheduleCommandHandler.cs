@@ -41,7 +41,13 @@ public class ApproveWorkScheduleCommandHandler(
         }
 
         var shift = await shiftRepository.GetByIdAsync(schedule.ShiftId, cancellationToken);
-        var maxEmployees = shift?.MaxEmployees ?? 5;
+        if (shift is null || shift.Status != "ACTIVE")
+        {
+            return Result.Failure<WorkScheduleStatusDto>(
+                Error.Conflict("Shift.Inactive", "Ca làm việc không tồn tại hoặc đã ngưng hoạt động."));
+        }
+
+        var maxEmployees = shift.MaxEmployees;
 
         var approvedCount = await workScheduleRepository.CountApprovedByShiftAndDateAsync(
             schedule.ShiftId, schedule.WorkDate, cancellationToken);

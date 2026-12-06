@@ -8,6 +8,6 @@ public class BulkApproveWorkSchedulesCommandValidator : AbstractValidator<BulkAp
     {
         RuleFor(x => x.Ids)
             .NotEmpty().WithMessage("Danh sách ID ca cần duyệt không được để trống.")
-            .Must(x => x.Count <= 100).WithMessage("Số lượng ca duyệt tối đa mỗi lần là 100.");
+            .Must(x => x.Count <= 500).WithMessage("Số lượng ca duyệt tối đa mỗi lần là 500.");
     }
 }
