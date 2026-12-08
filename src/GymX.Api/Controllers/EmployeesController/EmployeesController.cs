@@ -5,7 +5,9 @@ using GymX.Application.Modules.Employees.Commands.UpdateEmployee;
 using GymX.Application.Modules.Employees.Commands.UpdateMyEmployeeProfile;
 using GymX.Application.Modules.Employees.DTOs.Request;
 using GymX.Application.Modules.Employees.DTOs.Response;
+using GymX.Application.Modules.Employees.Queries.GetAllEmployeeCheckins;
 using GymX.Application.Modules.Employees.Queries.GetEmployeeById;
+using GymX.Application.Modules.Employees.Queries.GetEmployeeCheckinById;
 using GymX.Application.Modules.Employees.Queries.GetEmployeeCheckins;
 using GymX.Application.Modules.Employees.Queries.GetEmployees;
 using GymX.Application.Modules.Employees.Queries.GetMyEmployeeProfile;
@@ -127,15 +129,65 @@ public class EmployeesController(ISender sender) : ControllerBase
         };
     }
 
+    [HttpGet("checkins")]
+    [Authorize(Policy = PolicyNames.RequireAdmin)]
+    public async Task<IActionResult> GetAllEmployeeCheckins(
+        [FromQuery] string? search,
+        [FromQuery] Guid? employeeId,
+        [FromQuery] string? position,
+        [FromQuery] string? status,
+        [FromQuery] DateOnly? fromDate,
+        [FromQuery] DateOnly? toDate,
+        [FromQuery] int pageIndex = 1,
+        [FromQuery] int pageSize = 10,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(
+            new GetAllEmployeeCheckinsQuery(search, employeeId, position, status, fromDate, toDate, pageIndex, pageSize),
+            cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value });
+        }
+
+        return BadRequest(new { error = result.Error });
+    }
+
+    [HttpGet("checkins/{attendanceId:guid}")]
+    [Authorize(Policy = PolicyNames.RequireAdmin)]
+    public async Task<IActionResult> GetEmployeeCheckinById(
+        [FromRoute] Guid attendanceId,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(new GetEmployeeCheckinByIdQuery(attendanceId), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value });
+        }
+
+        return result.Error.Code switch
+        {
+            "Attendance.NotFound" => NotFound(new { error = result.Error }),
+            _ => BadRequest(new { error = result.Error })
+        };
+    }
+
     [HttpGet("{id:guid}/checkins")]
     [Authorize(Policy = PolicyNames.RequireAdmin)]
     public async Task<IActionResult> GetEmployeeCheckins(
         [FromRoute] Guid id,
         [FromQuery] int pageIndex = 1,
         [FromQuery] int pageSize = 10,
+        [FromQuery] DateOnly? fromDate = null,
+        [FromQuery] DateOnly? toDate = null,
+        [FromQuery] string? status = null,
         CancellationToken cancellationToken = default)
     {
-        var result = await sender.Send(new GetEmployeeCheckinsQuery(id, pageIndex, pageSize), cancellationToken);
+        var result = await sender.Send(
+            new GetEmployeeCheckinsQuery(id, pageIndex, pageSize, fromDate, toDate, status),
+            cancellationToken);
 
         if (result.IsSuccess)
         {

@@ -25,5 +25,21 @@ public interface IEmployeeRepository : IGenericRepository<Employee>
         Guid employeeId,
         int pageIndex,
         int pageSize,
+        DateOnly? fromDate = null,
+        DateOnly? toDate = null,
+        string? status = null,
+        CancellationToken cancellationToken = default);
+    Task<PagedResult<EmployeeCheckinItemDto>> GetAllEmployeeCheckinsPagedAsync(
+        string? search,
+        Guid? employeeId,
+        string? position,
+        string? status,
+        DateOnly? fromDate,
+        DateOnly? toDate,
+        int pageIndex,
+        int pageSize,
+        CancellationToken cancellationToken = default);
+    Task<EmployeeCheckinItemDto?> GetEmployeeCheckinByIdAsync(
+        Guid attendanceId,
         CancellationToken cancellationToken = default);
 }

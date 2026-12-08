@@ -20,6 +20,12 @@ public class GetEmployeeCheckinsQueryHandler(
                 Error.NotFound("Employee.NotFound", "Không tìm thấy thông tin nhân viên."));
         }
 
+        if (request.FromDate.HasValue && request.ToDate.HasValue && request.FromDate > request.ToDate)
+        {
+            return Result.Failure<PagedResult<EmployeeCheckinItemDto>>(
+                Error.Validation("Attendance.InvalidDateRange", "Ngày bắt đầu không được lớn hơn ngày kết thúc."));
+        }
+
         var pageIndex = request.PageIndex < 1 ? 1 : request.PageIndex;
         var pageSize = request.PageSize < 1 ? 10 : Math.Min(request.PageSize, 100);
 
@@ -27,6 +33,9 @@ public class GetEmployeeCheckinsQueryHandler(
             request.EmployeeId,
             pageIndex,
             pageSize,
+            request.FromDate,
+            request.ToDate,
+            request.Status,
             cancellationToken);
 
         return Result.Success(paged);

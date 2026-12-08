@@ -219,32 +219,217 @@ public class EmployeeRepository(ApplicationDbContext context) : GenericRepositor
             .ToListAsync(cancellationToken);
     }
 
+    private IQueryable<EmployeeCheckinItemDto> BuildAttendanceHistoryQuery(
+        string? search = null,
+        Guid? employeeId = null,
+        Guid? attendanceId = null,
+        string? position = null,
+        string? status = null,
+        DateOnly? fromDate = null,
+        DateOnly? toDate = null)
+    {
+        var query = from r in Context.EmployeeAttendanceRecords.AsNoTracking()
+            join ws in Context.EmployeeWorkSchedules.AsNoTracking() on r.WorkScheduleId equals ws.Id
+            join emp in Context.Employees.AsNoTracking() on ws.EmployeeId equals emp.Id
+            join u in Context.Users.AsNoTracking() on emp.UserId equals u.Id
+            join s in Context.ShiftDefinitions.AsNoTracking() on ws.ShiftId equals s.Id into shifts
+            from s in shifts.DefaultIfEmpty()
+            join approver in Context.Users.AsNoTracking() on ws.ApprovedBy equals approver.Id into approvers
+            from approver in approvers.DefaultIfEmpty()
+            where !emp.IsDeleted
+            select new
+            {
+                r,
+                ws,
+                emp,
+                u,
+                s,
+                ApprovedByName = approver != null ? approver.FullName : null,
+            };
+
+        if (attendanceId.HasValue)
+        {
+            query = query.Where(x => x.r.Id == attendanceId.Value);
+        }
+
+        if (employeeId.HasValue)
+        {
+            query = query.Where(x => x.ws.EmployeeId == employeeId.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var pattern = $"%{search.Trim()}%";
+            query = query.Where(x =>
+                EF.Functions.ILike(x.u.FullName, pattern)
+                || EF.Functions.ILike(x.emp.EmployeeCode, pattern)
+                || (x.u.PhoneNumber != null && EF.Functions.ILike(x.u.PhoneNumber, pattern))
+                || (x.u.Email != null && EF.Functions.ILike(x.u.Email, pattern))
+                || (x.s != null && EF.Functions.ILike(x.s.Name, pattern)));
+        }
+
+        if (!string.IsNullOrWhiteSpace(position) && !position.Equals("ALL", StringComparison.OrdinalIgnoreCase))
+        {
+            var pos = position.Trim().ToUpperInvariant();
+            query = query.Where(x => x.emp.Position == pos);
+        }
+
+        if (fromDate.HasValue)
+        {
+            query = query.Where(x => x.ws.WorkDate >= fromDate.Value);
+        }
+
+        if (toDate.HasValue)
+        {
+            query = query.Where(x => x.ws.WorkDate <= toDate.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(status) && !status.Equals("ALL", StringComparison.OrdinalIgnoreCase))
+        {
+            var st = status.Trim().ToUpperInvariant();
+            query = st switch
+            {
+                AttendanceStatus.Present => query.Where(x =>
+                    x.r.Status != AttendanceStatus.Absent
+                    && x.r.Status != AttendanceStatus.MissingCheckIn
+                    && x.r.Status != AttendanceStatus.MissingCheckOut
+                    && x.r.CheckInAt != null
+                    && x.r.CheckOutAt != null
+                    && x.r.LateMinutes <= 0
+                    && x.r.EarlyLeaveMinutes <= 0),
+                AttendanceStatus.Late => query.Where(x =>
+                    x.r.Status != AttendanceStatus.Absent
+                    && (x.r.Status == AttendanceStatus.Late
+                        || (x.r.CheckInAt != null && x.r.CheckOutAt != null && x.r.LateMinutes > 0 && x.r.EarlyLeaveMinutes <= 0))),
+                AttendanceStatus.EarlyLeave => query.Where(x =>
+                    x.r.Status != AttendanceStatus.Absent
+                    && (x.r.Status == AttendanceStatus.EarlyLeave
+                        || (x.r.CheckOutAt != null && x.r.EarlyLeaveMinutes > 0 && x.r.LateMinutes <= 0))),
+                AttendanceStatus.LateAndEarlyLeave => query.Where(x =>
+                    x.r.Status != AttendanceStatus.Absent
+                    && (x.r.Status == AttendanceStatus.LateAndEarlyLeave
+                        || (x.r.LateMinutes > 0 && x.r.EarlyLeaveMinutes > 0))),
+                AttendanceStatus.MissingCheckOut => query.Where(x =>
+                    x.r.Status != AttendanceStatus.Absent
+                    && (x.r.Status == AttendanceStatus.MissingCheckOut
+                        || (x.r.CheckInAt != null && x.r.CheckOutAt == null))),
+                AttendanceStatus.MissingCheckIn => query.Where(x =>
+                    x.r.Status == AttendanceStatus.MissingCheckIn
+                    || (x.r.CheckInAt == null && x.r.CheckOutAt == null && x.r.Status != AttendanceStatus.Absent)),
+                AttendanceStatus.Absent => query.Where(x => x.r.Status == AttendanceStatus.Absent),
+                _ => query.Where(x => x.r.Status == st),
+            };
+        }
+
+        return query
+            .OrderByDescending(x => x.ws.WorkDate)
+            .ThenByDescending(x => x.r.CheckInAt ?? x.r.CreatedDate)
+            .Select(x => new EmployeeCheckinItemDto
+            {
+                Id = x.r.Id,
+                WorkScheduleId = x.ws.Id,
+                EmployeeId = x.emp.Id,
+                EmployeeCode = x.emp.EmployeeCode,
+                EmployeeName = x.u.FullName,
+                EmployeePhone = x.u.PhoneNumber,
+                EmployeeEmail = x.u.Email,
+                EmployeeAvatarUrl = x.u.AvatarUrl,
+                Position = x.emp.Position,
+                WorkDate = x.ws.WorkDate,
+                ShiftId = x.ws.ShiftId,
+                ShiftName = x.s != null ? x.s.Name : string.Empty,
+                ShiftCode = x.s != null ? x.s.Code : null,
+                ShiftStartTime = x.s != null ? x.s.StartTime : null,
+                ShiftEndTime = x.s != null ? x.s.EndTime : null,
+                ShiftColor = x.s != null ? x.s.Color : null,
+                CheckInAt = x.r.CheckInAt,
+                CheckOutAt = x.r.CheckOutAt,
+                CheckInMethod = x.r.CheckInMethod,
+                CheckOutMethod = x.r.CheckOutMethod,
+                LateMinutes = x.r.LateMinutes,
+                EarlyLeaveMinutes = x.r.EarlyLeaveMinutes,
+                Status = x.r.Status,
+                RawStatus = x.r.Status,
+                ScheduleStatus = x.ws.Status,
+                Note = x.r.Note,
+                ScheduleNote = x.ws.Note,
+                ApprovedByName = x.ApprovedByName,
+                ApprovedAt = x.ws.ApprovedAt,
+                CreatedDate = x.r.CreatedDate,
+                LastModifiedDate = x.r.LastModifiedDate,
+            });
+    }
+
+    private static EmployeeCheckinItemDto EnrichAttendanceItem(EmployeeCheckinItemDto item)
+    {
+        if (item.ShiftStartTime.HasValue && item.ShiftEndTime.HasValue)
+        {
+            var start = item.ShiftStartTime.Value;
+            var end = item.ShiftEndTime.Value;
+            var diff = (int)Math.Round((end.ToTimeSpan() - start.ToTimeSpan()).TotalMinutes);
+            if (diff <= 0) diff += 24 * 60;
+            item.ScheduledMinutes = diff;
+        }
+
+        if (item.CheckInAt.HasValue && item.CheckOutAt.HasValue)
+        {
+            var actual = (int)Math.Max(0, Math.Round((item.CheckOutAt.Value - item.CheckInAt.Value).TotalMinutes));
+            item.ActualWorkMinutes = actual;
+            item.OvertimeMinutes = item.ScheduledMinutes > 0
+                ? Math.Max(0, actual - item.ScheduledMinutes)
+                : 0;
+        }
+
+        item.Status = ResolveNormalizedStatus(item);
+        return item;
+    }
+
+    private static string ResolveNormalizedStatus(EmployeeCheckinItemDto item)
+    {
+        if (string.Equals(item.RawStatus, AttendanceStatus.Absent, StringComparison.OrdinalIgnoreCase))
+        {
+            return AttendanceStatus.Absent;
+        }
+        if (!item.CheckInAt.HasValue && !item.CheckOutAt.HasValue)
+        {
+            return string.IsNullOrWhiteSpace(item.RawStatus)
+                ? AttendanceStatus.MissingCheckIn
+                : item.RawStatus;
+        }
+        if (item.CheckInAt.HasValue && !item.CheckOutAt.HasValue)
+        {
+            return AttendanceStatus.MissingCheckOut;
+        }
+        if (item.LateMinutes > 0 && item.EarlyLeaveMinutes > 0)
+        {
+            return AttendanceStatus.LateAndEarlyLeave;
+        }
+        if (item.LateMinutes > 0)
+        {
+            return AttendanceStatus.Late;
+        }
+        if (item.EarlyLeaveMinutes > 0)
+        {
+            return AttendanceStatus.EarlyLeave;
+        }
+
+        return string.IsNullOrWhiteSpace(item.RawStatus) ? AttendanceStatus.Present : item.RawStatus;
+    }
+
     public async Task<PagedResult<EmployeeCheckinItemDto>> GetEmployeeCheckinsPagedAsync(
         Guid employeeId,
         int pageIndex,
         int pageSize,
+        DateOnly? fromDate = null,
+        DateOnly? toDate = null,
+        string? status = null,
         CancellationToken cancellationToken = default)
     {
-        var query = from r in Context.EmployeeAttendanceRecords.AsNoTracking()
-            join ws in Context.EmployeeWorkSchedules.AsNoTracking() on r.WorkScheduleId equals ws.Id
-            join s in Context.ShiftDefinitions.AsNoTracking() on ws.ShiftId equals s.Id into shifts
-            from s in shifts.DefaultIfEmpty()
-            where ws.EmployeeId == employeeId
-            orderby (r.CheckInAt ?? r.CreatedDate) descending
-            select new EmployeeCheckinItemDto
-            {
-                Id = r.Id,
-                WorkDate = ws.WorkDate,
-                ShiftName = s != null ? s.Name : string.Empty,
-                CheckInAt = r.CheckInAt,
-                CheckOutAt = r.CheckOutAt,
-                CheckInMethod = r.CheckInMethod,
-                CheckOutMethod = r.CheckOutMethod,
-                LateMinutes = r.LateMinutes,
-                EarlyLeaveMinutes = r.EarlyLeaveMinutes,
-                Status = r.Status,
-                Note = r.Note
-            };
+        var query = BuildAttendanceHistoryQuery(
+            employeeId: employeeId,
+            status: status,
+            fromDate: fromDate,
+            toDate: toDate);
 
         var totalCount = await query.LongCountAsync(cancellationToken);
         var items = await query
@@ -252,6 +437,48 @@ public class EmployeeRepository(ApplicationDbContext context) : GenericRepositor
             .Take(pageSize)
             .ToListAsync(cancellationToken);
 
+        foreach (var item in items) EnrichAttendanceItem(item);
+
         return new PagedResult<EmployeeCheckinItemDto>(items, totalCount, pageIndex, pageSize);
+    }
+
+    public async Task<PagedResult<EmployeeCheckinItemDto>> GetAllEmployeeCheckinsPagedAsync(
+        string? search,
+        Guid? employeeId,
+        string? position,
+        string? status,
+        DateOnly? fromDate,
+        DateOnly? toDate,
+        int pageIndex,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var query = BuildAttendanceHistoryQuery(
+            search: search,
+            employeeId: employeeId,
+            position: position,
+            status: status,
+            fromDate: fromDate,
+            toDate: toDate);
+
+        var totalCount = await query.LongCountAsync(cancellationToken);
+        var items = await query
+            .Skip((pageIndex - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        foreach (var item in items) EnrichAttendanceItem(item);
+
+        return new PagedResult<EmployeeCheckinItemDto>(items, totalCount, pageIndex, pageSize);
+    }
+
+    public async Task<EmployeeCheckinItemDto?> GetEmployeeCheckinByIdAsync(
+        Guid attendanceId,
+        CancellationToken cancellationToken = default)
+    {
+        var item = await BuildAttendanceHistoryQuery(attendanceId: attendanceId)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return item is null ? null : EnrichAttendanceItem(item);
     }
 }
