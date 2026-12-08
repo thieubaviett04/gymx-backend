@@ -43,4 +43,14 @@ public class EmployeeAttendanceRecord : EntityAuditBase
         CheckOutMethod = method;
         EarlyLeaveMinutes = earlyLeaveMinutes;
     }
+
+    public void UpdateStatus(string status)
+    {
+        Status = status;
+    }
+
+    public void UpdateNote(string? note)
+    {
+        Note = note;
+    }
 }

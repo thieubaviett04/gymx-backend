@@ -1,6 +1,8 @@
 using GymX.Application.Modules.Employees.DTOs.Response;
 using GymX.Domain.Common.Models;
+using GymX.Domain.Entities.Attendance;
 using GymX.Domain.Entities.Employees;
+using GymX.Domain.Entities.Identity;
 
 namespace GymX.Application.Common.Interfaces.Repositories;
 
@@ -25,5 +27,34 @@ public interface IEmployeeRepository : IGenericRepository<Employee>
         Guid employeeId,
         int pageIndex,
         int pageSize,
+        DateOnly? fromDate = null,
+        DateOnly? toDate = null,
+        string? status = null,
         CancellationToken cancellationToken = default);
+    Task<PagedResult<EmployeeCheckinItemDto>> GetAllEmployeeCheckinsPagedAsync(
+        string? search,
+        Guid? employeeId,
+        string? position,
+        string? status,
+        DateOnly? fromDate,
+        DateOnly? toDate,
+        int pageIndex,
+        int pageSize,
+        CancellationToken cancellationToken = default);
+    Task<EmployeeCheckinItemDto?> GetEmployeeCheckinByIdAsync(
+        Guid attendanceId,
+        CancellationToken cancellationToken = default);
+    Task<List<(Employee Employee, User User, FaceData FaceData)>> GetActiveEmployeesWithFaceAsync(
+        CancellationToken cancellationToken = default);
+    Task<List<(EmployeeWorkSchedule Schedule, ShiftDefinition Shift, EmployeeAttendanceRecord? Record)>> GetApprovedSchedulesWithAttendanceAsync(
+        Guid employeeId,
+        DateOnly workDate,
+        CancellationToken cancellationToken = default);
+    Task<(EmployeeAttendanceRecord Record, EmployeeWorkSchedule Schedule, ShiftDefinition Shift, Employee Employee, User User)?> GetAttendanceRecordDetailForUpdateAsync(
+        Guid attendanceId,
+        CancellationToken cancellationToken = default);
+    Task AddAttendanceRecordAsync(
+        EmployeeAttendanceRecord record,
+        CancellationToken cancellationToken = default);
+    void UpdateAttendanceRecord(EmployeeAttendanceRecord record);
 }

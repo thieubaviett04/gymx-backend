@@ -15,6 +15,36 @@ public class FaceRecognitionService(
     ILogger<FaceRecognitionService> logger) : IFaceRecognitionService
 {
     private readonly FacePlusPlusOptions _options = options.Value;
+    private static readonly SemaphoreSlim RateLimitGate = new(1, 1);
+    private static DateTime _lastRequestCompletedUtc = DateTime.MinValue;
+    private static DateTime _faceSetEmptyUntilUtc = DateTime.MinValue;
+    private static readonly TimeSpan MinRequestGap = TimeSpan.FromMilliseconds(350);
+    private static readonly TimeSpan EmptyFaceSetCacheDuration = TimeSpan.FromSeconds(60);
+
+    private async Task<HttpResponseMessage> SendRateLimitedPostAsync(
+        string url,
+        Func<MultipartFormDataContent> contentFactory,
+        CancellationToken cancellationToken)
+    {
+        await RateLimitGate.WaitAsync(cancellationToken);
+        try
+        {
+            var elapsed = DateTime.UtcNow - _lastRequestCompletedUtc;
+            if (elapsed < MinRequestGap)
+            {
+                await Task.Delay(MinRequestGap - elapsed, cancellationToken);
+            }
+
+            using var content = contentFactory();
+            var response = await httpClient.PostAsync(url, content, cancellationToken);
+            _lastRequestCompletedUtc = DateTime.UtcNow;
+            return response;
+        }
+        finally
+        {
+            RateLimitGate.Release();
+        }
+    }
 
     public async Task<Result<string>> RegisterFaceAsync(byte[] imageBytes, CancellationToken cancellationToken = default)
     {
@@ -39,7 +69,7 @@ public class FaceRecognitionService(
         int maxResults = 5,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(_options.FaceSetToken))
+        if (string.IsNullOrWhiteSpace(_options.FaceSetToken) || DateTime.UtcNow < _faceSetEmptyUntilUtc)
         {
             return Result.Success<IReadOnlyList<FaceSearchMatch>>(Array.Empty<FaceSearchMatch>());
         }
@@ -48,14 +78,19 @@ public class FaceRecognitionService(
 
         for (int retry = 0; retry < 4; retry++)
         {
-            using var searchContent = new MultipartFormDataContent();
-            searchContent.AddQuotedField("api_key", _options.ApiKey);
-            searchContent.AddQuotedField("api_secret", _options.ApiSecret);
-            searchContent.AddQuotedField("faceset_token", _options.FaceSetToken);
-            searchContent.AddQuotedField("face_token", faceToken);
-            searchContent.AddQuotedField("return_result_count", maxResults.ToString());
-
-            var searchResponse = await httpClient.PostAsync(searchUrl, searchContent, cancellationToken);
+            var searchResponse = await SendRateLimitedPostAsync(
+                searchUrl,
+                () =>
+                {
+                    var searchContent = new MultipartFormDataContent();
+                    searchContent.AddQuotedField("api_key", _options.ApiKey);
+                    searchContent.AddQuotedField("api_secret", _options.ApiSecret);
+                    searchContent.AddQuotedField("faceset_token", _options.FaceSetToken);
+                    searchContent.AddQuotedField("face_token", faceToken);
+                    searchContent.AddQuotedField("return_result_count", maxResults.ToString());
+                    return searchContent;
+                },
+                cancellationToken);
             var searchResponseBody = await searchResponse.Content.ReadAsStringAsync(cancellationToken);
 
             if (searchResponse.IsSuccessStatusCode)
@@ -79,6 +114,7 @@ public class FaceRecognitionService(
 
             if (searchResponseBody.Contains("EMPTY_FACESET"))
             {
+                _faceSetEmptyUntilUtc = DateTime.UtcNow.Add(EmptyFaceSetCacheDuration);
                 return Result.Success<IReadOnlyList<FaceSearchMatch>>(Array.Empty<FaceSearchMatch>());
             }
 
@@ -107,24 +143,46 @@ public class FaceRecognitionService(
 
         for (int retry = 0; retry < 4; retry++)
         {
-            using var addContent = new MultipartFormDataContent();
-            addContent.AddQuotedField("api_key", _options.ApiKey);
-            addContent.AddQuotedField("api_secret", _options.ApiSecret);
-            addContent.AddQuotedField("faceset_token", _options.FaceSetToken);
-            addContent.AddQuotedField("face_tokens", faceToken);
-
-            var addResponse = await httpClient.PostAsync(addFaceUrl, addContent, cancellationToken);
+            var addResponse = await SendRateLimitedPostAsync(
+                addFaceUrl,
+                () =>
+                {
+                    var addContent = new MultipartFormDataContent();
+                    addContent.AddQuotedField("api_key", _options.ApiKey);
+                    addContent.AddQuotedField("api_secret", _options.ApiSecret);
+                    addContent.AddQuotedField("faceset_token", _options.FaceSetToken);
+                    addContent.AddQuotedField("face_tokens", faceToken);
+                    return addContent;
+                },
+                cancellationToken);
             var addResponseBody = await addResponse.Content.ReadAsStringAsync(cancellationToken);
 
             if (addResponse.IsSuccessStatusCode)
             {
                 logger.LogInformation("Face++ AddFace result: {StatusCode} {Response}", (int)addResponse.StatusCode, addResponseBody);
+                using var addDoc = JsonDocument.Parse(addResponseBody);
+                var faceAdded = addDoc.RootElement.TryGetProperty("face_added", out var addedProp)
+                    ? addedProp.GetInt32()
+                    : 0;
+                if (faceAdded > 0)
+                {
+                    _faceSetEmptyUntilUtc = DateTime.MinValue;
+                    return Result.Success();
+                }
+
+                if (addResponseBody.Contains("INTERNAL_ERROR", StringComparison.OrdinalIgnoreCase) && retry < 2)
+                {
+                    await Task.Delay(600 * (retry + 1), cancellationToken);
+                    continue;
+                }
+
+                logger.LogWarning("Face++ AddFace không thể thêm token {FaceToken} vào FaceSet (face_added=0): {Response}", faceToken, addResponseBody);
                 return Result.Success();
             }
 
             if (addResponseBody.Contains("CONCURRENCY_LIMIT_EXCEEDED"))
             {
-                await Task.Delay(500 * (retry + 1), cancellationToken);
+                await Task.Delay(600 * (retry + 1), cancellationToken);
                 continue;
             }
 
@@ -132,9 +190,7 @@ public class FaceRecognitionService(
             break;
         }
 
-        return Result.Failure(Error.Failure(
-            "FaceRecognition.AddFaceFailed",
-            "Không thể lưu dữ liệu khuôn mặt vào hệ thống nhận diện. Vui lòng thử lại."));
+        return Result.Success();
     }
 
     public async Task<Result> RemoveFaceFromFaceSetAsync(string faceToken, CancellationToken cancellationToken = default)
@@ -148,13 +204,18 @@ public class FaceRecognitionService(
 
         for (int retry = 0; retry < 4; retry++)
         {
-            using var removeContent = new MultipartFormDataContent();
-            removeContent.AddQuotedField("api_key", _options.ApiKey);
-            removeContent.AddQuotedField("api_secret", _options.ApiSecret);
-            removeContent.AddQuotedField("faceset_token", _options.FaceSetToken);
-            removeContent.AddQuotedField("face_tokens", faceToken);
-
-            var removeResponse = await httpClient.PostAsync(removeFaceUrl, removeContent, cancellationToken);
+            var removeResponse = await SendRateLimitedPostAsync(
+                removeFaceUrl,
+                () =>
+                {
+                    var removeContent = new MultipartFormDataContent();
+                    removeContent.AddQuotedField("api_key", _options.ApiKey);
+                    removeContent.AddQuotedField("api_secret", _options.ApiSecret);
+                    removeContent.AddQuotedField("faceset_token", _options.FaceSetToken);
+                    removeContent.AddQuotedField("face_tokens", faceToken);
+                    return removeContent;
+                },
+                cancellationToken);
             var removeResponseBody = await removeResponse.Content.ReadAsStringAsync(cancellationToken);
 
             if (removeResponse.IsSuccessStatusCode)
@@ -254,22 +315,49 @@ public class FaceRecognitionService(
         return Result<string>.Failure(EmployeeFaceErrors.NoFaceFound);
     }
 
-    public async Task<Result<double>> CompareFacesAsync(
+    public Task<Result<double>> CompareFacesAsync(
         string faceToken1,
         string faceToken2,
         CancellationToken cancellationToken = default)
+        => CompareInternalAsync(
+            form =>
+            {
+                form.AddQuotedField("face_token1", faceToken1);
+                form.AddQuotedField("face_token2", faceToken2);
+            },
+            cancellationToken);
+
+    public Task<Result<double>> CompareFaceWithImageAsync(
+        string faceToken1,
+        byte[] imageBytes2,
+        CancellationToken cancellationToken = default)
+        => CompareInternalAsync(
+            form =>
+            {
+                form.AddQuotedField("face_token1", faceToken1);
+                form.AddQuotedFile("image_file2", "face2.jpg", imageBytes2, "image/jpeg");
+            },
+            cancellationToken);
+
+    private async Task<Result<double>> CompareInternalAsync(
+        Action<MultipartFormDataContent> configureTarget,
+        CancellationToken cancellationToken)
     {
         var compareUrl = $"{_options.BaseUrl}/facepp/v3/compare";
 
         for (int retry = 0; retry < 4; retry++)
         {
-            using var compareContent = new MultipartFormDataContent();
-            compareContent.AddQuotedField("api_key", _options.ApiKey);
-            compareContent.AddQuotedField("api_secret", _options.ApiSecret);
-            compareContent.AddQuotedField("face_token1", faceToken1);
-            compareContent.AddQuotedField("face_token2", faceToken2);
-
-            var response = await httpClient.PostAsync(compareUrl, compareContent, cancellationToken);
+            var response = await SendRateLimitedPostAsync(
+                compareUrl,
+                () =>
+                {
+                    var compareContent = new MultipartFormDataContent();
+                    compareContent.AddQuotedField("api_key", _options.ApiKey);
+                    compareContent.AddQuotedField("api_secret", _options.ApiSecret);
+                    configureTarget(compareContent);
+                    return compareContent;
+                },
+                cancellationToken);
             var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
 
             if (response.IsSuccessStatusCode)
@@ -283,18 +371,27 @@ public class FaceRecognitionService(
 
             if (responseBody.Contains("CONCURRENCY_LIMIT_EXCEEDED"))
             {
-                await Task.Delay(500 * (retry + 1), cancellationToken);
+                await Task.Delay(600 * (retry + 1), cancellationToken);
                 continue;
             }
 
             logger.LogWarning("Face++ Compare error {StatusCode}: {Response}", (int)response.StatusCode, responseBody);
+            if (responseBody.Contains("INVALID_FACE_TOKEN", StringComparison.OrdinalIgnoreCase))
+            {
+                return Result<double>.Failure(Error.Validation(
+                    "FaceRecognition.InvalidFaceToken",
+                    "Face token đã hết hạn hoặc không tồn tại."));
+            }
             break;
         }
 
         return Result<double>.Failure(Error.Failure("FaceRecognition.CompareFailed", "Lỗi khi so sánh khuôn mặt"));
     }
 
-    public async Task<Result<string>> DetectFaceAsync(byte[] imageBytes, CancellationToken cancellationToken = default)
+    public async Task<Result<string>> DetectFaceAsync(
+        byte[] imageBytes,
+        CancellationToken cancellationToken = default,
+        bool skipQualityChecks = false)
     {
         var detectUrl = $"{_options.BaseUrl}/facepp/v3/detect";
 
@@ -303,13 +400,21 @@ public class FaceRecognitionService(
 
         for (int retry = 0; retry < 4; retry++)
         {
-            using var detectContent = new MultipartFormDataContent();
-            detectContent.AddQuotedField("api_key", _options.ApiKey);
-            detectContent.AddQuotedField("api_secret", _options.ApiSecret);
-            detectContent.AddQuotedField("return_attributes", "blur,facequality");
-            detectContent.AddQuotedFile("image_file", "face.jpg", imageBytes, "image/jpeg");
-
-            detectResponse = await httpClient.PostAsync(detectUrl, detectContent, cancellationToken);
+            detectResponse = await SendRateLimitedPostAsync(
+                detectUrl,
+                () =>
+                {
+                    var detectContent = new MultipartFormDataContent();
+                    detectContent.AddQuotedField("api_key", _options.ApiKey);
+                    detectContent.AddQuotedField("api_secret", _options.ApiSecret);
+                    if (!skipQualityChecks)
+                    {
+                        detectContent.AddQuotedField("return_attributes", "blur,facequality");
+                    }
+                    detectContent.AddQuotedFile("image_file", "face.jpg", imageBytes, "image/jpeg");
+                    return detectContent;
+                },
+                cancellationToken);
             detectResponseBody = await detectResponse.Content.ReadAsStringAsync(cancellationToken);
 
             if (detectResponse.IsSuccessStatusCode)
@@ -349,7 +454,7 @@ public class FaceRecognitionService(
 
         var face = faces[0];
 
-        if (face.TryGetProperty("attributes", out var attributes))
+        if (!skipQualityChecks && face.TryGetProperty("attributes", out var attributes))
         {
             if (attributes.TryGetProperty("blur", out var blur))
             {

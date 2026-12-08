@@ -1,3 +1,4 @@
+using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Employees.DTOs.Response;
@@ -43,69 +44,36 @@ public class RegisterEmployeeFaceCommandHandler(
 
         var faceToken = detectResult.Value;
 
-        var otherActiveFaces = (await faceDataRepository.GetAllAsync(cancellationToken))
-            .Where(f => f.Status == "ACTIVE" && f.UserId != employee.UserId && !string.IsNullOrWhiteSpace(f.ExternalFaceId))
-            .ToList();
-
-        var otherFaceByToken = otherActiveFaces
-            .GroupBy(f => f.ExternalFaceId!)
-            .ToDictionary(g => g.Key, g => g.First());
-
-        var checkedTokens = new HashSet<string>();
-
-        var searchResult = await faceRecognitionService.SearchFacesInFaceSetAsync(faceToken, 5, cancellationToken);
-        if (searchResult.IsSuccess)
+        var duplicateCheck = await FaceEnrollmentHelper.EnsureNoDuplicateFaceAsync(
+            faceToken,
+            employee.UserId,
+            faceDataRepository,
+            faceRecognitionService,
+            employeeRepository,
+            memberRepository,
+            userRepository,
+            unitOfWork,
+            cancellationToken);
+        if (duplicateCheck.IsFailure)
         {
-            foreach (var match in searchResult.Value)
-            {
-                checkedTokens.Add(match.FaceToken);
-                if (match.Confidence >= 75.0 && otherFaceByToken.TryGetValue(match.FaceToken, out var matchedOtherFace))
-                {
-                    var ownerInfo = await ResolveConflictOwnerInfoAsync(matchedOtherFace.UserId, cancellationToken);
-                    return Result.Failure<EmployeeFaceDetailDto>(Error.Conflict(
-                        "FaceRecognition.FaceAlreadyEnrolledToAnother",
-                        $"Khuôn mặt đã đăng ký cho {ownerInfo}."));
-                }
-            }
+            return Result.Failure<EmployeeFaceDetailDto>(duplicateCheck.Error);
         }
 
-        foreach (var otherFace in otherActiveFaces)
-        {
-            if (checkedTokens.Contains(otherFace.ExternalFaceId!))
-            {
-                continue;
-            }
-
-            var compareResult = await faceRecognitionService.CompareFacesAsync(faceToken, otherFace.ExternalFaceId!, cancellationToken);
-            if (compareResult.IsSuccess && compareResult.Value >= 75.0)
-            {
-                var ownerInfo = await ResolveConflictOwnerInfoAsync(otherFace.UserId, cancellationToken);
-                return Result.Failure<EmployeeFaceDetailDto>(Error.Conflict(
-                    "FaceRecognition.FaceAlreadyEnrolledToAnother",
-                    $"Khuôn mặt đã đăng ký cho {ownerInfo}."));
-            }
-
-            await Task.Delay(350, cancellationToken);
-        }
-
-        var addResult = await faceRecognitionService.AddFaceToFaceSetAsync(faceToken, cancellationToken);
-        if (addResult.IsFailure)
-        {
-            return Result.Failure<EmployeeFaceDetailDto>(addResult.Error);
-        }
+        await faceRecognitionService.AddFaceToFaceSetAsync(faceToken, cancellationToken);
 
         Guid? enrolledBy = Guid.TryParse(currentUserService.UserId, out var adminId) ? adminId : null;
+        var encodedTemplate = FaceEnrollmentHelper.EncodeFaceTemplate(command.ImageBytes);
 
         var faceData = await faceDataRepository.GetByUserIdAsync(employee.UserId, cancellationToken);
         string? oldToken = faceData?.ExternalFaceId;
         if (faceData is not null)
         {
-            faceData.Reenroll(faceToken, faceToken, enrolledBy);
+            faceData.Reenroll(faceToken, encodedTemplate, enrolledBy);
             faceDataRepository.Update(faceData);
         }
         else
         {
-            faceData = FaceData.Create(employee.UserId, faceToken, faceToken, enrolledBy);
+            faceData = FaceData.Create(employee.UserId, faceToken, encodedTemplate, enrolledBy);
             await faceDataRepository.AddAsync(faceData, cancellationToken);
         }
 
@@ -147,18 +115,5 @@ public class RegisterEmployeeFaceCommandHandler(
             cancellationToken: cancellationToken);
 
         return Result.Success(dto);
-    }
-
-    private async Task<string> ResolveConflictOwnerInfoAsync(Guid userId, CancellationToken cancellationToken)
-    {
-        var conflictingEmployee = await employeeRepository.GetByUserIdAsync(userId, cancellationToken);
-        var conflictingMember = await memberRepository.GetByUserIdAsync(userId, cancellationToken);
-        var conflictingUser = await userRepository.GetByIdAsync(userId, cancellationToken);
-
-        return conflictingEmployee is not null
-            ? $"{conflictingEmployee.EmployeeCode} - {conflictingUser?.FullName ?? ""}"
-            : conflictingMember is not null
-                ? $"{conflictingMember.MemberCode} - {conflictingUser?.FullName ?? ""}"
-                : conflictingUser?.FullName ?? "khác";
     }
 }

@@ -339,6 +339,63 @@ public static class FinanceSeeder
             await context.SaveChangesAsync();
         }
 
+        // Đảm bảo luôn có ít nhất 1 bản ghi đã check-in nhưng chưa check-out trong ngày hôm nay để test chấm công tay
+        var hasMissingCheckoutToday = await (
+            from a in context.EmployeeAttendanceRecords
+            join s in context.EmployeeWorkSchedules on a.WorkScheduleId equals s.Id
+            where s.WorkDate == todayVn && a.CheckInAt != null && a.CheckOutAt == null
+            select a.Id
+        ).AnyAsync();
+
+        if (!hasMissingCheckoutToday && employees.Count > 0)
+        {
+            var openCandidate = await (
+                from s in context.EmployeeWorkSchedules
+                where s.WorkDate == todayVn
+                    && s.Status == ScheduleStatus.Approved
+                    && !context.EmployeeAttendanceRecords.Any(a => a.WorkScheduleId == s.Id)
+                select s
+            ).FirstOrDefaultAsync();
+
+            if (openCandidate is null)
+            {
+                foreach (var emp in employees)
+                {
+                    var hasAfternoonToday = await context.EmployeeWorkSchedules
+                        .AnyAsync(s => s.EmployeeId == emp.Id && s.ShiftId == afternoon.Id && s.WorkDate == todayVn);
+                    if (!hasAfternoonToday)
+                    {
+                        openCandidate = EmployeeWorkSchedule.CreateApproved(
+                            emp.Id,
+                            afternoon.Id,
+                            todayVn,
+                            adminId,
+                            "Ca trực đang làm việc (chưa check-out)");
+                        await context.EmployeeWorkSchedules.AddAsync(openCandidate);
+                        await context.SaveChangesAsync();
+                        break;
+                    }
+                }
+            }
+
+            if (openCandidate is not null)
+            {
+                var targetShift = openCandidate.ShiftId == morning.Id ? morning : afternoon;
+                var sampleCheckInUtc = todayVn
+                    .ToDateTime(targetShift.StartTime.AddMinutes(-5), DateTimeKind.Utc)
+                    .AddHours(-7);
+
+                var missingCheckoutRecord = EmployeeAttendanceRecord.Create(
+                    openCandidate.Id,
+                    AttendanceStatus.MissingCheckOut,
+                    "Nhân viên đã vào ca nhưng chưa ghi nhận check-out");
+                missingCheckoutRecord.MarkCheckIn(sampleCheckInUtc, AttendanceMethod.FaceRecognition, 0);
+
+                await context.EmployeeAttendanceRecords.AddAsync(missingCheckoutRecord);
+                await context.SaveChangesAsync();
+            }
+        }
+
         foreach (var emp in employees.Where(e => e.Position == "TRAINER"))
         {
             var trainerEntity = await context.Trainers.FirstOrDefaultAsync(t => t.EmployeeId == emp.Id);
