@@ -2,7 +2,9 @@ using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Employees.DTOs.Response;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
+using GymX.Domain.Entities.Attendance;
 using GymX.Domain.Entities.Employees;
+using GymX.Domain.Entities.Identity;
 using GymX.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -322,8 +324,10 @@ public class EmployeeRepository(ApplicationDbContext context) : GenericRepositor
         }
 
         return query
-            .OrderByDescending(x => x.ws.WorkDate)
-            .ThenByDescending(x => x.r.CheckInAt ?? x.r.CreatedDate)
+            .OrderByDescending(x => x.r.CheckOutAt.HasValue || x.r.CheckInAt.HasValue)
+            .ThenByDescending(x => x.r.LastModifiedDate ?? x.r.CreatedDate)
+            .ThenByDescending(x => x.ws.WorkDate)
+            .ThenByDescending(x => x.r.CheckOutAt ?? x.r.CheckInAt ?? x.r.CreatedDate)
             .Select(x => new EmployeeCheckinItemDto
             {
                 Id = x.r.Id,
@@ -480,5 +484,70 @@ public class EmployeeRepository(ApplicationDbContext context) : GenericRepositor
             .FirstOrDefaultAsync(cancellationToken);
 
         return item is null ? null : EnrichAttendanceItem(item);
+    }
+
+    public async Task<List<(Employee Employee, User User, FaceData FaceData)>> GetActiveEmployeesWithFaceAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var rows = await (from f in Context.FaceData
+            join e in Context.Employees.AsNoTracking() on f.UserId equals e.UserId
+            join u in Context.Users.AsNoTracking() on e.UserId equals u.Id
+            where f.Status == "ACTIVE"
+                && (!string.IsNullOrWhiteSpace(f.ExternalFaceId) || !string.IsNullOrWhiteSpace(f.FaceTemplate))
+                && !e.IsDeleted
+                && e.EmploymentStatus == EmployeeStatus.Active
+            select new { Employee = e, User = u, FaceData = f })
+            .ToListAsync(cancellationToken);
+
+        return rows.Select(r => (r.Employee, r.User, r.FaceData)).ToList();
+    }
+
+    public async Task<List<(EmployeeWorkSchedule Schedule, ShiftDefinition Shift, EmployeeAttendanceRecord? Record)>> GetApprovedSchedulesWithAttendanceAsync(
+        Guid employeeId,
+        DateOnly workDate,
+        CancellationToken cancellationToken = default)
+    {
+        var rows = await (from ws in Context.EmployeeWorkSchedules.AsNoTracking()
+            join s in Context.ShiftDefinitions.AsNoTracking() on ws.ShiftId equals s.Id
+            join r in Context.EmployeeAttendanceRecords on ws.Id equals r.WorkScheduleId into recs
+            from r in recs.DefaultIfEmpty()
+            where ws.EmployeeId == employeeId
+                && ws.WorkDate == workDate
+                && ws.Status == ScheduleStatus.Approved
+            orderby s.StartTime
+            select new { Schedule = ws, Shift = s, Record = r })
+            .ToListAsync(cancellationToken);
+
+        return rows.Select(x => (x.Schedule, x.Shift, (EmployeeAttendanceRecord?)x.Record)).ToList();
+    }
+
+    public async Task<(EmployeeAttendanceRecord Record, EmployeeWorkSchedule Schedule, ShiftDefinition Shift, Employee Employee, User User)?> GetAttendanceRecordDetailForUpdateAsync(
+        Guid attendanceId,
+        CancellationToken cancellationToken = default)
+    {
+        var row = await (from r in Context.EmployeeAttendanceRecords
+            join ws in Context.EmployeeWorkSchedules.AsNoTracking() on r.WorkScheduleId equals ws.Id
+            join s in Context.ShiftDefinitions.AsNoTracking() on ws.ShiftId equals s.Id
+            join emp in Context.Employees.AsNoTracking() on ws.EmployeeId equals emp.Id
+            join u in Context.Users.AsNoTracking() on emp.UserId equals u.Id
+            where r.Id == attendanceId
+            select new { Record = r, Schedule = ws, Shift = s, Employee = emp, User = u })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return row is null
+            ? null
+            : (row.Record, row.Schedule, row.Shift, row.Employee, row.User);
+    }
+
+    public async Task AddAttendanceRecordAsync(
+        EmployeeAttendanceRecord record,
+        CancellationToken cancellationToken = default)
+    {
+        await Context.EmployeeAttendanceRecords.AddAsync(record, cancellationToken);
+    }
+
+    public void UpdateAttendanceRecord(EmployeeAttendanceRecord record)
+    {
+        Context.EmployeeAttendanceRecords.Update(record);
     }
 }

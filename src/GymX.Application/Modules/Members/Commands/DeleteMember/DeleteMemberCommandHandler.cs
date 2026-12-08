@@ -8,6 +8,8 @@ namespace GymX.Application.Modules.Members.Commands.DeleteMember;
 public class DeleteMemberCommandHandler(
     IMemberRepository memberRepository,
     IUserRepository userRepository,
+    IFaceDataRepository faceDataRepository,
+    IFaceRecognitionService faceRecognitionService,
     INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<DeleteMemberCommand, Result>
@@ -40,7 +42,21 @@ public class DeleteMemberCommandHandler(
             userRepository.Delete(user);
         }
 
+        string? oldFaceToken = null;
+        var faceData = await faceDataRepository.GetByUserIdAsync(member.UserId, cancellationToken);
+        if (faceData is not null && faceData.Status == GymX.Domain.Constants.Identity.FaceDataStatus.Active)
+        {
+            oldFaceToken = faceData.ExternalFaceId;
+            faceData.Deactivate();
+            faceDataRepository.Update(faceData);
+        }
+
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        if (!string.IsNullOrWhiteSpace(oldFaceToken))
+        {
+            await faceRecognitionService.RemoveFaceFromFaceSetAsync(oldFaceToken, cancellationToken);
+        }
 
         await notificationService.NotifyActivityAsync(
             "Xóa hồ sơ hội viên",

@@ -38,6 +38,11 @@ public class FaceData : EntityAuditBase
         EnrolledAt = DateTime.UtcNow;
     }
 
+    public void RefreshExternalFaceToken(string newExternalFaceId)
+    {
+        ExternalFaceId = newExternalFaceId;
+    }
+
     public void Deactivate()
     {
         Status = FaceDataStatus.Inactive;

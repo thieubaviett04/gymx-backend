@@ -1,3 +1,4 @@
+using GymX.Application.Modules.Employees.Commands.AttendanceCheck;
 using GymX.Application.Modules.Employees.Commands.ChangeEmployeeStatus;
 using GymX.Application.Modules.Employees.Commands.CreateEmployee;
 using GymX.Application.Modules.Employees.Commands.DeleteEmployee;
@@ -197,6 +198,98 @@ public class EmployeesController(ISender sender) : ControllerBase
         return result.Error.Code switch
         {
             "Employee.NotFound" => NotFound(new { error = result.Error }),
+            _ => BadRequest(new { error = result.Error })
+        };
+    }
+
+    [HttpPost("attendance/face-scan")]
+    [Authorize(Policy = PolicyNames.RequireAdmin)]
+    [RequestSizeLimit(5 * 1024 * 1024)]
+    public async Task<IActionResult> FaceScanAttendance(
+        IFormFile? file,
+        CancellationToken cancellationToken = default)
+    {
+        if (file is null || file.Length == 0)
+        {
+            return BadRequest(new { error = new { code = "Attendance.InvalidImage", description = "Vui lòng chụp ảnh khuôn mặt để chấm công." } });
+        }
+
+        var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+        if (ext is not (".jpg" or ".jpeg" or ".png" or ".webp"))
+        {
+            return BadRequest(new { error = new { code = "Attendance.InvalidImageFormat", description = "Định dạng ảnh không hợp lệ." } });
+        }
+
+        if (file.Length > 5 * 1024 * 1024)
+        {
+            return BadRequest(new { error = new { code = "Attendance.FileTooLarge", description = "Dung lượng ảnh vượt quá 5MB." } });
+        }
+
+        using var ms = new MemoryStream();
+        await file.CopyToAsync(ms, cancellationToken);
+        var result = await sender.Send(new FaceCheckAttendanceCommand(ms.ToArray()), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value, message = result.Value.Message });
+        }
+
+        return result.Error.Code switch
+        {
+            "Auth.Unauthorized" => Unauthorized(new { error = result.Error }),
+            "Attendance.NoEnrolledEmployees" or "Attendance.FaceNotMatched" => NotFound(new { error = result.Error }),
+            "Attendance.AlreadyCompletedToday" => Conflict(new { error = result.Error }),
+            _ => BadRequest(new { error = result.Error })
+        };
+    }
+
+    public record ManualCheckAttendanceRequest(string? Note = null);
+    public record ManualCheckOutRecordRequest(DateTime? CheckOutAt = null, string? Note = null);
+
+    [HttpPost("checkins/{attendanceId:guid}/manual-checkout")]
+    [Authorize(Policy = PolicyNames.RequireAdmin)]
+    public async Task<IActionResult> ManualCheckOutRecord(
+        [FromRoute] Guid attendanceId,
+        [FromBody] ManualCheckOutRecordRequest? request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(
+            new ManualCheckOutRecordCommand(attendanceId, request?.CheckOutAt, request?.Note),
+            cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value, message = result.Value.Message });
+        }
+
+        return result.Error.Code switch
+        {
+            "Auth.Unauthorized" => Unauthorized(new { error = result.Error }),
+            "Attendance.NotFound" => NotFound(new { error = result.Error }),
+            "Attendance.AlreadyCheckedOut" => Conflict(new { error = result.Error }),
+            _ => BadRequest(new { error = result.Error })
+        };
+    }
+
+    [HttpPost("{id:guid}/attendance/manual-check")]
+    [Authorize(Policy = PolicyNames.RequireAdmin)]
+    public async Task<IActionResult> ManualCheckAttendance(
+        [FromRoute] Guid id,
+        [FromBody] ManualCheckAttendanceRequest? request,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(new ManualCheckAttendanceCommand(id, request?.Note), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value, message = result.Value.Message });
+        }
+
+        return result.Error.Code switch
+        {
+            "Auth.Unauthorized" => Unauthorized(new { error = result.Error }),
+            "Employee.NotFound" => NotFound(new { error = result.Error }),
+            "Attendance.AlreadyCompletedToday" => Conflict(new { error = result.Error }),
             _ => BadRequest(new { error = result.Error })
         };
     }
