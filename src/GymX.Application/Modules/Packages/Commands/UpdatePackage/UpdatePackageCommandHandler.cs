@@ -1,3 +1,4 @@
+using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Packages.DTOs.Response;
@@ -10,6 +11,7 @@ namespace GymX.Application.Modules.Packages.Commands.UpdatePackage;
 public class UpdatePackageCommandHandler(
     IPackageRepository packageRepository,
     IPackageCategoryRepository packageCategoryRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<UpdatePackageCommand, Result<PackageDetailDto>>
 {
@@ -75,6 +77,12 @@ public class UpdatePackageCommandHandler(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var detail = await packageRepository.GetPackageDetailByIdAsync(package.Id, cancellationToken);
+        await notificationService.NotifyActivityAsync(
+            "Cập nhật gói tập",
+            $"đã cập nhật gói tập {package.Name} ({package.PackageCode} - {NotificationFormatter.Currency(package.Price)}).",
+            GymX.Domain.Constants.NotificationType.System,
+            cancellationToken: cancellationToken);
+
         return Result.Success(detail!);
     }
 }

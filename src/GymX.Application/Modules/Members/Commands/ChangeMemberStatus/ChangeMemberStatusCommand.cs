@@ -1,3 +1,4 @@
+using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Domain.Common.Models;
@@ -10,6 +11,7 @@ public record ChangeMemberStatusCommand(Guid MemberId, string Status) : IRequest
 
 public class ChangeMemberStatusCommandHandler(
     IMemberRepository memberRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<ChangeMemberStatusCommand, Result<bool>>
 {
@@ -29,6 +31,13 @@ public class ChangeMemberStatusCommandHandler(
 
         member.ChangeStatus(upper);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await notificationService.NotifyActivityAsync(
+            "Đổi trạng thái hội viên",
+            $"đã chuyển trạng thái hội viên {member.MemberCode} sang {NotificationFormatter.Status(upper)}.",
+            NotificationType.System,
+            cancellationToken: cancellationToken);
+
         return Result.Success(true);
     }
 }

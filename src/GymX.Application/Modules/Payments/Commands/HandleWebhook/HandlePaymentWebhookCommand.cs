@@ -1,4 +1,5 @@
 using System.Text.Json;
+using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Members.Commands.ContractTickets;
@@ -24,6 +25,7 @@ public class HandlePaymentWebhookCommandHandler(
     IDayTicketRepository dayTicketRepository,
     IUnitOfWork unitOfWork,
     IPaymentNotifier paymentNotifier,
+    INotificationService notificationService,
     ILogger<HandlePaymentWebhookCommandHandler> logger,
     IGenericRepository<MemberPackageFreezeHistory>? freezeHistoryRepository = null,
     IGenericRepository<MemberPackageRenewalHistory>? renewalHistoryRepository = null,
@@ -95,6 +97,11 @@ public class HandlePaymentWebhookCommandHandler(
         if (request.Success)
         {
             await paymentNotifier.NotifyPaymentSuccessAsync(request.OrderCode, notificationPayload, cancellationToken);
+            await notificationService.SendToAdminsAsync(
+                "Thanh toán VietQR thành công",
+                $"Hệ thống đã xác nhận thanh toán chuyển khoản VietQR {NotificationFormatter.Currency(invoice.TotalAmount)} cho hóa đơn {invoice.InvoiceNumber} (Mã GD: {request.OrderCode}).",
+                NotificationType.Payment,
+                cancellationToken);
         }
         else
         {

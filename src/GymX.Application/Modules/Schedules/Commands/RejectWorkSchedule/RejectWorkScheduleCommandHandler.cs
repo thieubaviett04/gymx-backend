@@ -9,6 +9,8 @@ namespace GymX.Application.Modules.Schedules.Commands.RejectWorkSchedule;
 
 public class RejectWorkScheduleCommandHandler(
     IWorkScheduleRepository workScheduleRepository,
+    IEmployeeRepository employeeRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<RejectWorkScheduleCommand, Result<WorkScheduleStatusDto>>
 {
@@ -49,7 +51,8 @@ public class RejectWorkScheduleCommandHandler(
                 Error.Conflict("Schedule.PastDate", "Không thể hủy duyệt ca làm việc ở ngày trong quá khứ."));
         }
 
-        if (schedule.Status == ScheduleStatus.Approved)
+        var wasApproved = schedule.Status == ScheduleStatus.Approved;
+        if (wasApproved)
         {
             schedule.Cancel(command.RejectedBy, command.Reason);
         }
@@ -58,6 +61,16 @@ public class RejectWorkScheduleCommandHandler(
             schedule.Reject(command.RejectedBy, command.Reason);
         }
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        var employee = await employeeRepository.GetByIdAsync(schedule.EmployeeId, cancellationToken);
+        var reasonSuffix = string.IsNullOrWhiteSpace(command.Reason) ? string.Empty : $" (Lý do: {command.Reason.Trim()})";
+        var employeeTarget = employee is not null ? $"nhân viên {employee.EmployeeCode}" : "nhân sự";
+        await notificationService.NotifyActivityAsync(
+            wasApproved ? "Hủy duyệt ca làm việc" : "Từ chối ca làm việc",
+            $"{(wasApproved ? "đã hủy duyệt" : "đã từ chối")} ca làm ngày {schedule.WorkDate:dd/MM/yyyy} của {employeeTarget}{reasonSuffix}.",
+            NotificationType.Schedule,
+            additionalRecipientUserIds: employee is not null ? [employee.UserId] : null,
+            cancellationToken: cancellationToken);
 
         return Result.Success(new WorkScheduleStatusDto
         {

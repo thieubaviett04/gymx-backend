@@ -1,3 +1,4 @@
+using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Payments.DTOs;
@@ -21,6 +22,7 @@ public class CreateInvoiceCommandHandler(
     IInvoiceRepository invoiceRepository,
     IPaymentService paymentService,
     ICurrentUserService currentUserService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork) : IRequestHandler<CreateInvoiceCommand, Result<CreatePaymentResponse>>
 {
     public async Task<Result<CreatePaymentResponse>> Handle(CreateInvoiceCommand request, CancellationToken cancellationToken)
@@ -76,6 +78,12 @@ public class CreateInvoiceCommandHandler(
             await invoiceRepository.AddPaymentAsync(payment, cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }, cancellationToken);
+
+        await notificationService.NotifyActivityAsync(
+            "Giao dịch thanh toán mới",
+            $"đã tạo hóa đơn thanh toán {invoiceNumber} ({NotificationFormatter.Currency(request.Amount)}).",
+            NotificationType.Payment,
+            cancellationToken: cancellationToken);
 
         return Result<CreatePaymentResponse>.Success(paymentResult.Value);
     }

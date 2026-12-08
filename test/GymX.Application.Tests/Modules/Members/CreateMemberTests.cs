@@ -191,6 +191,12 @@ public class CreateMemberTests
         public Task<User?> GetUserWithRolesByIdAsync(Guid userId, CancellationToken cancellationToken = default)
             => Task.FromResult(Users.FirstOrDefault(u => u.Id == userId));
 
+        public Task<IReadOnlyList<Guid>> GetActiveUserIdsByRoleAsync(string roleCode, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<Guid>>([]);
+
+        public Task<(string FullName, List<string> Roles)?> GetActorSummaryAsync(Guid userId, CancellationToken cancellationToken = default)
+            => Task.FromResult<(string FullName, List<string> Roles)?>(null);
+
         public Task<User?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
             => Task.FromResult(Users.FirstOrDefault(u => u.Id == id));
 

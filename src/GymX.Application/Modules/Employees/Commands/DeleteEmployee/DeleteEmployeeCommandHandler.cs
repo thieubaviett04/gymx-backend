@@ -8,6 +8,7 @@ namespace GymX.Application.Modules.Employees.Commands.DeleteEmployee;
 public class DeleteEmployeeCommandHandler(
     IEmployeeRepository employeeRepository,
     IUserRepository userRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<DeleteEmployeeCommand, Result<bool>>
 {
@@ -33,6 +34,13 @@ public class DeleteEmployeeCommandHandler(
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await notificationService.NotifyActivityAsync(
+            "Xóa hồ sơ nhân viên",
+            $"Đã xóa nhân viên {employee.EmployeeCode} ({user?.FullName ?? string.Empty}).",
+            GymX.Domain.Constants.NotificationType.System,
+            cancellationToken: cancellationToken);
+
         return Result.Success(true);
     }
 }

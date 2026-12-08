@@ -1,3 +1,4 @@
+using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Kpis.DTOs.Response;
@@ -10,6 +11,7 @@ namespace GymX.Application.Modules.Kpis.Commands.CreateKpiTemplate;
 
 public sealed class CreateKpiTemplateCommandHandler(
     IKpiTemplateRepository repository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork) : IRequestHandler<CreateKpiTemplateCommand, Result<KpiTemplateDto>>
 {
     public async Task<Result<KpiTemplateDto>> Handle(CreateKpiTemplateCommand command, CancellationToken cancellationToken)
@@ -32,6 +34,12 @@ public sealed class CreateKpiTemplateCommandHandler(
 
         await repository.AddAsync(template, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await notificationService.NotifyActivityAsync(
+            "Thêm mẫu KPI mới",
+            $"đã tạo mẫu KPI '{template.Name}' ({NotificationFormatter.RoleOrPosition(template.TargetRole)}).",
+            GymX.Domain.Constants.NotificationType.Payroll,
+            cancellationToken: cancellationToken);
 
         return Result.Success(new KpiTemplateDto(
             template.Id,

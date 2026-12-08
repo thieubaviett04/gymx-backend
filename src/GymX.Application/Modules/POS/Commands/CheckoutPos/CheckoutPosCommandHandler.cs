@@ -1,4 +1,5 @@
 using System.Text.Json;
+using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Members.Helpers;
@@ -21,6 +22,7 @@ public sealed class CheckoutPosCommandHandler(
     IUserRepository userRepository,
     IPaymentService paymentService,
     ICurrentUserService currentUserService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork) : IRequestHandler<CheckoutPosCommand, Result<PosCheckoutResponse>>
 {
     public async Task<Result<PosCheckoutResponse>> Handle(CheckoutPosCommand request, CancellationToken cancellationToken)
@@ -332,6 +334,12 @@ public sealed class CheckoutPosCommandHandler(
             await invoiceRepository.AddPaymentAsync(payment, cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }, cancellationToken);
+
+        await notificationService.NotifyActivityAsync(
+            isOnlineGateway ? "Tạo đơn vé ngày POS (chờ QR)" : "Thu tiền vé ngày POS",
+            $"{(isOnlineGateway ? "đã tạo đơn vé ngày POS cho" : "đã thu tiền vé ngày POS của")} {customerName} ({catalogItem.Name} x{quantity} - {NotificationFormatter.Currency(totalAmount)} - {NotificationFormatter.PaymentMethod(paymentMethod)} - HĐ {invoice.InvoiceNumber}).",
+            NotificationType.Payment,
+            cancellationToken: cancellationToken);
 
         var dayTicketDtos = dayTicketsToCreate.Select(t => new DayTicketDto
         {

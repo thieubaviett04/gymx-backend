@@ -8,6 +8,7 @@ namespace GymX.Application.Modules.PackageCategories.Commands.DeletePackageCateg
 
 public class DeletePackageCategoryCommandHandler(
     IPackageCategoryRepository packageCategoryRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<DeletePackageCategoryCommand, Result<bool>>
 {
@@ -29,6 +30,12 @@ public class DeletePackageCategoryCommandHandler(
         category.SoftDelete();
         packageCategoryRepository.Update(category);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await notificationService.NotifyActivityAsync(
+            "Xóa loại hình gói tập",
+            $"Đã xóa loại hình gói tập {category.Name} ({category.Code}).",
+            GymX.Domain.Constants.NotificationType.System,
+            cancellationToken: cancellationToken);
 
         return Result.Success(true);
     }

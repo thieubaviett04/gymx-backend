@@ -9,6 +9,7 @@ namespace GymX.Application.Modules.SalaryFormulas.Commands.ToggleSalaryFormulaSt
 
 public sealed class ToggleSalaryFormulaStatusCommandHandler(
     ISalaryFormulaRepository formulaRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork) : IRequestHandler<ToggleSalaryFormulaStatusCommand, Result<SalaryFormulaDto>>
 {
     public async Task<Result<SalaryFormulaDto>> Handle(ToggleSalaryFormulaStatusCommand request, CancellationToken cancellationToken)
@@ -35,6 +36,12 @@ public sealed class ToggleSalaryFormulaStatusCommandHandler(
         {
             return Result.Failure<SalaryFormulaDto>(SalaryFormulaErrors.NotFound(formula.Id));
         }
+
+        await notificationService.NotifyActivityAsync(
+            request.IsActive ? "Kích hoạt công thức lương" : "Tạm ngưng công thức lương",
+            $"đã chuyển công thức lương '{detail.Name}' sang trạng thái {(request.IsActive ? "Đang áp dụng" : "Ngưng áp dụng")}.",
+            GymX.Domain.Constants.NotificationType.Payroll,
+            cancellationToken: cancellationToken);
 
         return Result.Success(detail);
     }

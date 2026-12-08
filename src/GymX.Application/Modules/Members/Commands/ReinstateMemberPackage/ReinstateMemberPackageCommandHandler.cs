@@ -13,6 +13,7 @@ public class ReinstateMemberPackageCommandHandler(
     IMemberPackageRepository memberPackageRepository,
     IPackageRepository packageRepository,
     IGenericRepository<MemberPackageFreezeHistory> freezeHistoryRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<ReinstateMemberPackageCommand, Result<MemberPackageDetailDto>>
 {
@@ -73,6 +74,14 @@ public class ReinstateMemberPackageCommandHandler(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var package = await packageRepository.GetByIdAsync(memberPackage.PackageId, cancellationToken);
+
+        var contractRef = string.IsNullOrWhiteSpace(memberPackage.ContractNumber) ? "bảo lưu" : memberPackage.ContractNumber;
+        var packageSuffix = string.IsNullOrWhiteSpace(package?.Name) ? string.Empty : $" ({package.Name})";
+        await notificationService.NotifyActivityAsync(
+            "Mở lại hợp đồng bảo lưu",
+            $"đã mở lại hợp đồng {contractRef}{packageSuffix}.",
+            NotificationType.Document,
+            cancellationToken: cancellationToken);
 
         return Result.Success(new MemberPackageDetailDto
         {

@@ -13,6 +13,7 @@ public class UpdateEmployeeCommandHandler(
     IUserRepository userRepository,
     IRoleRepository roleRepository,
     ITrainerRepository trainerRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<UpdateEmployeeCommand, Result<EmployeeDetailDto>>
 {
@@ -117,6 +118,12 @@ public class UpdateEmployeeCommandHandler(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var detail = await employeeRepository.GetEmployeeDetailByIdAsync(employee.Id, cancellationToken);
+        await notificationService.NotifyActivityAsync(
+            "Cập nhật hồ sơ nhân viên",
+            $"Đã cập nhật thông tin nhân viên {detail?.FullName ?? user.FullName} ({employee.EmployeeCode}).",
+            NotificationType.System,
+            cancellationToken: cancellationToken);
+
         return Result.Success(detail!);
     }
 }

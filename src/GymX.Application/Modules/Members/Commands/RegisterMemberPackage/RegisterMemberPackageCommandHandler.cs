@@ -1,3 +1,4 @@
+using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Members.DTOs.Response;
@@ -19,6 +20,7 @@ public class RegisterMemberPackageCommandHandler(
     IInvoiceRepository invoiceRepository,
     IPaymentService paymentService,
     ICurrentUserService currentUserService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork,
     ITrainerRepository? trainerRepository = null)
     : IRequestHandler<RegisterMemberPackageCommand, Result<MemberPackageDetailDto>>
@@ -213,6 +215,13 @@ public class RegisterMemberPackageCommandHandler(
             await invoiceRepository.AddPaymentAsync(payment, cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }, cancellationToken);
+
+        await notificationService.NotifyActivityAsync(
+            "Đăng ký gói tập mới",
+            $"đã đăng ký {NotificationFormatter.PackageLabel(package.Name)} cho hợp đồng {memberPackage.ContractNumber ?? package.PackageCode} ({NotificationFormatter.Currency(memberPackage.PriceAtPurchase)}).",
+            NotificationType.Payment,
+            additionalRecipientUserIds: member is not null ? [member.UserId] : null,
+            cancellationToken: cancellationToken);
 
         return Result.Success(new MemberPackageDetailDto
         {

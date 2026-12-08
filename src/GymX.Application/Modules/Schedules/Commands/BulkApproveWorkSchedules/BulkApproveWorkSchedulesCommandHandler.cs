@@ -11,6 +11,8 @@ namespace GymX.Application.Modules.Schedules.Commands.BulkApproveWorkSchedules;
 public class BulkApproveWorkSchedulesCommandHandler(
     IWorkScheduleRepository workScheduleRepository,
     IGenericRepository<ShiftDefinition> shiftRepository,
+    IEmployeeRepository employeeRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<BulkApproveWorkSchedulesCommand, Result<BulkApproveResultDto>>
 {
@@ -119,6 +121,29 @@ public class BulkApproveWorkSchedulesCommandHandler(
         if (newlyApprovedTotal > 0)
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);
+
+            var approvedEmployeeIds = resultItems
+                .Where(r => r.Success && schedulesDict.TryGetValue(r.ScheduleId, out var s) && s.Status == ScheduleStatus.Approved)
+                .Select(r => schedulesDict[r.ScheduleId].EmployeeId)
+                .Distinct()
+                .ToList();
+
+            var recipientUserIds = new List<Guid>();
+            foreach (var empId in approvedEmployeeIds)
+            {
+                var emp = await employeeRepository.GetByIdAsync(empId, cancellationToken);
+                if (emp is not null)
+                {
+                    recipientUserIds.Add(emp.UserId);
+                }
+            }
+
+            await notificationService.NotifyActivityAsync(
+                "Duyệt hàng loạt ca làm việc",
+                $"Đã duyệt thành công {newlyApprovedTotal} ca làm việc mới (tổng xử lý {distinctIds.Count} ca).",
+                NotificationType.Schedule,
+                additionalRecipientUserIds: recipientUserIds,
+                cancellationToken: cancellationToken);
         }
 
         return Result.Success(new BulkApproveResultDto

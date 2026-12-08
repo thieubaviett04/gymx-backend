@@ -7,6 +7,7 @@ namespace GymX.Application.Modules.Packages.Commands.DiscontinuePackage;
 
 public class DiscontinuePackageCommandHandler(
     IPackageRepository packageRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<DiscontinuePackageCommand, Result<bool>>
 {
@@ -22,6 +23,12 @@ public class DiscontinuePackageCommandHandler(
         package.Discontinue();
         packageRepository.Update(package);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await notificationService.NotifyActivityAsync(
+            "Ngừng kinh doanh gói tập",
+            $"Đã ngừng áp dụng gói tập {package.Name} ({package.PackageCode}).",
+            GymX.Domain.Constants.NotificationType.System,
+            cancellationToken: cancellationToken);
 
         return Result.Success(true);
     }

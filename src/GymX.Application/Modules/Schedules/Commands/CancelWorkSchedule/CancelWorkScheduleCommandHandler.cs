@@ -9,6 +9,8 @@ namespace GymX.Application.Modules.Schedules.Commands.CancelWorkSchedule;
 
 public class CancelWorkScheduleCommandHandler(
     IWorkScheduleRepository workScheduleRepository,
+    IEmployeeRepository employeeRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<CancelWorkScheduleCommand, Result<WorkScheduleStatusDto>>
 {
@@ -51,6 +53,15 @@ public class CancelWorkScheduleCommandHandler(
 
         schedule.Cancel();
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        var employee = await employeeRepository.GetByIdAsync(schedule.EmployeeId, cancellationToken);
+        var employeeTarget = employee is not null ? $"nhân viên {employee.EmployeeCode}" : "nhân sự";
+        await notificationService.NotifyActivityAsync(
+            "Hủy ca làm việc",
+            $"đã hủy ca làm việc ngày {schedule.WorkDate:dd/MM/yyyy} của {employeeTarget}.",
+            NotificationType.Schedule,
+            additionalRecipientUserIds: employee is not null ? [employee.UserId] : null,
+            cancellationToken: cancellationToken);
 
         return Result.Success(new WorkScheduleStatusDto
         {

@@ -11,6 +11,7 @@ namespace GymX.Application.Modules.Payroll.Commands.LockPayrollPeriod;
 public sealed class LockPayrollPeriodCommandHandler(
     IPayrollRepository payrollRepository,
     ICurrentUserService currentUserService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork) : IRequestHandler<LockPayrollPeriodCommand, Result<PayrollPeriodDetailDto>>
 {
     public async Task<Result<PayrollPeriodDetailDto>> Handle(LockPayrollPeriodCommand request, CancellationToken cancellationToken)
@@ -47,6 +48,12 @@ public sealed class LockPayrollPeriodCommandHandler(
         {
             return Result.Failure<PayrollPeriodDetailDto>(PayrollErrors.PeriodNotFound(period.Id));
         }
+
+        await notificationService.NotifyActivityAsync(
+            $"Chốt kỳ lương {detail.PeriodStart:MM/yyyy}",
+            $"Đã khóa bảng lương kỳ {detail.PeriodStart:dd/MM/yyyy} - {detail.PeriodEnd:dd/MM/yyyy} cho {payslips.Count} nhân viên.",
+            NotificationType.Payroll,
+            cancellationToken: cancellationToken);
 
         return Result.Success(detail);
     }

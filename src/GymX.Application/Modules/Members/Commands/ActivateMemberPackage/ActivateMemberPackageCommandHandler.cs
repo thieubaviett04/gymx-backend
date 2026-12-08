@@ -11,6 +11,7 @@ public class ActivateMemberPackageCommandHandler(
     IMemberPackageRepository memberPackageRepository,
     IPackageRepository packageRepository,
     IDateTimeProvider dateTimeProvider,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<ActivateMemberPackageCommand, Result<MemberPackageDetailDto>>
 {
@@ -57,6 +58,14 @@ public class ActivateMemberPackageCommandHandler(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var package = await packageRepository.GetByIdAsync(memberPackage.PackageId, cancellationToken);
+
+        var contractRef = string.IsNullOrWhiteSpace(memberPackage.ContractNumber) ? "hội viên" : memberPackage.ContractNumber;
+        var packageSuffix = string.IsNullOrWhiteSpace(package?.Name) ? string.Empty : $" ({package.Name})";
+        await notificationService.NotifyActivityAsync(
+            "Kích hoạt hợp đồng gói tập",
+            $"đã kích hoạt hợp đồng {contractRef}{packageSuffix}.",
+            NotificationType.Document,
+            cancellationToken: cancellationToken);
 
         return Result.Success(new MemberPackageDetailDto
         {

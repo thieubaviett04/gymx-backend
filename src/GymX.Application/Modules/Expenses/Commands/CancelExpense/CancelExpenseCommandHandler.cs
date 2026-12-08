@@ -1,3 +1,4 @@
+using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Expenses.DTOs.Response;
@@ -11,6 +12,7 @@ namespace GymX.Application.Modules.Expenses.Commands.CancelExpense;
 public sealed class CancelExpenseCommandHandler(
     IExpenseRepository expenseRepository,
     ICurrentUserService currentUserService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork) : IRequestHandler<CancelExpenseCommand, Result<ExpenseDetailDto>>
 {
     public async Task<Result<ExpenseDetailDto>> Handle(CancelExpenseCommand request, CancellationToken cancellationToken)
@@ -40,6 +42,12 @@ public sealed class CancelExpenseCommandHandler(
         {
             return Result.Failure<ExpenseDetailDto>(ExpenseErrors.NotFound(expense.Id));
         }
+
+        await notificationService.NotifyActivityAsync(
+            "Hủy phiếu chi",
+            $"đã hủy phiếu chi {expenseDetail.ExpenseCode} ({NotificationFormatter.Currency(expenseDetail.Amount)}).",
+            GymX.Domain.Constants.NotificationType.Payment,
+            cancellationToken: cancellationToken);
 
         return Result.Success(expenseDetail);
     }

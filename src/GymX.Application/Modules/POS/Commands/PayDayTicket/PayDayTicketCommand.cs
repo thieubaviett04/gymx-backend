@@ -1,4 +1,5 @@
 using System.Text.Json;
+using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Payments.Commands.HandleWebhook;
@@ -20,6 +21,7 @@ public class PayDayTicketCommandHandler(
     IMemberRepository memberRepository,
     IPaymentService paymentService,
     ICurrentUserService currentUserService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork,
     ISender sender) : IRequestHandler<PayDayTicketCommand, Result<DayTicketPaymentResultDto>>
 {
@@ -195,6 +197,12 @@ public class PayDayTicketCommandHandler(
             await invoiceRepository.UpdateAsync(invoice, cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }, cancellationToken);
+
+        await notificationService.NotifyActivityAsync(
+            "Thanh toán vé ngày",
+            $"đã thu {NotificationFormatter.Currency(invoice.TotalAmount)} ({NotificationFormatter.PaymentMethod(normalizedMethod)}) cho vé {ticket.TicketCode} (HĐ {invoice.InvoiceNumber}).",
+            NotificationType.Payment,
+            cancellationToken: cancellationToken);
 
         return Result.Success(new DayTicketPaymentResultDto
         {

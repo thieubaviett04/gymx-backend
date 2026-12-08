@@ -1,4 +1,5 @@
 using GymX.Application.Common.Exceptions;
+using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.PenaltyRules.DTOs.Response;
@@ -10,6 +11,7 @@ namespace GymX.Application.Modules.PenaltyRules.Commands.CreatePenaltyRule;
 
 public class CreatePenaltyRuleCommandHandler(
     IPenaltyRuleRepository penaltyRuleRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<CreatePenaltyRuleCommand, Result<PenaltyRuleDetailDto>>
 {
@@ -51,6 +53,12 @@ public class CreatePenaltyRuleCommandHandler(
         }
 
         var detail = await penaltyRuleRepository.GetPenaltyRuleDetailByIdAsync(penaltyRule.Id, cancellationToken);
+        await notificationService.NotifyActivityAsync(
+            "Thêm quy định phạt mới",
+            $"đã tạo quy định phạt '{penaltyRule.Name}' ({NotificationFormatter.Currency(penaltyRule.FineAmount)}).",
+            GymX.Domain.Constants.NotificationType.Payroll,
+            cancellationToken: cancellationToken);
+
         return Result.Success(detail!);
     }
 }

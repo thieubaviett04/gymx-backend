@@ -8,6 +8,7 @@ namespace GymX.Application.Modules.Members.Commands.DeleteMember;
 public class DeleteMemberCommandHandler(
     IMemberRepository memberRepository,
     IUserRepository userRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<DeleteMemberCommand, Result>
 {
@@ -40,6 +41,13 @@ public class DeleteMemberCommandHandler(
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await notificationService.NotifyActivityAsync(
+            "Xóa hồ sơ hội viên",
+            $"Đã xóa hội viên {member.MemberCode} ({user?.FullName ?? string.Empty}).",
+            GymX.Domain.Constants.NotificationType.System,
+            cancellationToken: cancellationToken);
+
         return Result.Success();
     }
 }

@@ -1,4 +1,5 @@
 using GymX.Application.Common.Exceptions;
+using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Expenses.DTOs.Response;
@@ -12,6 +13,7 @@ namespace GymX.Application.Modules.Expenses.Commands.CreateExpense;
 public sealed class CreateExpenseCommandHandler(
     IExpenseRepository expenseRepository,
     ICurrentUserService currentUserService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork) : IRequestHandler<CreateExpenseCommand, Result<ExpenseDetailDto>>
 {
     private const int MaxRetryAttempts = 3;
@@ -64,6 +66,16 @@ public sealed class CreateExpenseCommandHandler(
         {
             return Result.Failure<ExpenseDetailDto>(ExpenseErrors.NotFound(createdExpense.Id));
         }
+
+        var expenseDesc = string.IsNullOrWhiteSpace(expenseDetail.Description)
+            ? string.Empty
+            : $" ({expenseDetail.Description.Trim()})";
+
+        await notificationService.NotifyActivityAsync(
+            "Phiếu chi mới",
+            $"đã lập phiếu chi {expenseDetail.ExpenseCode} ({NotificationFormatter.Currency(expenseDetail.Amount)} - {NotificationFormatter.ExpenseCategory(expenseDetail.Category)}){expenseDesc}.",
+            GymX.Domain.Constants.NotificationType.Payment,
+            cancellationToken: cancellationToken);
 
         return Result.Success(expenseDetail);
     }

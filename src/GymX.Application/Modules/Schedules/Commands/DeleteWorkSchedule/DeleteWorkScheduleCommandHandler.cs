@@ -8,6 +8,8 @@ namespace GymX.Application.Modules.Schedules.Commands.DeleteWorkSchedule;
 
 public class DeleteWorkScheduleCommandHandler(
     IWorkScheduleRepository workScheduleRepository,
+    IEmployeeRepository employeeRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<DeleteWorkScheduleCommand, Result>
 {
@@ -34,6 +36,15 @@ public class DeleteWorkScheduleCommandHandler(
 
         workScheduleRepository.Delete(schedule);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        var employee = await employeeRepository.GetByIdAsync(schedule.EmployeeId, cancellationToken);
+        var employeeTarget = employee is not null ? $"nhân viên {employee.EmployeeCode}" : "nhân sự";
+        await notificationService.NotifyActivityAsync(
+            "Xóa ca làm việc",
+            $"đã xóa lịch ca ngày {schedule.WorkDate:dd/MM/yyyy} của {employeeTarget}.",
+            NotificationType.Schedule,
+            additionalRecipientUserIds: employee is not null ? [employee.UserId] : null,
+            cancellationToken: cancellationToken);
 
         return Result.Success();
     }
