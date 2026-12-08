@@ -8,6 +8,7 @@ namespace GymX.Application.Modules.Kpis.Commands.DeleteKpiTemplate;
 
 public sealed class DeleteKpiTemplateCommandHandler(
     IKpiTemplateRepository repository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork) : IRequestHandler<DeleteKpiTemplateCommand, Result>
 {
     public async Task<Result> Handle(DeleteKpiTemplateCommand command, CancellationToken cancellationToken)
@@ -20,6 +21,12 @@ public sealed class DeleteKpiTemplateCommandHandler(
 
         template.SoftDelete();
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await notificationService.NotifyActivityAsync(
+            "Xóa mẫu KPI",
+            $"Đã xóa mẫu KPI '{template.Name}'.",
+            GymX.Domain.Constants.NotificationType.Payroll,
+            cancellationToken: cancellationToken);
 
         return Result.Success();
     }

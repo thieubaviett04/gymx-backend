@@ -1,4 +1,5 @@
 using System.Text.Json;
+using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Members.DTOs.Response;
@@ -22,6 +23,7 @@ public class SuspendMemberPackageCommandHandler(
     IGenericRepository<MemberPackageFreezeHistory> freezeHistoryRepository,
     IPaymentService paymentService,
     ICurrentUserService currentUserService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<SuspendMemberPackageCommand, Result<MemberPackageDetailDto>>
 {
@@ -174,6 +176,13 @@ public class SuspendMemberPackageCommandHandler(
             await freezeHistoryRepository.AddAsync(freezeHistory, cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }, cancellationToken);
+
+        var packageDisplay = string.IsNullOrWhiteSpace(package?.Name) ? string.Empty : $" - {NotificationFormatter.PackageLabel(package.Name)}";
+        await notificationService.NotifyActivityAsync(
+            "Bảo lưu hợp đồng",
+            $"đã lập phiếu bảo lưu {ticketCode}{packageDisplay} ({freezeStartDate:dd/MM/yyyy} - {resumeDate:dd/MM/yyyy}).",
+            NotificationType.Document,
+            cancellationToken: cancellationToken);
 
         return Result.Success(new MemberPackageDetailDto
         {

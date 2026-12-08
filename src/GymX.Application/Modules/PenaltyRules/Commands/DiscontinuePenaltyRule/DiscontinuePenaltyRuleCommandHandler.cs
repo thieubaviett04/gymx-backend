@@ -7,6 +7,7 @@ namespace GymX.Application.Modules.PenaltyRules.Commands.DiscontinuePenaltyRule;
 
 public class DiscontinuePenaltyRuleCommandHandler(
     IPenaltyRuleRepository penaltyRuleRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<DiscontinuePenaltyRuleCommand, Result>
 {
@@ -21,6 +22,12 @@ public class DiscontinuePenaltyRuleCommandHandler(
         penaltyRule.Discontinue();
         penaltyRuleRepository.Update(penaltyRule);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await notificationService.NotifyActivityAsync(
+            "Ngừng áp dụng quy định phạt",
+            $"Đã ngừng áp dụng quy định phạt '{penaltyRule.Name}'.",
+            GymX.Domain.Constants.NotificationType.Payroll,
+            cancellationToken: cancellationToken);
 
         return Result.Success();
     }

@@ -11,6 +11,7 @@ public class AssignWorkScheduleCommandHandler(
     IWorkScheduleRepository workScheduleRepository,
     IEmployeeRepository employeeRepository,
     IGenericRepository<ShiftDefinition> shiftRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<AssignWorkScheduleCommand, Result<Guid>>
 {
@@ -68,6 +69,14 @@ public class AssignWorkScheduleCommandHandler(
         {
             existing.ReopenAsApproved(command.ApprovedBy, command.Note);
             await unitOfWork.SaveChangesAsync(cancellationToken);
+
+            await notificationService.NotifyActivityAsync(
+                "Phân công ca làm việc",
+                $"Đã phân công {shift.Name} ngày {command.WorkDate:dd/MM/yyyy} cho nhân viên {employee.EmployeeCode}.",
+                NotificationType.Schedule,
+                additionalRecipientUserIds: [employee.UserId],
+                cancellationToken: cancellationToken);
+
             return Result.Success(existing.Id);
         }
 
@@ -80,6 +89,13 @@ public class AssignWorkScheduleCommandHandler(
 
         await workScheduleRepository.AddAsync(schedule, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await notificationService.NotifyActivityAsync(
+            "Phân công ca làm việc",
+            $"Đã phân công {shift.Name} ngày {command.WorkDate:dd/MM/yyyy} cho nhân viên {employee.EmployeeCode}.",
+            NotificationType.Schedule,
+            additionalRecipientUserIds: [employee.UserId],
+            cancellationToken: cancellationToken);
 
         return Result.Success(schedule.Id);
     }

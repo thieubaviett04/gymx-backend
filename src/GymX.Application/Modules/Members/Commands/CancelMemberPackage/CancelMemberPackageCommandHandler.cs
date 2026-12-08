@@ -12,6 +12,7 @@ public class CancelMemberPackageCommandHandler(
     IGenericRepository<MemberPackageFreezeHistory> freezeRepository,
     IGenericRepository<MemberPackageRenewalHistory> renewalRepository,
     ICurrentUserService currentUserService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork,
     IGenericRepository<MemberPackageTransferHistory>? transferRepository = null)
     : IRequestHandler<CancelMemberPackageCommand, Result<bool>>
@@ -63,6 +64,13 @@ public class CancelMemberPackageCommandHandler(
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        var contractRef = string.IsNullOrWhiteSpace(memberPackage.ContractNumber) ? "hội viên" : memberPackage.ContractNumber;
+        await notificationService.NotifyActivityAsync(
+            "Hủy hợp đồng hội viên",
+            $"đã hủy hợp đồng {contractRef}.",
+            GymX.Domain.Constants.NotificationType.Document,
+            cancellationToken: cancellationToken);
 
         return Result.Success(true);
     }

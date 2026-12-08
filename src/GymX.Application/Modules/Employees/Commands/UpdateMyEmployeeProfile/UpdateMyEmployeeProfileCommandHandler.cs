@@ -9,6 +9,7 @@ namespace GymX.Application.Modules.Employees.Commands.UpdateMyEmployeeProfile;
 public class UpdateMyEmployeeProfileCommandHandler(
     ICurrentUserService currentUserService,
     IEmployeeRepository employeeRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<UpdateMyEmployeeProfileCommand, Result<EmployeeProfileDto>>
 {
@@ -39,6 +40,12 @@ public class UpdateMyEmployeeProfileCommandHandler(
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await notificationService.NotifyActivityAsync(
+            "Nhân viên cập nhật hồ sơ",
+            $"đã cập nhật hồ sơ cá nhân ({employee.EmployeeCode}).",
+            GymX.Domain.Constants.NotificationType.System,
+            cancellationToken: cancellationToken);
 
         var employeeDto = await employeeRepository.GetProfileByUserIdAsync(userId, cancellationToken);
         return Result.Success(employeeDto!);

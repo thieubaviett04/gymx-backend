@@ -1,3 +1,4 @@
+using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Members.Commands.ContractTickets;
@@ -25,6 +26,7 @@ public class TransferMemberPackageCommandHandler(
     IGenericRepository<MemberPackageFreezeHistory> freezeHistoryRepository,
     IPaymentService paymentService,
     ICurrentUserService currentUserService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<TransferMemberPackageCommand, Result<MemberPackageDetailDto>>
 {
@@ -323,6 +325,13 @@ public class TransferMemberPackageCommandHandler(
             await transferHistoryRepository.AddAsync(transferHistory, cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }, cancellationToken);
+
+        var packageDisplay = string.IsNullOrWhiteSpace(package?.Name) ? string.Empty : $" - {NotificationFormatter.PackageLabel(package.Name)}";
+        await notificationService.NotifyActivityAsync(
+            "Chuyển nhượng hợp đồng",
+            $"đã lập phiếu chuyển nhượng {ticketCode} cho hợp đồng {newContractNumber}{packageDisplay} (Phí: {NotificationFormatter.Currency(totalAmount)}).",
+            NotificationType.Document,
+            cancellationToken: cancellationToken);
 
         return Result.Success(new MemberPackageDetailDto
         {

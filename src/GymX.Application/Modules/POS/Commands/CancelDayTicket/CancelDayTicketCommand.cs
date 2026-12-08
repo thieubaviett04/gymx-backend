@@ -15,6 +15,7 @@ public class CancelDayTicketCommandHandler(
     IUserRepository userRepository,
     IPaymentService paymentService,
     ICurrentUserService currentUserService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork) : IRequestHandler<CancelDayTicketCommand, Result<DayTicketDto>>
 {
     public async Task<Result<DayTicketDto>> Handle(
@@ -103,6 +104,12 @@ public class CancelDayTicketCommandHandler(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var dto = await dayTicketRepository.GetTicketDetailByIdAsync(ticket.Id, cancellationToken);
+        await notificationService.NotifyActivityAsync(
+            "Hủy vé ngày",
+            $"Đã hủy vé ngày {ticket.TicketCode} ({dto?.CustomerName ?? ticket.GuestName ?? "Khách vãng lai"}) • Lý do: {reason}.",
+            NotificationType.Payment,
+            cancellationToken: cancellationToken);
+
         return dto is not null
             ? Result.Success(dto)
             : Result.Failure<DayTicketDto>(Error.NotFound("DayTicket.NotFound", "Không tìm thấy vé ngày."));

@@ -11,6 +11,7 @@ public class UpdateMyTrainerProfileCommandHandler(
     IEmployeeRepository employeeRepository,
     ITrainerRepository trainerRepository,
     IUserRepository userRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<UpdateMyTrainerProfileCommand, Result<TrainerProfileDto>>
 {
@@ -59,6 +60,12 @@ public class UpdateMyTrainerProfileCommandHandler(
         {
             return Result.Failure<TrainerProfileDto>(Error.NotFound("Trainer.NotFound", "Không thể tải lại hồ sơ huấn luyện viên."));
         }
+
+        await notificationService.NotifyActivityAsync(
+            "Hồ sơ HLV được cập nhật",
+            $"đã cập nhật thông tin chuyên môn HLV ({employee.EmployeeCode}).",
+            GymX.Domain.Constants.NotificationType.System,
+            cancellationToken: cancellationToken);
 
         return Result.Success(fullProfile.TrainerInfo);
     }

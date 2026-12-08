@@ -15,6 +15,7 @@ public class RegisterEmployeeFaceCommandHandler(
     IFaceDataRepository faceDataRepository,
     IFaceRecognitionService faceRecognitionService,
     ICurrentUserService currentUserService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<RegisterEmployeeFaceCommand, Result<EmployeeFaceDetailDto>>
 {
@@ -138,6 +139,12 @@ public class RegisterEmployeeFaceCommandHandler(
             EnrolledByName = enrolledByName,
             UpdatedAt = faceData.LastModifiedDate ?? faceData.EnrolledAt
         };
+
+        await notificationService.NotifyActivityAsync(
+            "Đăng ký FaceID nhân viên",
+            $"Đã đăng ký khuôn mặt cho nhân viên {user.FullName} ({employee.EmployeeCode}).",
+            GymX.Domain.Constants.NotificationType.System,
+            cancellationToken: cancellationToken);
 
         return Result.Success(dto);
     }

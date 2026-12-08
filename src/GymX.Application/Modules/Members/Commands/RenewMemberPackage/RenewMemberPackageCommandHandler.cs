@@ -1,4 +1,5 @@
 using System.Text.Json;
+using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Members.DTOs.Response;
@@ -22,6 +23,7 @@ public class RenewMemberPackageCommandHandler(
     IGenericRepository<MemberPackageRenewalHistory> renewalHistoryRepository,
     IPaymentService paymentService,
     ICurrentUserService currentUserService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<RenewMemberPackageCommand, Result<MemberPackageDetailDto>>
 {
@@ -249,6 +251,14 @@ public class RenewMemberPackageCommandHandler(
             await renewalHistoryRepository.AddAsync(renewalHistory, cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }, cancellationToken);
+
+        var packageDisplay = string.IsNullOrWhiteSpace(package?.Name) ? string.Empty : $" - {NotificationFormatter.PackageLabel(package.Name)}";
+        var contractDisplay = string.IsNullOrWhiteSpace(memberPackage.ContractNumber) ? string.Empty : $" ({memberPackage.ContractNumber})";
+        await notificationService.NotifyActivityAsync(
+            "Gia hạn hợp đồng",
+            $"đã lập phiếu gia hạn {ticketCode}{packageDisplay}{contractDisplay}.",
+            NotificationType.Payment,
+            cancellationToken: cancellationToken);
 
         return Result.Success(new MemberPackageDetailDto
         {

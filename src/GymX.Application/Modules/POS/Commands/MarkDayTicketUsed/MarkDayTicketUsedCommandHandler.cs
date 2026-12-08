@@ -9,6 +9,7 @@ namespace GymX.Application.Modules.POS.Commands.MarkDayTicketUsed;
 
 public class MarkDayTicketUsedCommandHandler(
     IDayTicketRepository dayTicketRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork) : IRequestHandler<MarkDayTicketUsedCommand, Result<DayTicketDto>>
 {
     public async Task<Result<DayTicketDto>> Handle(
@@ -56,6 +57,12 @@ public class MarkDayTicketUsedCommandHandler(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var dto = await dayTicketRepository.GetTicketDetailByIdAsync(ticket.Id, cancellationToken);
+        await notificationService.NotifyActivityAsync(
+            "Check-in vé ngày",
+            $"đã xác nhận sử dụng vé {ticket.TicketCode} ({dto?.CustomerName ?? ticket.GuestName ?? "Khách vãng lai"}).",
+            NotificationType.System,
+            cancellationToken: cancellationToken);
+
         return dto is not null
             ? Result.Success(dto)
             : Result.Failure<DayTicketDto>(Error.NotFound("DayTicket.NotFound", "Không tìm thấy vé ngày."));

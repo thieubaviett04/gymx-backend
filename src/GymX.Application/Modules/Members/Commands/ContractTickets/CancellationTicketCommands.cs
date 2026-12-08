@@ -34,6 +34,7 @@ public class CreateCancellationTicketCommandHandler(
     IGenericRepository<Invoice> invoiceGenericRepository,
     IGenericRepository<Expense> expenseRepository,
     ICurrentUserService currentUserService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<CreateCancellationTicketCommand, Result<CancellationTicketDetailDto>>
 {
@@ -194,6 +195,15 @@ public class CreateCancellationTicketCommandHandler(
         }, cancellationToken);
 
         var detail = await memberPackageRepository.GetCancellationTicketDetailAsync(ticket.Id, cancellationToken);
+        if (detail is not null)
+        {
+            await notificationService.NotifyActivityAsync(
+                "Phiếu hủy hợp đồng",
+                $"Đã lập phiếu hủy hợp đồng {mp.ContractNumber ?? detail.TicketCode} (Lý do: {command.Reason}).",
+                NotificationType.Document,
+                cancellationToken: cancellationToken);
+        }
+
         return detail is not null
             ? Result.Success(detail)
             : Result.Failure<CancellationTicketDetailDto>(Error.Failure("Cancellation.CreateFailed", "Không thể tạo phiếu hủy."));
@@ -209,6 +219,7 @@ public class RevokeCancellationTicketCommandHandler(
     IGenericRepository<Expense> expenseRepository,
     IGenericRepository<Invoice> invoiceGenericRepository,
     ICurrentUserService currentUserService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<RevokeCancellationTicketCommand, Result<CancellationTicketDetailDto>>
 {
@@ -274,6 +285,15 @@ public class RevokeCancellationTicketCommandHandler(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var detail = await memberPackageRepository.GetCancellationTicketDetailAsync(ticket.Id, cancellationToken);
+        if (detail is not null)
+        {
+            await notificationService.NotifyActivityAsync(
+                "Thu hồi phiếu hủy hợp đồng",
+                $"Đã thu hồi phiếu hủy {detail.TicketCode} cho hợp đồng {mp.ContractNumber ?? mp.Id.ToString()}.",
+                NotificationType.Document,
+                cancellationToken: cancellationToken);
+        }
+
         return detail is not null
             ? Result.Success(detail)
             : Result.Failure<CancellationTicketDetailDto>(Error.Failure("Cancellation.RevokeFailed", "Không thể thu hồi phiếu hủy."));
@@ -291,6 +311,7 @@ public record UpdateCancellationTicketCommand(
 public class UpdateCancellationTicketCommandHandler(
     IMemberPackageRepository memberPackageRepository,
     IGenericRepository<MemberPackageCancellationHistory> cancellationRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<UpdateCancellationTicketCommand, Result<CancellationTicketDetailDto>>
 {
@@ -307,6 +328,14 @@ public class UpdateCancellationTicketCommandHandler(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var detail = await memberPackageRepository.GetCancellationTicketDetailAsync(ticket.Id, cancellationToken);
+        if (detail is not null)
+        {
+            await notificationService.NotifyActivityAsync(
+                "Cập nhật phiếu hủy hợp đồng",
+                $"Đã cập nhật phiếu hủy {ticket.TicketCode}.",
+                NotificationType.Document,
+                cancellationToken: cancellationToken);
+        }
         return detail is not null
             ? Result.Success(detail)
             : Result.Failure<CancellationTicketDetailDto>(Error.Failure("Cancellation.UpdateFailed", "Không thể cập nhật phiếu hủy."));
@@ -317,6 +346,7 @@ public record DeleteCancellationTicketCommand(Guid TicketId) : IRequest<Result<b
 
 public class DeleteCancellationTicketCommandHandler(
     IGenericRepository<MemberPackageCancellationHistory> cancellationRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<DeleteCancellationTicketCommand, Result<bool>>
 {
@@ -331,6 +361,13 @@ public class DeleteCancellationTicketCommandHandler(
 
         ticket.SoftDelete();
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await notificationService.NotifyActivityAsync(
+            "Xóa phiếu hủy hợp đồng",
+            $"Đã xóa phiếu hủy {ticket.TicketCode}.",
+            NotificationType.Document,
+            cancellationToken: cancellationToken);
+
         return Result.Success(true);
     }
 }

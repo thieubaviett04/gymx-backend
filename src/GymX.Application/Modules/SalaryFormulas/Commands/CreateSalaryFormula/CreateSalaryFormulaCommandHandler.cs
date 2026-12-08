@@ -12,6 +12,7 @@ namespace GymX.Application.Modules.SalaryFormulas.Commands.CreateSalaryFormula;
 public sealed class CreateSalaryFormulaCommandHandler(
     ISalaryFormulaRepository formulaRepository,
     ICurrentUserService currentUserService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork) : IRequestHandler<CreateSalaryFormulaCommand, Result<SalaryFormulaDto>>
 {
     public async Task<Result<SalaryFormulaDto>> Handle(CreateSalaryFormulaCommand request, CancellationToken cancellationToken)
@@ -55,6 +56,12 @@ public sealed class CreateSalaryFormulaCommandHandler(
         {
             return Result.Failure<SalaryFormulaDto>(SalaryFormulaErrors.NotFound(formula.Id));
         }
+
+        await notificationService.NotifyActivityAsync(
+            "Thêm công thức lương mới",
+            $"Đã tạo công thức lương '{detail.Name}'.",
+            GymX.Domain.Constants.NotificationType.Payroll,
+            cancellationToken: cancellationToken);
 
         return Result.Success(detail);
     }

@@ -11,6 +11,7 @@ public class ReplaceWorkScheduleEmployeeCommandHandler(
     IWorkScheduleRepository workScheduleRepository,
     IEmployeeRepository employeeRepository,
     IGenericRepository<ShiftDefinition> shiftRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<ReplaceWorkScheduleEmployeeCommand, Result<Guid>>
 {
@@ -114,6 +115,22 @@ public class ReplaceWorkScheduleEmployeeCommandHandler(
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        var oldEmployee = await employeeRepository.GetByIdAsync(oldSchedule.EmployeeId, cancellationToken);
+        var affectedUserIds = new List<Guid> { newEmployee.UserId };
+        if (oldEmployee is not null)
+        {
+            affectedUserIds.Add(oldEmployee.UserId);
+        }
+
+        var oldEmployeeCode = oldEmployee?.EmployeeCode ?? "nhân sự cũ";
+        await notificationService.NotifyActivityAsync(
+            "Đổi nhân sự ca làm việc",
+            $"đã chuyển {shift.Name} ngày {oldSchedule.WorkDate:dd/MM/yyyy} từ {oldEmployeeCode} sang {newEmployee.EmployeeCode}.",
+            NotificationType.Schedule,
+            additionalRecipientUserIds: affectedUserIds,
+            cancellationToken: cancellationToken);
+
         return Result.Success(replacementId);
     }
 }

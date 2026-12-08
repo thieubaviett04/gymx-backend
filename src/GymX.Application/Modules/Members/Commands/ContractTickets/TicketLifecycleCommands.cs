@@ -1,3 +1,4 @@
+using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Members.DTOs.Response;
@@ -24,6 +25,7 @@ public record UpdateRenewalTicketCommand(
 public class UpdateRenewalTicketCommandHandler(
     IMemberPackageRepository memberPackageRepository,
     IGenericRepository<MemberPackageRenewalHistory> renewalRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<UpdateRenewalTicketCommand, Result<RenewalTicketDetailDto>>
 {
@@ -50,6 +52,14 @@ public class UpdateRenewalTicketCommandHandler(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var detail = await memberPackageRepository.GetRenewalTicketDetailAsync(ticket.Id, cancellationToken);
+        if (detail is not null)
+        {
+            await notificationService.NotifyActivityAsync(
+                "Cập nhật phiếu gia hạn",
+                $"Đã cập nhật phiếu gia hạn {ticket.TicketCode}.",
+                NotificationType.Document,
+                cancellationToken: cancellationToken);
+        }
         return detail is not null
             ? Result.Success(detail)
             : Result.Failure<RenewalTicketDetailDto>(Error.Failure("RenewalTicket.UpdateFailed", "Không thể cập nhật phiếu gia hạn."));
@@ -63,6 +73,7 @@ public class CancelRenewalTicketCommandHandler(
     IGenericRepository<MemberPackageRenewalHistory> renewalRepository,
     IInvoiceRepository invoiceRepository,
     ICurrentUserService currentUserService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<CancelRenewalTicketCommand, Result<RenewalTicketDetailDto>>
 {
@@ -102,6 +113,14 @@ public class CancelRenewalTicketCommandHandler(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var detail = await memberPackageRepository.GetRenewalTicketDetailAsync(ticket.Id, cancellationToken);
+        if (detail is not null)
+        {
+            await notificationService.NotifyActivityAsync(
+                "Hủy phiếu gia hạn",
+                $"Đã hủy phiếu gia hạn {ticket.TicketCode}.",
+                NotificationType.Document,
+                cancellationToken: cancellationToken);
+        }
         return detail is not null
             ? Result.Success(detail)
             : Result.Failure<RenewalTicketDetailDto>(Error.Failure("RenewalTicket.CancelFailed", "Không thể hủy phiếu gia hạn."));
@@ -120,6 +139,7 @@ public record UpdateFreezeTicketCommand(
 public class UpdateFreezeTicketCommandHandler(
     IMemberPackageRepository memberPackageRepository,
     IGenericRepository<MemberPackageFreezeHistory> freezeRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<UpdateFreezeTicketCommand, Result<FreezeTicketDetailDto>>
 {
@@ -150,6 +170,14 @@ public class UpdateFreezeTicketCommandHandler(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var detail = await memberPackageRepository.GetFreezeTicketDetailAsync(ticket.Id, cancellationToken);
+        if (detail is not null)
+        {
+            await notificationService.NotifyActivityAsync(
+                "Cập nhật phiếu bảo lưu",
+                $"Đã cập nhật phiếu bảo lưu {ticket.TicketCode}.",
+                NotificationType.Document,
+                cancellationToken: cancellationToken);
+        }
         return detail is not null
             ? Result.Success(detail)
             : Result.Failure<FreezeTicketDetailDto>(Error.Failure("FreezeTicket.UpdateFailed", "Không thể cập nhật phiếu bảo lưu."));
@@ -163,6 +191,7 @@ public class CancelFreezeTicketCommandHandler(
     IGenericRepository<MemberPackageFreezeHistory> freezeRepository,
     IInvoiceRepository invoiceRepository,
     ICurrentUserService currentUserService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<CancelFreezeTicketCommand, Result<FreezeTicketDetailDto>>
 {
@@ -207,6 +236,14 @@ public class CancelFreezeTicketCommandHandler(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var detail = await memberPackageRepository.GetFreezeTicketDetailAsync(ticket.Id, cancellationToken);
+        if (detail is not null)
+        {
+            await notificationService.NotifyActivityAsync(
+                "Hủy phiếu bảo lưu",
+                $"Đã hủy phiếu bảo lưu {ticket.TicketCode}.",
+                NotificationType.Document,
+                cancellationToken: cancellationToken);
+        }
         return detail is not null
             ? Result.Success(detail)
             : Result.Failure<FreezeTicketDetailDto>(Error.Failure("FreezeTicket.CancelFailed", "Không thể hủy phiếu bảo lưu."));
@@ -217,6 +254,7 @@ public record DeleteFreezeTicketCommand(Guid TicketId) : IRequest<Result<bool>>;
 
 public class DeleteFreezeTicketCommandHandler(
     IGenericRepository<MemberPackageFreezeHistory> freezeRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<DeleteFreezeTicketCommand, Result<bool>>
 {
@@ -231,6 +269,13 @@ public class DeleteFreezeTicketCommandHandler(
 
         ticket.SoftDelete();
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await notificationService.NotifyActivityAsync(
+            "Xóa phiếu bảo lưu",
+            $"Đã xóa phiếu bảo lưu {ticket.TicketCode}.",
+            NotificationType.Document,
+            cancellationToken: cancellationToken);
+
         return Result.Success(true);
     }
 }
@@ -242,6 +287,7 @@ public record UpdateTransferTicketCommand(
 public class UpdateTransferTicketCommandHandler(
     IMemberPackageRepository memberPackageRepository,
     IGenericRepository<MemberPackageTransferHistory> transferRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<UpdateTransferTicketCommand, Result<TransferTicketDetailDto>>
 {
@@ -258,6 +304,14 @@ public class UpdateTransferTicketCommandHandler(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var detail = await memberPackageRepository.GetTransferTicketDetailAsync(ticket.Id, cancellationToken);
+        if (detail is not null)
+        {
+            await notificationService.NotifyActivityAsync(
+                "Cập nhật phiếu chuyển nhượng",
+                $"Đã cập nhật phiếu chuyển nhượng {ticket.TicketCode}.",
+                NotificationType.Document,
+                cancellationToken: cancellationToken);
+        }
         return detail is not null
             ? Result.Success(detail)
             : Result.Failure<TransferTicketDetailDto>(Error.Failure("TransferTicket.UpdateFailed", "Không thể cập nhật phiếu sang nhượng."));
@@ -271,6 +325,7 @@ public class CancelTransferTicketCommandHandler(
     IGenericRepository<MemberPackageTransferHistory> transferRepository,
     IInvoiceRepository invoiceRepository,
     ICurrentUserService currentUserService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<CancelTransferTicketCommand, Result<TransferTicketDetailDto>>
 {
@@ -302,6 +357,14 @@ public class CancelTransferTicketCommandHandler(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var detail = await memberPackageRepository.GetTransferTicketDetailAsync(ticket.Id, cancellationToken);
+        if (detail is not null)
+        {
+            await notificationService.NotifyActivityAsync(
+                "Hủy phiếu chuyển nhượng",
+                $"Đã hủy phiếu chuyển nhượng {ticket.TicketCode}.",
+                NotificationType.Document,
+                cancellationToken: cancellationToken);
+        }
         return detail is not null
             ? Result.Success(detail)
             : Result.Failure<TransferTicketDetailDto>(Error.Failure("TransferTicket.CancelFailed", "Không thể hủy phiếu sang nhượng."));
@@ -323,6 +386,7 @@ public class PayMemberPackageCommandHandler(
     IGenericRepository<Invoice> invoiceGenericRepository,
     IPaymentService paymentService,
     ICurrentUserService currentUserService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<PayMemberPackageCommand, Result<MemberPackageDetailDto>>
 {
@@ -418,6 +482,13 @@ public class PayMemberPackageCommandHandler(
             await invoiceRepository.AddPaymentAsync(payment, cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }, cancellationToken);
+
+        var contractRef = mp.ContractNumber ?? package?.Name ?? "hội viên";
+        await notificationService.NotifyActivityAsync(
+            "Thanh toán hợp đồng hội viên",
+            $"đã thu {NotificationFormatter.Currency(payAmount)} ({NotificationFormatter.PaymentMethod(command.PaymentMethod)}) cho hợp đồng {contractRef}.",
+            NotificationType.Payment,
+            cancellationToken: cancellationToken);
 
         return Result.Success(new MemberPackageDetailDto
         {

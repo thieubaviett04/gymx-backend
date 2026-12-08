@@ -597,6 +597,16 @@ public class FakeUserRepository : IUserRepository
         Users.TryGetValue(userId, out var user);
         return Task.FromResult(user);
     }
+
+    public Task<IReadOnlyList<Guid>> GetActiveUserIdsByRoleAsync(string roleCode, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult<IReadOnlyList<Guid>>([]);
+    }
+
+    public Task<(string FullName, List<string> Roles)?> GetActorSummaryAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult<(string FullName, List<string> Roles)?>(null);
+    }
 }
 
 public class FakeFaceDataRepository : IFaceDataRepository

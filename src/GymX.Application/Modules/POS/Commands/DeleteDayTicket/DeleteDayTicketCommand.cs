@@ -10,6 +10,7 @@ public record DeleteDayTicketCommand(Guid Id) : IRequest<Result<bool>>;
 
 public class DeleteDayTicketCommandHandler(
     IDayTicketRepository dayTicketRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork) : IRequestHandler<DeleteDayTicketCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(
@@ -31,6 +32,12 @@ public class DeleteDayTicketCommandHandler(
 
         dayTicketRepository.Delete(ticket);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await notificationService.NotifyActivityAsync(
+            "Xóa vé ngày",
+            $"Đã xóa vé ngày {ticket.TicketCode}.",
+            NotificationType.Payment,
+            cancellationToken: cancellationToken);
 
         return Result.Success(true);
     }

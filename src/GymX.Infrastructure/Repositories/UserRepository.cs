@@ -3,6 +3,7 @@ using GymX.Application.Modules.Employees.DTOs.Response;
 using GymX.Application.Modules.Members.DTOs.Response;
 using GymX.Application.Modules.Trainers.DTOs.Response;
 using GymX.Application.Modules.Users.DTOs.Response;
+using GymX.Domain.Constants;
 using GymX.Domain.Entities.Identity;
 using GymX.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -36,6 +37,38 @@ public class UserRepository(ApplicationDbContext context) : GenericRepository<Us
             .Where(ur => ur.UserId == userId)
             .Select(ur => ur.Role.Code)
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<Guid>> GetActiveUserIdsByRoleAsync(
+        string roleCode,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedRole = roleCode.Trim().ToUpperInvariant();
+        return await Context.Users
+            .AsNoTracking()
+            .Where(u => !u.IsDeleted
+                && u.Status == AccountStatus.Active
+                && u.UserRoles.Any(ur => ur.Role.Code == normalizedRole))
+            .Select(u => u.Id)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<(string FullName, List<string> Roles)?> GetActorSummaryAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await Context.Users
+            .AsNoTracking()
+            .Where(u => u.Id == userId && !u.IsDeleted)
+            .Select(u => new
+            {
+                u.FullName,
+                Roles = u.UserRoles.Select(ur => ur.Role.Code).ToList()
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return result is null ? null : (result.FullName, result.Roles);
     }
 
     public async Task<UserProfileDto?> GetFullProfileAsync(Guid userId, CancellationToken cancellationToken = default)

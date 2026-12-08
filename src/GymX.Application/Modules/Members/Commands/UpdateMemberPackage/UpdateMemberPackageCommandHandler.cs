@@ -11,6 +11,7 @@ public class UpdateMemberPackageCommandHandler(
     IMemberRepository memberRepository,
     IMemberPackageRepository memberPackageRepository,
     IPackageRepository packageRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<UpdateMemberPackageCommand, Result<MemberPackageDetailDto>>
 {
@@ -137,6 +138,13 @@ public class UpdateMemberPackageCommandHandler(
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        var contractRef = string.IsNullOrWhiteSpace(memberPackage.ContractNumber) ? "gói tập" : memberPackage.ContractNumber;
+        await notificationService.NotifyActivityAsync(
+            "Cập nhật hợp đồng gói tập",
+            $"đã cập nhật hợp đồng {contractRef} ({member.MemberCode}).",
+            NotificationType.Document,
+            cancellationToken: cancellationToken);
 
         var packages = await memberPackageRepository.GetPackagesByMemberIdAsync(member.Id, cancellationToken);
         var dto = packages.FirstOrDefault(p => p.Id == memberPackage.Id);

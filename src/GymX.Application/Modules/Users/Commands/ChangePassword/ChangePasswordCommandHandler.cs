@@ -10,6 +10,7 @@ public class ChangePasswordCommandHandler(
     ICurrentUserService currentUserService,
     IUserRepository userRepository,
     IPasswordHasher passwordHasher,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<ChangePasswordCommand, Result<string>>
 {
@@ -44,6 +45,13 @@ public class ChangePasswordCommandHandler(
         userRepository.Update(user);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await notificationService.SendNotificationAsync(
+            user.Id,
+            "Bảo mật tài khoản",
+            "Mật khẩu tài khoản của bạn vừa được thay đổi thành công.",
+            GymX.Domain.Constants.NotificationType.System,
+            cancellationToken);
 
         return Result.Success("Đổi mật khẩu thành công.");
     }
