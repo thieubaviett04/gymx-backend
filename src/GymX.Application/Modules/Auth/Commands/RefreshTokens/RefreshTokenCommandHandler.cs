@@ -43,6 +43,7 @@ public class RefreshTokenCommandHandler(
         }
 
         var roles = await userRepository.GetUserRolesAsync(user.Id, cancellationToken);
+        var hasEmployeeProfile = await userRepository.HasEmployeeProfileAsync(user.Id, cancellationToken);
 
         var jwtResult = jwtService.GenerateTokens(user, roles);
 
@@ -66,7 +67,8 @@ public class RefreshTokenCommandHandler(
             UserId = user.Id,
             Email = user.Email ?? string.Empty,
             FullName = user.FullName,
-            AvatarUrl = user.AvatarUrl
+            AvatarUrl = user.AvatarUrl,
+            HasEmployeeProfile = hasEmployeeProfile
         });
     }
 }

@@ -540,6 +540,12 @@ public class FakeEmployeeRepository(FakeUserRepository? userRepo = null, FakeFac
     public Task<EmployeeDetailDto?> GetEmployeeDetailByIdAsync(Guid employeeId, CancellationToken cancellationToken = default)
         => Task.FromResult<EmployeeDetailDto?>(null);
 
+    public Task<List<EmployeeLookupDto>> GetActiveLookupAsync(string? positions = null, CancellationToken cancellationToken = default)
+        => Task.FromResult<List<EmployeeLookupDto>>([]);
+
+    public Task<(Guid UserId, string FullName)?> ResolvePerformerAsync(Guid idOrUserId, CancellationToken cancellationToken = default)
+        => Task.FromResult<(Guid UserId, string FullName)?>(null);
+
     public Task<EmployeeFaceDetailDto?> GetEmployeeFaceDetailAsync(Guid employeeId, CancellationToken cancellationToken = default)
     {
         var emp = Employees.TryGetValue(employeeId, out var foundByKey)
@@ -685,6 +691,9 @@ public class FakeUserRepository : IUserRepository
 
     public Task<(string FullName, List<string> Roles)?> GetActorSummaryAsync(Guid userId, CancellationToken cancellationToken = default)
         => Task.FromResult<(string FullName, List<string> Roles)?>(null);
+
+    public Task<bool> HasEmployeeProfileAsync(Guid userId, CancellationToken cancellationToken = default)
+        => Task.FromResult(false);
 
     public Task<IReadOnlyList<User>> FindAsync(Expression<Func<User, bool>> predicate, CancellationToken cancellationToken = default)
         => Task.FromResult<IReadOnlyList<User>>(Users.Values.Where(predicate.Compile()).ToList());

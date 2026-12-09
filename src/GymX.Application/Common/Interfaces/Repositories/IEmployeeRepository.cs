@@ -25,6 +25,8 @@ public interface IEmployeeRepository : IGenericRepository<Employee>
     Task<EmployeeFaceDetailDto?> GetEmployeeFaceDetailByCodeAsync(string employeeCode, CancellationToken cancellationToken = default);
     Task<EmployeeProfileDto?> GetProfileByUserIdAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<List<Employee>> GetActiveByIdsAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken = default);
+    Task<List<EmployeeLookupDto>> GetActiveLookupAsync(string? positions = null, CancellationToken cancellationToken = default);
+    Task<(Guid UserId, string FullName)?> ResolvePerformerAsync(Guid idOrUserId, CancellationToken cancellationToken = default);
     Task<PagedResult<EmployeeCheckinItemDto>> GetEmployeeCheckinsPagedAsync(
         Guid employeeId,
         int pageIndex,

@@ -16,7 +16,8 @@ public class CreateMemberViolationCommandHandler(
     IPenaltyRuleRepository penaltyRuleRepository,
     IMemberViolationEnforcementService violationEnforcementService,
     INotificationService notificationService,
-    IUnitOfWork unitOfWork) : IRequestHandler<CreateMemberViolationCommand, Result<MemberViolationDetailDto>>
+    IUnitOfWork unitOfWork,
+    IEmployeeRepository? employeeRepository = null) : IRequestHandler<CreateMemberViolationCommand, Result<MemberViolationDetailDto>>
 {
     private const int MaxRetryCount = 3;
 
@@ -61,6 +62,17 @@ public class CreateMemberViolationCommandHandler(
             return Result.Failure<MemberViolationDetailDto>(MemberViolationErrors.OccurredBeforeRuleEffectiveDate);
         }
 
+        var effectiveRecordedBy = command.RecordedBy;
+        if (employeeRepository is not null)
+        {
+            var performer = await employeeRepository.ResolvePerformerAsync(command.RecordedBy, cancellationToken);
+            if (performer is null)
+            {
+                return Result.Failure<MemberViolationDetailDto>(EmployeeErrors.PerformerNotFound);
+            }
+            effectiveRecordedBy = performer.Value.UserId;
+        }
+
         for (var attempt = 1; attempt <= MaxRetryCount; attempt++)
         {
             var code = await memberViolationRepository.GenerateNextCodeAsync(command.OccurredAt, cancellationToken);
@@ -70,7 +82,7 @@ public class CreateMemberViolationCommandHandler(
                 command.PenaltyRuleId,
                 penaltyRule.FineAmount,
                 command.OccurredAt,
-                command.RecordedBy,
+                effectiveRecordedBy,
                 command.EvidenceUrl,
                 command.Note);
 
@@ -84,7 +96,7 @@ public class CreateMemberViolationCommandHandler(
                     ? Math.Clamp(command.SuspensionDays ?? 7, 1, 365)
                     : null;
 
-                entity.Approve(command.RecordedBy, appliedPolicy, appliedSuspensionDays, null);
+                entity.Approve(command.ReviewedBy ?? effectiveRecordedBy, appliedPolicy, appliedSuspensionDays, null);
                 member.RecordApprovedViolation(appliedPolicy);
                 memberRepository.Update(member);
 

@@ -21,4 +21,7 @@ public static class EmployeeErrors
 
     public static readonly Error CodeCollision =
         Error.Conflict("Employee.CodeCollision", "Không thể tạo tài khoản nhân viên do xung đột dữ liệu duy nhất. Vui lòng thử lại.");
+
+    public static readonly Error PerformerNotFound =
+        Error.NotFound("Employee.PerformerNotFound", "Không tìm thấy nhân viên thực hiện được chọn.");
 }

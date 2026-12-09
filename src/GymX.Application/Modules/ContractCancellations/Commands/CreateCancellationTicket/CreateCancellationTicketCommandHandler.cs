@@ -22,7 +22,8 @@ public sealed class CreateCancellationTicketCommandHandler(
     IExpenseRepository expenseRepository,
     ICurrentUserService currentUserService,
     INotificationService notificationService,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    IEmployeeRepository? employeeRepository = null)
     : IRequestHandler<CreateCancellationTicketCommand, Result<CancellationTicketDetailDto>>
 {
     public async Task<Result<CancellationTicketDetailDto>> Handle(
@@ -68,7 +69,26 @@ public sealed class CreateCancellationTicketCommandHandler(
 
         var previousStatus = memberPackage.Status;
         var currentUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : (Guid?)null;
+        var effectiveSalesUserId = command.SalesEmployeeId ?? currentUserId;
         var currentUserName = currentUserService.Email ?? "System";
+        if (command.SalesEmployeeId.HasValue && employeeRepository is not null)
+        {
+            var performer = await employeeRepository.ResolvePerformerAsync(command.SalesEmployeeId.Value, cancellationToken);
+            if (performer is null)
+            {
+                return Result.Failure<CancellationTicketDetailDto>(EmployeeErrors.PerformerNotFound);
+            }
+            effectiveSalesUserId = performer.Value.UserId;
+            currentUserName = performer.Value.FullName;
+        }
+        else if (currentUserId.HasValue && employeeRepository is not null)
+        {
+            var currentPerformer = await employeeRepository.ResolvePerformerAsync(currentUserId.Value, cancellationToken);
+            if (currentPerformer is not null)
+            {
+                currentUserName = currentPerformer.Value.FullName;
+            }
+        }
 
         Guid? expenseId = null;
         Expense? refundExpense = null;
@@ -81,7 +101,7 @@ public sealed class CreateCancellationTicketCommandHandler(
                 command.RefundAmount,
                 command.RefundDate ?? cancelDate,
                 $"Hoàn tiền hủy hợp đồng {memberPackage.ContractNumber ?? memberPackage.Id.ToString()[..8]} - Phiếu {ticketCode}",
-                currentUserId ?? Guid.Empty);
+                effectiveSalesUserId ?? Guid.Empty);
             expenseId = refundExpense.Id;
         }
 
@@ -108,7 +128,7 @@ public sealed class CreateCancellationTicketCommandHandler(
                     memberPackage.MemberId,
                     customerName,
                     customerPhone,
-                    currentUserId,
+                    effectiveSalesUserId,
                     description: $"Phí hủy hợp đồng {memberPackage.ContractNumber ?? memberPackage.Id.ToString()[..8]} - Phiếu {ticketCode}");
                 cancelFeePayment = Payment.CreateSuccess(
                     cancelFeeInvoice.Id,
@@ -116,7 +136,7 @@ public sealed class CreateCancellationTicketCommandHandler(
                     netCollectableFee,
                     nowUtc,
                     $"PAY-{invoiceNumber}",
-                    currentUserId);
+                    effectiveSalesUserId);
             }
         }
 
@@ -135,7 +155,8 @@ public sealed class CreateCancellationTicketCommandHandler(
             command.Reason,
             command.Note,
             previousStatus,
-            currentUserName);
+            currentUserName,
+            effectiveSalesUserId);
 
         memberPackage.Cancel(command.Reason, currentUserName);
 

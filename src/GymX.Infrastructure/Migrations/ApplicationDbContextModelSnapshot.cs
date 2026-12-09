@@ -1535,6 +1535,9 @@ namespace GymX.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<Guid?>("SalesEmployeeId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -1558,6 +1561,8 @@ namespace GymX.Infrastructure.Migrations
                     b.HasIndex("MemberId");
 
                     b.HasIndex("MemberPackageId");
+
+                    b.HasIndex("SalesEmployeeId");
 
                     b.HasIndex("Status");
 

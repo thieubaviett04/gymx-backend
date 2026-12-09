@@ -9,6 +9,7 @@ using GymX.Application.Modules.Auth.Commands.ResetPassword;
 using GymX.Application.Modules.Auth.Commands.VerifyEmail;
 using GymX.Application.Modules.Auth.Commands.VerifyOTP;
 using GymX.Application.Modules.Auth.DTOs.Request;
+using GymX.Application.Modules.Auth.Queries.GetAuthSession;
 using GymX.Domain.Constants;
 using GymX.Domain.Constants.Identity;
 using MediatR;
@@ -145,19 +146,22 @@ public class AuthController(ISender sender) : ControllerBase
 
     [Authorize]
     [HttpGet("profile")]
-    public IActionResult GetCurrentUser()
+    public async Task<IActionResult> GetCurrentUser(CancellationToken cancellationToken)
     {
         var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
         var email = User.FindFirst(ClaimTypes.Email)?.Value;
         var fullName = User.FindFirst("fullName")?.Value;
         var roles = User.FindAll(ClaimTypes.Role).Select(r => r.Value).ToList();
+        var hasEmployeeProfile = Guid.TryParse(userId, out var parsedUserId)
+            && await sender.Send(new GetAuthSessionQuery(parsedUserId), cancellationToken);
 
         return Ok(new
         {
             userId,
             email,
             fullName,
-            roles
+            roles,
+            hasEmployeeProfile
         });
     }
 

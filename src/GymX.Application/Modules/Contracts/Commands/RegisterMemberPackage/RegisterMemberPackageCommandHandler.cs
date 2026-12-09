@@ -23,7 +23,8 @@ public sealed class RegisterMemberPackageCommandHandler(
     ICurrentUserService currentUserService,
     INotificationService notificationService,
     IUnitOfWork unitOfWork,
-    ITrainerRepository? trainerRepository = null)
+    ITrainerRepository? trainerRepository = null,
+    IEmployeeRepository? employeeRepository = null)
     : IRequestHandler<RegisterMemberPackageCommand, Result<MemberPackageDetailDto>>
 {
     public async Task<Result<MemberPackageDetailDto>> Handle(
@@ -98,7 +99,30 @@ public sealed class RegisterMemberPackageCommandHandler(
         int? initialTotalSessions = combinedSessions > 0 ? combinedSessions : null;
 
         var currentUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : (Guid?)null;
-        var creatorId = command.CreatorEmployeeId ?? currentUserId;
+        Guid? resolvedCreatorUserId = command.CreatorEmployeeId;
+        if (command.CreatorEmployeeId.HasValue && employeeRepository is not null)
+        {
+            var resolvedCreator = await employeeRepository.ResolvePerformerAsync(command.CreatorEmployeeId.Value, cancellationToken);
+            if (resolvedCreator is null)
+            {
+                return Result.Failure<MemberPackageDetailDto>(EmployeeErrors.PerformerNotFound);
+            }
+            resolvedCreatorUserId = resolvedCreator.Value.UserId;
+        }
+
+        Guid? resolvedSalesUserId = command.SalesEmployeeId;
+        if (command.SalesEmployeeId.HasValue && employeeRepository is not null)
+        {
+            var resolvedSales = await employeeRepository.ResolvePerformerAsync(command.SalesEmployeeId.Value, cancellationToken);
+            if (resolvedSales is null)
+            {
+                return Result.Failure<MemberPackageDetailDto>(EmployeeErrors.PerformerNotFound);
+            }
+            resolvedSalesUserId = resolvedSales.Value.UserId;
+        }
+
+        var creatorId = resolvedCreatorUserId ?? currentUserId;
+        var salesId = resolvedSalesUserId ?? creatorId;
 
         var contractNumber = string.IsNullOrWhiteSpace(command.ContractNumber)
             ? await memberPackageRepository.GenerateNextContractNumberAsync(vnToday, cancellationToken)
@@ -122,7 +146,7 @@ public sealed class RegisterMemberPackageCommandHandler(
             Math.Max(0m, command.DiscountAmount),
             Math.Max(0, command.BonusMonths),
             Math.Max(0, command.BonusDays),
-            command.SalesEmployeeId ?? currentUserId,
+            salesId,
             command.CustomerSignedDate,
             command.Terms,
             command.Note);
@@ -176,7 +200,7 @@ public sealed class RegisterMemberPackageCommandHandler(
                 member.Id,
                 customerName,
                 customerPhone,
-                currentUserId,
+                creatorId,
                 description: $"Đăng ký gói {package.Name} ({contractNumber})");
 
             payment = Payment.Create(
@@ -184,7 +208,7 @@ public sealed class RegisterMemberPackageCommandHandler(
                 PaymentMethodType.VietQr,
                 finalTotalAmount,
                 orderCode.ToString(),
-                currentUserId,
+                creatorId,
                 expiresAt: gatewayResult.Value.ExpiresAt);
 
             paymentInfo = PaymentGatewayHelper.ToInfoDto(gatewayResult.Value, invoice, finalTotalAmount);
@@ -203,7 +227,7 @@ public sealed class RegisterMemberPackageCommandHandler(
                 member.Id,
                 customerName,
                 customerPhone,
-                currentUserId,
+                creatorId,
                 description: $"Đăng ký gói {package.Name} ({contractNumber})");
 
             payment = Payment.CreateSuccess(
@@ -212,7 +236,7 @@ public sealed class RegisterMemberPackageCommandHandler(
                 finalTotalAmount,
                 nowUtc,
                 $"PAY-{invoiceNumber}",
-                currentUserId);
+                creatorId);
         }
 
         await unitOfWork.ExecuteInTransactionAsync(async () =>

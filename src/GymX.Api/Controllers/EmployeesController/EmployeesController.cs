@@ -10,6 +10,7 @@ using GymX.Application.Modules.Employees.Queries.GetAllEmployeeCheckins;
 using GymX.Application.Modules.Employees.Queries.GetEmployeeById;
 using GymX.Application.Modules.Employees.Queries.GetEmployeeCheckinById;
 using GymX.Application.Modules.Employees.Queries.GetEmployeeCheckins;
+using GymX.Application.Modules.Employees.Queries.GetEmployeeLookup;
 using GymX.Application.Modules.Employees.Queries.GetEmployees;
 using GymX.Application.Modules.Employees.Queries.GetMyEmployeeProfile;
 using GymX.Domain.Constants;
@@ -83,6 +84,16 @@ public class EmployeesController(ISender sender) : ControllerBase
             "Employee.NationalIdExists" => Conflict(new { error = result.Error }),
             _ => BadRequest(new { error = result.Error })
         };
+    }
+
+    [HttpGet("/api/v1/employees/lookup")]
+    [Authorize(Roles = $"{RoleCode.Admin},{RoleCode.Receptionist}")]
+    public async Task<IActionResult> GetEmployeeLookup(
+        [FromQuery] string? positions,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(new GetEmployeeLookupQuery(positions), cancellationToken);
+        return Ok(new { success = true, data = result.Value });
     }
 
     [HttpGet]

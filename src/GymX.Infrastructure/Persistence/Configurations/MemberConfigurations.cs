@@ -240,6 +240,7 @@ public class MemberPackageCancellationHistoryConfiguration : IEntityTypeConfigur
         builder.Property(c => c.RevokeReason).HasMaxLength(500);
         builder.HasIndex(c => c.MemberPackageId);
         builder.HasIndex(c => c.MemberId);
+        builder.HasIndex(c => c.SalesEmployeeId);
         builder.HasIndex(c => c.Status);
         builder.HasIndex(c => c.CreatedDate);
     }

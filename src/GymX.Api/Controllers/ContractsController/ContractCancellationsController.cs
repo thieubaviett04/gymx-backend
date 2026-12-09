@@ -51,7 +51,8 @@ public class ContractCancellationsController : ApiControllerBase
                 request.RefundPaymentMethod,
                 request.TicketCode,
                 request.Reason,
-                request.Note),
+                request.Note,
+                request.SalesEmployeeId),
             cancellationToken));
 
     [HttpGet("package-cancellations")]

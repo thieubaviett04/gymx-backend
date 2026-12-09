@@ -12,4 +12,5 @@ public sealed record CreateMemberViolationCommand(
     string? EvidenceUrl = null,
     string? Note = null,
     bool AutoApprove = false,
-    int? SuspensionDays = null) : IRequest<Result<MemberViolationDetailDto>>;
+    int? SuspensionDays = null,
+    Guid? ReviewedBy = null) : IRequest<Result<MemberViolationDetailDto>>;
