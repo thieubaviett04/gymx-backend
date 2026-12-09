@@ -3,6 +3,7 @@ using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Schedules.DTOs.Response;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
+using GymX.Domain.Errors;
 using MediatR;
 
 namespace GymX.Application.Modules.Schedules.Commands.RejectWorkSchedule;
@@ -72,10 +73,9 @@ public class RejectWorkScheduleCommandHandler(
             additionalRecipientUserIds: employee is not null ? [employee.UserId] : null,
             cancellationToken: cancellationToken);
 
-        return Result.Success(new WorkScheduleStatusDto
-        {
-            Id = schedule.Id,
-            Status = schedule.Status
-        });
+        var dto = await workScheduleRepository.GetStatusDtoByIdAsync(schedule.Id, cancellationToken);
+        return dto is null
+            ? Result.Failure<WorkScheduleStatusDto>(ScheduleErrors.NotFound)
+            : Result.Success(dto);
     }
 }

@@ -2,7 +2,6 @@ using System.Text.Json;
 using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
-using GymX.Application.Modules.Members.Helpers;
 using GymX.Application.Modules.Payments.DTOs;
 using GymX.Application.Modules.POS.DTOs;
 using GymX.Application.Modules.POS.Queries.GetPosCatalog;
@@ -11,6 +10,7 @@ using GymX.Domain.Constants;
 using GymX.Domain.Constants.Finance;
 using GymX.Domain.Entities.Finance;
 using GymX.Domain.Entities.Members;
+using GymX.Domain.Errors;
 using MediatR;
 
 namespace GymX.Application.Modules.POS.Commands.CheckoutPos;
@@ -105,15 +105,16 @@ public sealed class CheckoutPosCommandHandler(
         var baseSubtotal = catalogItem.Price * quantity;
         var applyVat = baseSubtotal > 0 && request.ApplyVat;
         var effectiveVatPercent = applyVat ? request.VatPercent : 0m;
-        var (preVatTotal, vatTotal, totalAmount) = VatPricingHelper.Calculate(
+        var vatPricing = VatPricing.Calculate(
             baseSubtotal,
             applyVat,
             effectiveVatPercent,
             request.PriceIncludesVat);
+        var (preVatTotal, vatTotal, totalAmount) = (vatPricing.PreVatAmount, vatPricing.VatAmount, vatPricing.TotalWithVat);
 
         if (totalAmount < 0)
         {
-            return Result.Failure<PosCheckoutResponse>(Error.Validation("POS.InvalidAmount", "Tổng tiền thanh toán không hợp lệ."));
+            return Result.Failure<PosCheckoutResponse>(DayTicketErrors.InvalidAmount);
         }
 
         var staff = await userRepository.GetByIdAsync(currentUserId.Value, cancellationToken);
@@ -126,15 +127,14 @@ public sealed class CheckoutPosCommandHandler(
         var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(vnToday, cancellationToken);
 
         var dayTicketsToCreate = new List<DayTicket>();
-        var generatedCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var baseTicketCode = await dayTicketRepository.GenerateNextTicketCodeAsync(vnToday, cancellationToken);
+        var nextTicketSequence = int.Parse(baseTicketCode.Split('-')[^1]);
+        var ticketCodePrefix = $"DT-{vnToday:yyyyMMdd}-";
 
         string NextUniqueTicketCode()
         {
-            string code;
-            do
-            {
-                code = VatPricingHelper.GenerateTicketCode("DT");
-            } while (!generatedCodes.Add(code));
+            var code = $"{ticketCodePrefix}{nextTicketSequence:D4}";
+            nextTicketSequence++;
             return code;
         }
 
@@ -341,40 +341,9 @@ public sealed class CheckoutPosCommandHandler(
             NotificationType.Payment,
             cancellationToken: cancellationToken);
 
-        var dayTicketDtos = dayTicketsToCreate.Select(t => new DayTicketDto
-        {
-            Id = t.Id,
-            TicketCode = t.TicketCode,
-            CustomerType = t.CustomerType,
-            MemberId = t.MemberId,
-            MemberCode = memberCode,
-            CustomerName = customerName,
-            CustomerPhone = customerPhone,
-            CustomerEmail = customerEmail,
-            GuestName = t.GuestName,
-            GuestPhone = t.GuestPhone,
-            TicketTypeCode = t.TicketTypeCode,
-            TicketTypeName = t.TicketTypeName,
-            Quantity = t.Quantity,
-            IsGrouped = t.IsGrouped,
-            UnitPrice = t.UnitPrice,
-            ApplyVat = t.ApplyVat,
-            VatPercent = t.VatPercent,
-            VatAmount = t.VatAmount,
-            PriceIncludesVat = t.PriceIncludesVat,
-            PriceAtPurchase = t.PriceAtPurchase,
-            PaymentMethod = t.PaymentMethod,
-            InvoiceId = invoice.Id,
-            InvoiceNumber = invoice.InvoiceNumber,
-            InvoiceStatus = invoice.Status,
-            TicketDate = t.TicketDate,
-            Status = t.Status,
-            UsedAt = t.UsedAt,
-            SoldBy = t.SoldBy,
-            SoldByName = staffName,
-            CreatedDate = t.CreatedDate,
-            Note = t.Note
-        }).ToList();
+        var dayTicketDtos = await dayTicketRepository.GetTicketDetailsByIdsAsync(
+            dayTicketsToCreate.Select(t => t.Id),
+            cancellationToken);
 
         return Result.Success(new PosCheckoutResponse
         {

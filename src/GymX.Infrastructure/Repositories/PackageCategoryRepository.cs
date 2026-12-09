@@ -49,8 +49,8 @@ public class PackageCategoryRepository(ApplicationDbContext context)
 
         if (!string.IsNullOrWhiteSpace(search))
         {
-            var searchLower = search.Trim().ToLower();
-            query = query.Where(c => c.Code.ToLower().Contains(searchLower) || c.Name.ToLower().Contains(searchLower));
+            var pattern = $"%{search.Trim()}%";
+            query = query.Where(c => EF.Functions.ILike(c.Code, pattern) || EF.Functions.ILike(c.Name, pattern));
         }
 
         if (!string.IsNullOrWhiteSpace(status))

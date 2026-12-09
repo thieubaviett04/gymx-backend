@@ -211,12 +211,12 @@ public class InvoiceRepository(ApplicationDbContext context) : IInvoiceRepositor
 
         if (!string.IsNullOrWhiteSpace(search))
         {
-            var normalizedSearch = search.Trim().ToLower();
+            var pattern = $"%{search.Trim()}%";
             invoiceQuery = invoiceQuery.Where(x =>
-                x.InvoiceNumber.ToLower().Contains(normalizedSearch) ||
-                (x.CustomerName != null && x.CustomerName.ToLower().Contains(normalizedSearch)) ||
-                (x.CustomerPhone != null && x.CustomerPhone.Contains(normalizedSearch)) ||
-                (x.MemberCode != null && x.MemberCode.ToLower().Contains(normalizedSearch)));
+                EF.Functions.ILike(x.InvoiceNumber, pattern) ||
+                (x.CustomerName != null && EF.Functions.ILike(x.CustomerName, pattern)) ||
+                (x.CustomerPhone != null && EF.Functions.ILike(x.CustomerPhone, pattern)) ||
+                (x.MemberCode != null && EF.Functions.ILike(x.MemberCode, pattern)));
         }
 
         if (!string.IsNullOrWhiteSpace(status))
@@ -275,5 +275,14 @@ public class InvoiceRepository(ApplicationDbContext context) : IInvoiceRepositor
             x.Description)).ToList();
 
         return new PagedResult<InvoiceSummaryDto>(items, totalCount, pageIndex, pageSize, totalPaidAmount);
+    }
+
+    public async Task<IReadOnlyList<Invoice>> GetByReferenceIdAsync(
+        Guid referenceId,
+        CancellationToken cancellationToken = default)
+    {
+        return await context.Invoices
+            .Where(i => i.ReferenceId == referenceId)
+            .ToListAsync(cancellationToken);
     }
 }

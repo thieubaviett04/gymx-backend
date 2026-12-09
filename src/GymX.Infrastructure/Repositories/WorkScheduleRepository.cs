@@ -212,11 +212,11 @@ public class WorkScheduleRepository(ApplicationDbContext context) : GenericRepos
 
         if (!string.IsNullOrWhiteSpace(search))
         {
-            var kw = search.Trim().ToLower();
+            var pattern = $"%{search.Trim()}%";
             query = query.Where(x =>
-                x.EmployeeName.ToLower().Contains(kw) ||
-                x.EmployeeCode.ToLower().Contains(kw) ||
-                x.ShiftName.ToLower().Contains(kw));
+                EF.Functions.ILike(x.EmployeeName, pattern) ||
+                EF.Functions.ILike(x.EmployeeCode, pattern) ||
+                EF.Functions.ILike(x.ShiftName, pattern));
         }
 
         var totalCount = await query.CountAsync(cancellationToken);
@@ -311,10 +311,10 @@ public class WorkScheduleRepository(ApplicationDbContext context) : GenericRepos
 
         if (!string.IsNullOrWhiteSpace(search))
         {
-            var kw = search.Trim().ToLower();
+            var pattern = $"%{search.Trim()}%";
             baseQuery = baseQuery.Where(x =>
-                x.EmployeeName.ToLower().Contains(kw) ||
-                x.EmployeeCode.ToLower().Contains(kw));
+                EF.Functions.ILike(x.EmployeeName, pattern) ||
+                EF.Functions.ILike(x.EmployeeCode, pattern));
         }
 
         var rawRows = await baseQuery.ToListAsync(cancellationToken);
@@ -407,5 +407,20 @@ public class WorkScheduleRepository(ApplicationDbContext context) : GenericRepos
             .ToList();
 
         return new PagedResult<WeeklyScheduleRegistrationListItemDto>(items, totalCount, pageIndex, pageSize);
+    }
+
+    public async Task<WorkScheduleStatusDto?> GetStatusDtoByIdAsync(
+        Guid scheduleId,
+        CancellationToken cancellationToken = default)
+    {
+        return await Context.EmployeeWorkSchedules
+            .AsNoTracking()
+            .Where(s => s.Id == scheduleId)
+            .Select(s => new WorkScheduleStatusDto
+            {
+                Id = s.Id,
+                Status = s.Status
+            })
+            .FirstOrDefaultAsync(cancellationToken);
     }
 }

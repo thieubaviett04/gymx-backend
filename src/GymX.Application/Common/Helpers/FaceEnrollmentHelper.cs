@@ -8,26 +8,21 @@ namespace GymX.Application.Common.Helpers;
 
 internal static class FaceEnrollmentHelper
 {
-    public const string ImageTemplatePrefix = "IMG_B64:";
-    public const double DuplicateConfidenceThreshold = 75.0;
-    public const double HighConfidenceShortCircuitThreshold = 85.0;
-
     public static string EncodeFaceTemplate(byte[] imageBytes)
-        => $"{ImageTemplatePrefix}{Convert.ToBase64String(imageBytes)}";
+        => $"{FaceRecognitionDefaults.ImageTemplatePrefix}{Convert.ToBase64String(imageBytes)}";
 
     public static bool TryDecodeFaceTemplate(string? template, out byte[] imageBytes)
     {
         if (!string.IsNullOrWhiteSpace(template)
-            && template.StartsWith(ImageTemplatePrefix, StringComparison.Ordinal))
+            && template.StartsWith(FaceRecognitionDefaults.ImageTemplatePrefix, StringComparison.Ordinal))
         {
             try
             {
-                imageBytes = Convert.FromBase64String(template[ImageTemplatePrefix.Length..]);
+                imageBytes = Convert.FromBase64String(template[FaceRecognitionDefaults.ImageTemplatePrefix.Length..]);
                 return imageBytes.Length > 0;
             }
             catch (FormatException)
             {
-                // Legacy or malformed template
             }
         }
 
@@ -106,10 +101,11 @@ internal static class FaceEnrollmentHelper
         IUnitOfWork unitOfWork,
         CancellationToken cancellationToken)
     {
-        var otherActiveFaces = (await faceDataRepository.GetAllAsync(cancellationToken))
-            .Where(f => f.Status == FaceDataStatus.Active
-                        && f.UserId != currentUserId
-                        && (!string.IsNullOrWhiteSpace(f.ExternalFaceId) || TryDecodeFaceTemplate(f.FaceTemplate, out _)))
+        var activeOtherFaces = await faceDataRepository.FindAsync(
+            f => f.Status == FaceDataStatus.Active && f.UserId != currentUserId,
+            cancellationToken);
+        var otherActiveFaces = activeOtherFaces
+            .Where(f => !string.IsNullOrWhiteSpace(f.ExternalFaceId) || TryDecodeFaceTemplate(f.FaceTemplate, out _))
             .ToList();
 
         if (otherActiveFaces.Count == 0)
@@ -130,7 +126,7 @@ internal static class FaceEnrollmentHelper
             foreach (var match in searchResult.Value)
             {
                 checkedTokens.Add(match.FaceToken);
-                if (match.Confidence >= DuplicateConfidenceThreshold
+                if (match.Confidence >= FaceRecognitionDefaults.DuplicateConfidenceThreshold
                     && otherFaceByToken.TryGetValue(match.FaceToken, out var matchedOtherFace))
                 {
                     var ownerInfo = await ResolveConflictOwnerInfoAsync(
@@ -165,7 +161,7 @@ internal static class FaceEnrollmentHelper
                 unitOfWork,
                 cancellationToken);
 
-            if (compareResult.IsSuccess && compareResult.Value >= DuplicateConfidenceThreshold)
+            if (compareResult.IsSuccess && compareResult.Value >= FaceRecognitionDefaults.DuplicateConfidenceThreshold)
             {
                 var ownerInfo = await ResolveConflictOwnerInfoAsync(
                     otherFace.UserId,

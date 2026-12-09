@@ -30,4 +30,5 @@ public interface IWorkScheduleRepository : IGenericRepository<EmployeeWorkSchedu
         int pageSize,
         CancellationToken cancellationToken = default);
     Task<List<EmployeeWorkSchedule>> GetByIdsAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken = default);
+    Task<WorkScheduleStatusDto?> GetStatusDtoByIdAsync(Guid scheduleId, CancellationToken cancellationToken = default);
 }

@@ -41,18 +41,10 @@ public sealed class CreateKpiTemplateCommandHandler(
             GymX.Domain.Constants.NotificationType.Payroll,
             cancellationToken: cancellationToken);
 
-        return Result.Success(new KpiTemplateDto(
-            template.Id,
-            template.Name,
-            template.TargetRole,
-            template.TargetPtSessions,
-            template.TargetRevenue,
-            template.TargetNewMembers,
-            template.TargetBonusAmount,
-            template.Description,
-            template.Status,
-            template.CreatedDate,
-            template.LastModifiedDate));
+        var detail = await repository.GetTemplateDetailByIdAsync(template.Id, cancellationToken);
+        return detail is null
+            ? Result.Failure<KpiTemplateDto>(KpiErrors.TemplateNotFound)
+            : Result.Success(detail);
     }
 }
 

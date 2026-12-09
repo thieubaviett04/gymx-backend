@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Authencation;
 using GymX.Application.Common.Interfaces.Repositories;
@@ -79,6 +80,7 @@ public class CreateMemberTests
             userRepo,
             roleRepo,
             new StubPasswordHasher(),
+            new FakeNotificationService(),
             new StubUnitOfWork());
 
         var command = CreateMemberCommand.FromRequest(new CreateMemberRequest
@@ -110,6 +112,7 @@ public class CreateMemberTests
             userRepo,
             roleRepo,
             new StubPasswordHasher(),
+            new FakeNotificationService(),
             new StubUnitOfWork());
 
         var first = await handler.Handle(
@@ -150,6 +153,7 @@ public class CreateMemberTests
             userRepo,
             roleRepo,
             new StubPasswordHasher(),
+            new FakeNotificationService(),
             new StubUnitOfWork());
 
         var result = await handler.Handle(
@@ -217,6 +221,14 @@ public class CreateMemberTests
 
         public void Update(User entity) { }
         public void Delete(User entity) => Users.Remove(entity);
+        public Task<IReadOnlyList<User>> FindAsync(Expression<Func<User, bool>> predicate, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<User>>(Users.Where(predicate.Compile()).ToList());
+        public Task<User?> FirstOrDefaultAsync(Expression<Func<User, bool>> predicate, CancellationToken cancellationToken = default)
+            => Task.FromResult(Users.FirstOrDefault(predicate.Compile()));
+        public Task<int> CountAsync(Expression<Func<User, bool>> predicate, CancellationToken cancellationToken = default)
+            => Task.FromResult(Users.Count(predicate.Compile()));
+        public Task<bool> AnyAsync(Expression<Func<User, bool>> predicate, CancellationToken cancellationToken = default)
+            => Task.FromResult(Users.Any(predicate.Compile()));
     }
 
     private sealed class InMemoryMemberRepo(InMemoryUserRepo userRepo) : IMemberRepository
@@ -243,6 +255,18 @@ public class CreateMemberTests
 
         public void Update(Member entity) { }
         public void Delete(Member entity) => _members.Remove(entity);
+        public Task<IReadOnlyList<Member>> FindAsync(Expression<Func<Member, bool>> predicate, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<Member>>(_members.Where(predicate.Compile()).ToList());
+        public Task<Member?> FirstOrDefaultAsync(Expression<Func<Member, bool>> predicate, CancellationToken cancellationToken = default)
+            => Task.FromResult(_members.FirstOrDefault(predicate.Compile()));
+        public Task<int> CountAsync(Expression<Func<Member, bool>> predicate, CancellationToken cancellationToken = default)
+            => Task.FromResult(_members.Count(predicate.Compile()));
+        public Task<bool> AnyAsync(Expression<Func<Member, bool>> predicate, CancellationToken cancellationToken = default)
+            => Task.FromResult(_members.Any(predicate.Compile()));
+        public Task<PagedResult<MemberSummaryDto>> GetMembersPagedAsync(string? search, string? status, int pageIndex, int pageSize, string? customerSource = null, string? attendanceLevel = null, string? debtStatus = null, CancellationToken cancellationToken = default)
+            => Task.FromResult(new PagedResult<MemberSummaryDto>([], 0, pageIndex, pageSize));
+        public Task<MemberFaceDetailDto?> GetMemberFaceDetailAsync(Guid memberId, CancellationToken cancellationToken = default)
+            => Task.FromResult<MemberFaceDetailDto?>(null);
 
         public Task<Member?> GetByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
             => Task.FromResult(_members.FirstOrDefault(m => m.UserId == userId));
@@ -301,6 +325,14 @@ public class CreateMemberTests
         public Task AddRangeAsync(IEnumerable<Role> entities, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public void Update(Role entity) { }
         public void Delete(Role entity) { }
+        public Task<IReadOnlyList<Role>> FindAsync(Expression<Func<Role, bool>> predicate, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<Role>>([.. new[] { _memberRole }.Where(predicate.Compile())]);
+        public Task<Role?> FirstOrDefaultAsync(Expression<Func<Role, bool>> predicate, CancellationToken cancellationToken = default)
+            => Task.FromResult<Role?>(predicate.Compile()(_memberRole) ? _memberRole : null);
+        public Task<int> CountAsync(Expression<Func<Role, bool>> predicate, CancellationToken cancellationToken = default)
+            => Task.FromResult(predicate.Compile()(_memberRole) ? 1 : 0);
+        public Task<bool> AnyAsync(Expression<Func<Role, bool>> predicate, CancellationToken cancellationToken = default)
+            => Task.FromResult(predicate.Compile()(_memberRole));
     }
 
     private sealed class StubPasswordHasher : IPasswordHasher

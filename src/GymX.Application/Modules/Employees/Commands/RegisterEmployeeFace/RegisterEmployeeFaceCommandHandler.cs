@@ -84,36 +84,15 @@ public class RegisterEmployeeFaceCommandHandler(
             await faceRecognitionService.RemoveFaceFromFaceSetAsync(oldToken, cancellationToken);
         }
 
-        string? enrolledByName = null;
-        if (enrolledBy is Guid enrolledById)
-        {
-            var enrolledByUser = await userRepository.GetByIdAsync(enrolledById, cancellationToken);
-            enrolledByName = enrolledByUser?.FullName;
-        }
-
-        var dto = new EmployeeFaceDetailDto
-        {
-            EmployeeId = employee.Id,
-            UserId = employee.UserId,
-            EmployeeCode = employee.EmployeeCode,
-            FullName = user.FullName,
-            Position = employee.Position,
-            HasFaceEnrolled = true,
-            Status = faceData.Status,
-            Provider = faceData.Provider,
-            ExternalFaceId = faceData.ExternalFaceId,
-            EnrolledAt = faceData.EnrolledAt,
-            EnrolledBy = faceData.EnrolledBy,
-            EnrolledByName = enrolledByName,
-            UpdatedAt = faceData.LastModifiedDate ?? faceData.EnrolledAt
-        };
-
         await notificationService.NotifyActivityAsync(
             "Đăng ký FaceID nhân viên",
             $"Đã đăng ký khuôn mặt cho nhân viên {user.FullName} ({employee.EmployeeCode}).",
             GymX.Domain.Constants.NotificationType.System,
             cancellationToken: cancellationToken);
 
-        return Result.Success(dto);
+        var dto = await employeeRepository.GetEmployeeFaceDetailAsync(employee.Id, cancellationToken);
+        return dto is null
+            ? Result.Failure<EmployeeFaceDetailDto>(EmployeeFaceErrors.EmployeeNotFound)
+            : Result.Success(dto);
     }
 }

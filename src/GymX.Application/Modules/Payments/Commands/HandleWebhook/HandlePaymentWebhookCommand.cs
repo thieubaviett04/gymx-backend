@@ -2,12 +2,11 @@ using System.Text.Json;
 using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
-using GymX.Application.Modules.Members.Commands.ContractTickets;
 using GymX.Application.Modules.Payments.DTOs;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
 using GymX.Domain.Constants.Finance;
-using GymX.Domain.Constants.Members;
+using GymX.Domain.Constants.Contracts;
 using GymX.Domain.Entities.Finance;
 using GymX.Domain.Entities.Members;
 using MediatR;
@@ -27,9 +26,10 @@ public class HandlePaymentWebhookCommandHandler(
     IPaymentNotifier paymentNotifier,
     INotificationService notificationService,
     ILogger<HandlePaymentWebhookCommandHandler> logger,
-    IGenericRepository<MemberPackageFreezeHistory>? freezeHistoryRepository = null,
-    IGenericRepository<MemberPackageRenewalHistory>? renewalHistoryRepository = null,
-    IGenericRepository<MemberPackageTransferHistory>? transferHistoryRepository = null) : IRequestHandler<HandlePaymentWebhookCommand, Result<bool>>
+    IContractTicketLifecycleService? contractTicketLifecycleService = null,
+    IContractFreezeRepository? freezeHistoryRepository = null,
+    IContractRenewalRepository? renewalHistoryRepository = null,
+    IContractTransferRepository? transferHistoryRepository = null) : IRequestHandler<HandlePaymentWebhookCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(HandlePaymentWebhookCommand request, CancellationToken cancellationToken)
     {
@@ -129,14 +129,13 @@ public class HandlePaymentWebhookCommandHandler(
                     if (freezePayload is not null && freezeHistoryRepository is not null)
                     {
                         var freezeTicket = await freezeHistoryRepository.GetByIdAsync(freezePayload.FreezeTicketId, cancellationToken);
-                        if (freezeTicket is not null && freezeTicket.Status == FreezeTicketStatus.PendingPayment)
+                        if (freezeTicket is not null && freezeTicket.Status == FreezeTicketStatus.PendingPayment && contractTicketLifecycleService is not null)
                         {
-                            ContractTicketActivationHelper.ActivateFreezeTicket(
+                            contractTicketLifecycleService.ActivateFreezeTicket(
                                 freezeTicket,
                                 memberPackage,
                                 invoice.TotalAmount,
-                                freezePayload.ActivateImmediately,
-                                memberPackageRepository);
+                                freezePayload.ActivateImmediately);
                         }
                     }
                     return;
@@ -145,17 +144,16 @@ public class HandlePaymentWebhookCommandHandler(
                 var renewalPayload = JsonSerializer.Deserialize<PackageRenewalPaymentPayload>(payment.Payload);
                 if (renewalHistoryRepository is not null)
                 {
-                    var pendingRenewals = (await renewalHistoryRepository.GetAllAsync(cancellationToken))
-                        .Where(r => r.InvoiceId == invoice.Id && r.Status == RenewalTicketStatus.PendingPayment)
-                        .ToList();
+                    var pendingRenewals = await renewalHistoryRepository.GetPendingByInvoiceIdAsync(
+                        invoice.Id,
+                        cancellationToken);
                     foreach (var renewalTicket in pendingRenewals)
                     {
-                        ContractTicketActivationHelper.ActivateRenewalTicket(
+                        contractTicketLifecycleService?.ActivateRenewalTicket(
                             renewalTicket,
                             memberPackage,
                             invoice.TotalAmount,
-                            renewalPayload,
-                            memberPackageRepository);
+                            renewalPayload);
                     }
                 }
                 else if (renewalPayload is not null)
@@ -168,20 +166,21 @@ public class HandlePaymentWebhookCommandHandler(
 
             if (invoice.ReferenceType == InvoiceReferenceType.PackageTransfer && transferHistoryRepository is not null)
             {
-                var pendingTransfers = (await transferHistoryRepository.GetAllAsync(cancellationToken))
-                    .Where(t => t.InvoiceId == invoice.Id && t.Status == TransferTicketStatus.PendingPayment)
-                    .ToList();
+                var pendingTransfers = await transferHistoryRepository.GetPendingByInvoiceIdAsync(
+                    invoice.Id,
+                    cancellationToken);
                 foreach (var transferTicket in pendingTransfers)
                 {
-                    await ContractTicketActivationHelper.MaterializeOrActivateTransferTicketAsync(
-                        transferTicket,
-                        memberPackage,
-                        invoice.TotalAmount,
-                        freezeHistoryRepository,
-                        memberPackageRepository,
-                        transferTicket.SalesEmployeeId,
-                        "PayOS Webhook",
-                        cancellationToken);
+                    if (contractTicketLifecycleService is not null)
+                    {
+                        await contractTicketLifecycleService.MaterializeOrActivateTransferTicketAsync(
+                            transferTicket,
+                            memberPackage,
+                            invoice.TotalAmount,
+                            transferTicket.SalesEmployeeId,
+                            "PayOS Webhook",
+                            cancellationToken);
+                    }
                 }
                 return;
             }
