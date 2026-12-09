@@ -36,6 +36,7 @@ public class GetEmployeeCheckinsQueryHandler(
             request.FromDate,
             request.ToDate,
             request.Status,
+            null,
             cancellationToken);
 
         return Result.Success(paged);

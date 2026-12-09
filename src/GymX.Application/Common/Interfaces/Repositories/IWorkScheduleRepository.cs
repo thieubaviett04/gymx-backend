@@ -10,7 +10,7 @@ public interface IWorkScheduleRepository : IGenericRepository<EmployeeWorkSchedu
     Task<EmployeeWorkSchedule?> GetExistingEntryAsync(Guid employeeId, Guid shiftId, DateOnly workDate, CancellationToken cancellationToken = default);
     Task<bool> HasAttendanceRecordAsync(Guid workScheduleId, CancellationToken cancellationToken = default);
     Task<int> CountApprovedByShiftAndDateAsync(Guid shiftId, DateOnly workDate, CancellationToken cancellationToken = default);
-    Task<WeeklyScheduleGridDto> GetWeeklyGridAsync(DateOnly weekStart, bool includeCancelled = false, CancellationToken cancellationToken = default);
+    Task<WeeklyScheduleGridDto> GetWeeklyGridAsync(DateOnly weekStart, bool includeCancelled = false, Guid? employeeId = null, CancellationToken cancellationToken = default);
     Task<PagedResult<ScheduleRegistrationListItemDto>> GetPagedRegistrationsAsync(
         string? search,
         string? status,
