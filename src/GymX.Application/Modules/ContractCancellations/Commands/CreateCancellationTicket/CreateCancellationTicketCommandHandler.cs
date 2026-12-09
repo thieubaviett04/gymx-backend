@@ -33,9 +33,11 @@ public sealed class CreateCancellationTicketCommandHandler(
         if (memberPackage is null)
             return Result.Failure<CancellationTicketDetailDto>(MemberPackageErrors.NotFound);
 
-        if (memberPackage.Status == MemberPackageStatus.Cancelled || memberPackage.Status == MemberPackageStatus.TransferredOut)
+        if (memberPackage.Status == MemberPackageStatus.Cancelled ||
+            memberPackage.Status == MemberPackageStatus.TransferredOut ||
+            memberPackage.Status == MemberPackageStatus.Locked)
             return Result.Failure<CancellationTicketDetailDto>(
-                Error.Conflict(MemberPackageErrors.InvalidStatus.Code, "Hợp đồng đã hủy hoặc đã sang nhượng."));
+                Error.Conflict(MemberPackageErrors.InvalidStatus.Code, "Hợp đồng đã hủy, đã sang nhượng hoặc đang bị khóa."));
 
         if (command.CancelFee < 0 || command.RefundAmount < 0)
             return Result.Failure<CancellationTicketDetailDto>(ContractTicketErrors.CancellationInvalidAmount);

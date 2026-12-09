@@ -36,4 +36,10 @@ public class MemberDetailDto
     public string? LastCheckinAt { get; set; }
     public int? DaysSinceLastCheckin { get; set; }
     public bool HasFaceEnrolled { get; set; }
+    public int ViolationCount { get; set; }
+    public string CurrentViolationPolicy { get; set; } = string.Empty;
+    public int NextViolationCount { get; set; }
+    public string SuggestedViolationPolicy { get; set; } = string.Empty;
+    public string? ViolationSuspendedFrom { get; set; }
+    public string? ViolationSuspendedUntil { get; set; }
 }

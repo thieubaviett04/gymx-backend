@@ -36,6 +36,16 @@ public sealed class RegisterMemberPackageCommandHandler(
             return Result.Failure<MemberPackageDetailDto>(MemberErrors.NotFound);
         }
 
+        if (member.MemberStatus == MemberStatus.Inactive)
+        {
+            return Result.Failure<MemberPackageDetailDto>(MemberErrors.AccountLocked);
+        }
+
+        if (member.MemberStatus == MemberStatus.Suspended)
+        {
+            return Result.Failure<MemberPackageDetailDto>(MemberErrors.AccountSuspended);
+        }
+
         var package = await packageRepository.GetByIdAsync(command.PackageId, cancellationToken);
         if (package is null || package.IsDeleted)
         {
