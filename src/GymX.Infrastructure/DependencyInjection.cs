@@ -54,6 +54,10 @@ namespace GymX.Infrastructure
             services.AddScoped<IRoleRepository, RoleRepository>();
             services.AddScoped<IMemberRepository, MemberRepository>();
             services.AddScoped<IMemberPackageRepository, MemberPackageRepository>();
+            services.AddScoped<IContractRenewalRepository, ContractRenewalRepository>();
+            services.AddScoped<IContractFreezeRepository, ContractFreezeRepository>();
+            services.AddScoped<IContractTransferRepository, ContractTransferRepository>();
+            services.AddScoped<IContractCancellationRepository, ContractCancellationRepository>();
             services.AddScoped<IDayTicketRepository, DayTicketRepository>();
             services.AddScoped<IWorkScheduleRepository, WorkScheduleRepository>();
             services.AddScoped<IEmployeeRepository, EmployeeRepository>();
@@ -96,6 +100,8 @@ namespace GymX.Infrastructure
                 return new PayOSClient(opts.ClientId, opts.ApiKey, opts.ChecksumKey);
             });
             services.AddScoped<IPaymentService, PaymentService>();
+            services.AddScoped<IContractTicketLifecycleService, ContractTicketLifecycleService>();
+            services.AddScoped<IAttendanceCheckService, AttendanceCheckService>();
 
             services.AddHostedService<ExpiredPaymentCleanupService>();
 

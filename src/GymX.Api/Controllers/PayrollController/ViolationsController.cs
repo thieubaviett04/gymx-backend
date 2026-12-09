@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using GymX.Api.Common.Controllers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Modules.Violations.Commands.CancelViolation;
 using GymX.Application.Modules.Violations.Commands.CreateViolation;
@@ -7,16 +8,14 @@ using GymX.Application.Modules.Violations.Queries.GetEmployeesForLookup;
 using GymX.Application.Modules.Violations.Queries.GetViolationById;
 using GymX.Application.Modules.Violations.Queries.GetViolations;
 using GymX.Domain.Constants.Identity;
-using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace GymX.Api.Controllers.PayrollController;
 
-[ApiController]
 [Route("api/v1/admin/violations")]
 [Authorize(Policy = PolicyNames.RequireAdmin)]
-public class ViolationsController(ISender sender) : ControllerBase
+public class ViolationsController : ApiControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> GetViolations(
@@ -30,44 +29,26 @@ public class ViolationsController(ISender sender) : ControllerBase
         [FromQuery] int pageIndex = 1,
         [FromQuery] int pageSize = 10,
         CancellationToken cancellationToken = default)
-    {
-        var result = await sender.Send(new GetViolationsQuery(
-            search, employeeId, penaltyRuleId, status, fromDate, toDate, sortBy, pageIndex, pageSize), cancellationToken);
-
-        if (result.IsSuccess)
-        {
-            return Ok(new { success = true, data = result.Value });
-        }
-
-        return BadRequest(new { error = result.Error });
-    }
+        => HandleResult(await Sender.Send(
+            new GetViolationsQuery(search, employeeId, penaltyRuleId, status, fromDate, toDate, sortBy, pageIndex, pageSize),
+            cancellationToken));
 
     [HttpGet("employees-lookup")]
-    public async Task<IActionResult> GetEmployeesLookup([FromQuery] string? search, CancellationToken cancellationToken = default)
-    {
-        var result = await sender.Send(new GetEmployeesForLookupQuery(search), cancellationToken);
-        return Ok(new { success = true, data = result.Value });
-    }
+    public async Task<IActionResult> GetEmployeesLookup(
+        [FromQuery] string? search,
+        CancellationToken cancellationToken = default)
+        => HandleResult(await Sender.Send(new GetEmployeesForLookupQuery(search), cancellationToken));
 
     [HttpGet("{id:guid}")]
-    public async Task<IActionResult> GetViolationById([FromRoute] Guid id, CancellationToken cancellationToken = default)
-    {
-        var result = await sender.Send(new GetViolationByIdQuery(id), cancellationToken);
-
-        if (result.IsSuccess)
-        {
-            return Ok(new { success = true, data = result.Value });
-        }
-
-        return result.Error.Code switch
-        {
-            "Violation.NotFound" => NotFound(new { error = result.Error }),
-            _ => BadRequest(new { error = result.Error })
-        };
-    }
+    public async Task<IActionResult> GetViolationById(
+        [FromRoute] Guid id,
+        CancellationToken cancellationToken = default)
+        => HandleResult(await Sender.Send(new GetViolationByIdQuery(id), cancellationToken));
 
     [HttpPost]
-    public async Task<IActionResult> CreateViolation([FromBody] CreateViolationRequest request, CancellationToken cancellationToken = default)
+    public async Task<IActionResult> CreateViolation(
+        [FromBody] CreateViolationRequest request,
+        CancellationToken cancellationToken = default)
     {
         var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (!Guid.TryParse(userIdStr, out var recordedBy))
@@ -75,28 +56,16 @@ public class ViolationsController(ISender sender) : ControllerBase
             return Unauthorized();
         }
 
-        var command = new CreateViolationCommand(
+        var result = await Sender.Send(new CreateViolationCommand(
             request.EmployeeId,
             request.PenaltyRuleId,
             request.OccurredAt,
             recordedBy,
             request.AttendanceRecordId,
             request.EvidenceUrl,
-            request.Note);
+            request.Note), cancellationToken);
 
-        var result = await sender.Send(command, cancellationToken);
-
-        if (result.IsSuccess)
-        {
-            return CreatedAtAction(nameof(GetViolationById), new { id = result.Value.Id }, new { success = true, data = result.Value });
-        }
-
-        return result.Error.Code switch
-        {
-            "Violation.EmployeeNotFound" or "Violation.PenaltyRuleNotFound" => NotFound(new { error = result.Error }),
-            "Violation.PayrollPeriodClosed" or "Violation.CodeGenerationFailed" => Conflict(new { error = result.Error }),
-            _ => BadRequest(new { error = result.Error })
-        };
+        return HandleCreatedResult(nameof(GetViolationById), new { id = result.IsSuccess ? result.Value.Id : Guid.Empty }, result);
     }
 
     [HttpPost("upload-evidence")]
@@ -108,19 +77,19 @@ public class ViolationsController(ISender sender) : ControllerBase
     {
         if (file is null || file.Length == 0)
         {
-            return BadRequest(new { error = new { code = "Violation.EvidenceFileEmpty", description = "Vui lòng chọn file bằng chứng để tải lên." } });
+            return BadRequest(new { success = false, error = new { code = "Violation.EvidenceFileEmpty", description = "Vui lòng chọn file bằng chứng để tải lên." } });
         }
 
         var allowedExtensions = new[] { ".jpg", ".jpeg", ".png", ".webp", ".pdf" };
         var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
         if (!allowedExtensions.Contains(extension))
         {
-            return BadRequest(new { error = new { code = "Violation.InvalidFileType", description = "Chỉ chấp nhận các tệp định dạng JPG, PNG, WEBP hoặc PDF." } });
+            return BadRequest(new { success = false, error = new { code = "Violation.InvalidFileType", description = "Chỉ chấp nhận các tệp định dạng JPG, PNG, WEBP hoặc PDF." } });
         }
 
         if (file.Length > 10 * 1024 * 1024)
         {
-            return BadRequest(new { error = new { code = "Violation.FileTooLarge", description = "Dung lượng tệp không được vượt quá 10MB." } });
+            return BadRequest(new { success = false, error = new { code = "Violation.FileTooLarge", description = "Dung lượng tệp không được vượt quá 10MB." } });
         }
 
         await using var stream = file.OpenReadStream();
@@ -142,19 +111,8 @@ public class ViolationsController(ISender sender) : ControllerBase
         }
 
         var cancellationReason = !string.IsNullOrWhiteSpace(reason) ? reason.Trim() : "Hủy bởi quản trị viên";
-
-        var result = await sender.Send(new CancelViolationCommand(id, cancellationReason, cancelledBy), cancellationToken);
-
-        if (result.IsSuccess)
-        {
-            return Ok(new { success = true, message = "Xóa biên bản vi phạm thành công." });
-        }
-
-        return result.Error.Code switch
-        {
-            "Violation.NotFound" => NotFound(new { error = result.Error }),
-            "Violation.PayrollPeriodClosed" or "Violation.AlreadyCancelled" => Conflict(new { error = result.Error }),
-            _ => BadRequest(new { error = result.Error })
-        };
+        return HandleResult(
+            await Sender.Send(new CancelViolationCommand(id, cancellationReason, cancelledBy), cancellationToken),
+            "Xóa biên bản vi phạm thành công.");
     }
 }

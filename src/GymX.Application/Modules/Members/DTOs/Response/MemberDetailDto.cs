@@ -1,3 +1,5 @@
+using GymX.Application.Modules.Contracts.DTOs.Response;
+
 namespace GymX.Application.Modules.Members.DTOs.Response;
 
 public class MemberDetailDto

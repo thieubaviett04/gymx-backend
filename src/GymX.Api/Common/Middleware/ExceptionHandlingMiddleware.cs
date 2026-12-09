@@ -1,89 +1,141 @@
-﻿using GymX.Application.Common.Exceptions;
-using GymX.Domain.Constants;
-using Microsoft.AspNetCore.Mvc;
 using System.Text.Json;
+using GymX.Application.Common.Exceptions;
+using GymX.Domain.Constants;
+using GymX.Domain.Exceptions;
 
-namespace GymX.Api.Common.Middleware
+namespace GymX.Api.Common.Middleware;
+
+public class ExceptionHandlingMiddleware(
+    RequestDelegate next,
+    ILogger<ExceptionHandlingMiddleware> logger,
+    IHostEnvironment environment)
 {
-    public class ExceptionHandlingMiddleware(
-        RequestDelegate next,
-        ILogger<ExceptionHandlingMiddleware> logger,
-        IHostEnvironment environment)
+    private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        private static readonly JsonSerializerOptions JsonOptions = new()
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+    };
+
+    public async Task InvokeAsync(HttpContext context)
+    {
+        try
         {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+            await next(context);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Unhandled exception occurred while processing request: {Path}", context.Request.Path);
+            await HandleExceptionAsync(context, ex);
+        }
+    }
+
+    private Task HandleExceptionAsync(HttpContext context, Exception exception)
+    {
+        context.Response.ContentType = "application/json";
+
+        var (statusCode, payload) = exception switch
+        {
+            ValidationException validationEx => (
+                StatusCodes.Status400BadRequest,
+                (object)new
+                {
+                    success = false,
+                    error = new
+                    {
+                        code = ErrorCodes.Common.ValidationError,
+                        messageKey = ErrorCodes.Common.ValidationError,
+                        description = validationEx.Errors.Values.SelectMany(v => v).FirstOrDefault() ?? "Dữ liệu đầu vào không hợp lệ.",
+                        type = "Validation"
+                    },
+                    errors = validationEx.Errors
+                }
+            ),
+            UniqueConstraintException uniqueEx => (
+                StatusCodes.Status409Conflict,
+                new
+                {
+                    success = false,
+                    error = new
+                    {
+                        code = "common.unique_constraint",
+                        messageKey = "common.unique_constraint",
+                        description = uniqueEx.Message,
+                        type = "Conflict"
+                    }
+                }
+            ),
+            DomainException domainEx => (
+                StatusCodes.Status400BadRequest,
+                new
+                {
+                    success = false,
+                    error = new
+                    {
+                        code = domainEx.Code,
+                        messageKey = domainEx.Code,
+                        description = domainEx.Message,
+                        type = "Validation"
+                    }
+                }
+            ),
+            NotFoundException notFoundEx => (
+                StatusCodes.Status404NotFound,
+                new
+                {
+                    success = false,
+                    error = new
+                    {
+                        code = ErrorCodes.Common.NotFound,
+                        messageKey = ErrorCodes.Common.NotFound,
+                        description = notFoundEx.Message,
+                        type = "NotFound"
+                    }
+                }
+            ),
+            ForbiddenAccessException => (
+                StatusCodes.Status403Forbidden,
+                new
+                {
+                    success = false,
+                    error = new
+                    {
+                        code = ErrorCodes.Common.Forbidden,
+                        messageKey = ErrorCodes.Common.Forbidden,
+                        description = "Bạn không có quyền truy cập tài nguyên này.",
+                        type = "Forbidden"
+                    }
+                }
+            ),
+            UnauthorizedAccessException => (
+                StatusCodes.Status401Unauthorized,
+                new
+                {
+                    success = false,
+                    error = new
+                    {
+                        code = ErrorCodes.Common.Unauthorized,
+                        messageKey = ErrorCodes.Common.Unauthorized,
+                        description = "Phiên đăng nhập không hợp lệ hoặc đã hết hạn.",
+                        type = "Unauthorized"
+                    }
+                }
+            ),
+            _ => (
+                StatusCodes.Status500InternalServerError,
+                new
+                {
+                    success = false,
+                    error = new
+                    {
+                        code = ErrorCodes.Common.InternalServerError,
+                        messageKey = ErrorCodes.Common.InternalServerError,
+                        description = environment.IsDevelopment() ? exception.Message : "Đã xảy ra lỗi hệ thống.",
+                        type = "Failure"
+                    }
+                }
+            )
         };
-        public async Task InvokeAsync(HttpContext context)
-        {
-            try
-            {
-                await next(context);
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Unhandled exception occurred while processing request: {Path}", context.Request.Path);
-                await HandleExceptionAsync(context, ex);
-            }
-        }
-        private Task HandleExceptionAsync(HttpContext context, Exception exception)
-        {
-            context.Response.ContentType = "application/json";
-            var (statusCode, problemDetails) = exception switch
-            {
-                ValidationException validationEx => (
-                    StatusCodes.Status400BadRequest,
-                    new ValidationProblemDetails(validationEx.Errors)
-                    {
-                        Status = StatusCodes.Status400BadRequest,
-                        Title = ErrorCodes.Common.ValidationError,
-                        Detail = "One or more validation errors occurred.",
-                        Instance = context.Request.Path
-                    } as ProblemDetails
-                ),
-                NotFoundException notFoundEx => (
-                    StatusCodes.Status404NotFound,
-                    new ProblemDetails
-                    {
-                        Status = StatusCodes.Status404NotFound,
-                        Title = ErrorCodes.Common.NotFound,
-                        Detail = notFoundEx.Message,
-                        Instance = context.Request.Path
-                    }
-                ),
-                ForbiddenAccessException => (
-                    StatusCodes.Status403Forbidden,
-                    new ProblemDetails
-                    {
-                        Status = StatusCodes.Status403Forbidden,
-                        Title = ErrorCodes.Common.Forbidden,
-                        Detail = "You do not have permission to access this resource.",
-                        Instance = context.Request.Path
-                    }
-                ),
-                UnauthorizedAccessException => (
-                    StatusCodes.Status401Unauthorized,
-                    new ProblemDetails
-                    {
-                        Status = StatusCodes.Status401Unauthorized,
-                        Title = ErrorCodes.Common.Unauthorized,
-                        Detail = "Authentication credentials are missing or invalid.",
-                        Instance = context.Request.Path
-                    }
-                ),
-                _ => (
-                    StatusCodes.Status500InternalServerError,
-                    new ProblemDetails
-                    {
-                        Status = StatusCodes.Status500InternalServerError,
-                        Title = ErrorCodes.Common.InternalServerError,
-                        Detail = environment.IsDevelopment() ? exception.Message : "An unexpected server error occurred.",
-                        Instance = context.Request.Path
-                    }
-                )
-            };
-            context.Response.StatusCode = statusCode;
-            return context.Response.WriteAsync(JsonSerializer.Serialize(problemDetails, problemDetails.GetType(), JsonOptions));
-        }
+
+        context.Response.StatusCode = statusCode;
+        return context.Response.WriteAsync(JsonSerializer.Serialize(payload, JsonOptions));
     }
 }

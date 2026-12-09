@@ -24,14 +24,14 @@ public class DayTicketRepository(ApplicationDbContext context) : GenericReposito
         var safePageSize = Math.Clamp(pageSize, 1, 200);
 
         var joined =
-            from t in context.DayTickets.AsNoTracking()
-            join u in context.Users.AsNoTracking() on t.SoldBy equals u.Id into users
+            from t in Context.DayTickets.AsNoTracking()
+            join u in Context.Users.AsNoTracking() on t.SoldBy equals u.Id into users
             from u in users.DefaultIfEmpty()
-            join m in context.Members.AsNoTracking() on t.MemberId equals m.Id into members
+            join m in Context.Members.AsNoTracking() on t.MemberId equals m.Id into members
             from m in members.DefaultIfEmpty()
-            join mu in context.Users.AsNoTracking() on m.UserId equals mu.Id into memberUsers
+            join mu in Context.Users.AsNoTracking() on m.UserId equals mu.Id into memberUsers
             from mu in memberUsers.DefaultIfEmpty()
-            join inv in context.Invoices.AsNoTracking() on t.InvoiceId equals inv.Id into invoices
+            join inv in Context.Invoices.AsNoTracking() on t.InvoiceId equals inv.Id into invoices
             from inv in invoices.DefaultIfEmpty()
             select new { t, u, m, mu, inv };
 
@@ -66,16 +66,16 @@ public class DayTicketRepository(ApplicationDbContext context) : GenericReposito
 
         if (!string.IsNullOrWhiteSpace(search))
         {
-            var s = search.Trim().ToLower();
+            var pattern = $"%{search.Trim()}%";
             joined = joined.Where(x =>
-                x.t.TicketCode.ToLower().Contains(s) ||
-                x.t.TicketTypeName.ToLower().Contains(s) ||
-                (x.t.GuestName != null && x.t.GuestName.ToLower().Contains(s)) ||
-                (x.t.GuestPhone != null && x.t.GuestPhone.ToLower().Contains(s)) ||
-                (x.m != null && x.m.MemberCode.ToLower().Contains(s)) ||
-                (x.mu != null && x.mu.FullName != null && x.mu.FullName.ToLower().Contains(s)) ||
-                (x.mu != null && x.mu.PhoneNumber != null && x.mu.PhoneNumber.ToLower().Contains(s)) ||
-                (x.inv != null && x.inv.InvoiceNumber.ToLower().Contains(s)));
+                EF.Functions.ILike(x.t.TicketCode, pattern) ||
+                EF.Functions.ILike(x.t.TicketTypeName, pattern) ||
+                (x.t.GuestName != null && EF.Functions.ILike(x.t.GuestName, pattern)) ||
+                (x.t.GuestPhone != null && EF.Functions.ILike(x.t.GuestPhone, pattern)) ||
+                (x.m != null && EF.Functions.ILike(x.m.MemberCode, pattern)) ||
+                (x.mu != null && x.mu.FullName != null && EF.Functions.ILike(x.mu.FullName, pattern)) ||
+                (x.mu != null && x.mu.PhoneNumber != null && EF.Functions.ILike(x.mu.PhoneNumber, pattern)) ||
+                (x.inv != null && EF.Functions.ILike(x.inv.InvoiceNumber, pattern)));
         }
 
         var totalCount = await joined.CountAsync(cancellationToken);
@@ -133,17 +133,30 @@ public class DayTicketRepository(ApplicationDbContext context) : GenericReposito
 
     public async Task<DayTicketDto?> GetTicketDetailByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
+        var items = await GetTicketDetailsByIdsAsync([id], cancellationToken);
+        return items.FirstOrDefault();
+    }
+
+    public async Task<List<DayTicketDto>> GetTicketDetailsByIdsAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken = default)
+    {
+        var idList = ids.Distinct().ToList();
+        if (idList.Count == 0)
+        {
+            return [];
+        }
+
         return await (
-            from t in context.DayTickets.AsNoTracking()
-            where t.Id == id
-            join u in context.Users.AsNoTracking() on t.SoldBy equals u.Id into users
+            from t in Context.DayTickets.AsNoTracking()
+            where idList.Contains(t.Id)
+            join u in Context.Users.AsNoTracking() on t.SoldBy equals u.Id into users
             from u in users.DefaultIfEmpty()
-            join m in context.Members.AsNoTracking() on t.MemberId equals m.Id into members
+            join m in Context.Members.AsNoTracking() on t.MemberId equals m.Id into members
             from m in members.DefaultIfEmpty()
-            join mu in context.Users.AsNoTracking() on m.UserId equals mu.Id into memberUsers
+            join mu in Context.Users.AsNoTracking() on m.UserId equals mu.Id into memberUsers
             from mu in memberUsers.DefaultIfEmpty()
-            join inv in context.Invoices.AsNoTracking() on t.InvoiceId equals inv.Id into invoices
+            join inv in Context.Invoices.AsNoTracking() on t.InvoiceId equals inv.Id into invoices
             from inv in invoices.DefaultIfEmpty()
+            orderby t.CreatedDate
             select new DayTicketDto
             {
                 Id = t.Id,
@@ -183,7 +196,7 @@ public class DayTicketRepository(ApplicationDbContext context) : GenericReposito
                 CancelledByName = t.CancelledByName,
                 Note = t.Note
             }
-        ).FirstOrDefaultAsync(cancellationToken);
+        ).ToListAsync(cancellationToken);
     }
 
     public async Task<List<DayTicket>> GetByIdsAsync(IEnumerable<Guid> ticketIds, CancellationToken cancellationToken = default)
@@ -194,16 +207,39 @@ public class DayTicketRepository(ApplicationDbContext context) : GenericReposito
             return [];
         }
 
-        return await context.DayTickets
+        return await Context.DayTickets
             .Where(ticket => ids.Contains(ticket.Id))
             .ToListAsync(cancellationToken);
     }
 
     public async Task<List<DayTicket>> GetByInvoiceIdAsync(Guid invoiceId, CancellationToken cancellationToken = default)
     {
-        return await context.DayTickets
+        return await Context.DayTickets
             .Where(ticket => ticket.InvoiceId == invoiceId)
             .OrderBy(ticket => ticket.CreatedDate)
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<string> GenerateNextTicketCodeAsync(DateOnly date, CancellationToken cancellationToken = default)
+    {
+        var prefix = $"DT-{date:yyyyMMdd}-";
+        var existingCodes = await Context.DayTickets
+            .AsNoTracking()
+            .Where(ticket => ticket.TicketCode.StartsWith(prefix))
+            .Select(ticket => ticket.TicketCode)
+            .ToListAsync(cancellationToken);
+
+        var maxSeq = 0;
+        foreach (var code in existingCodes)
+        {
+            if (code.Length <= prefix.Length) continue;
+            var suffix = code[prefix.Length..];
+            if (int.TryParse(suffix, out var seq) && seq > maxSeq)
+            {
+                maxSeq = seq;
+            }
+        }
+
+        return $"{prefix}{(maxSeq + 1):D4}";
     }
 }

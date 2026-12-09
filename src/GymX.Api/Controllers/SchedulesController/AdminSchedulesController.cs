@@ -1,3 +1,4 @@
+using GymX.Api.Common.Controllers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Modules.Schedules.Commands.ApproveWorkSchedule;
 using GymX.Application.Modules.Schedules.Commands.AssignWorkSchedule;
@@ -11,23 +12,17 @@ using GymX.Application.Modules.Schedules.Queries.GetScheduleRegistrations;
 using GymX.Application.Modules.Schedules.Queries.GetWeeklySchedule;
 using GymX.Application.Modules.Schedules.Queries.GetWeeklyScheduleRegistrations;
 using GymX.Domain.Constants.Identity;
-using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace GymX.Api.Controllers.SchedulesController;
 
-[ApiController]
 [Route("api/v1/admin/schedules")]
 [Authorize(Policy = PolicyNames.RequireAdmin)]
-public class AdminSchedulesController(
-    ISender sender,
-    ICurrentUserService currentUserService) : ControllerBase
+public class AdminSchedulesController(ICurrentUserService currentUserService) : ApiControllerBase
 {
     private Guid GetCurrentUserId()
-    {
-        return Guid.TryParse(currentUserService.UserId, out var id) ? id : Guid.Empty;
-    }
+        => Guid.TryParse(currentUserService.UserId, out var id) ? id : Guid.Empty;
 
     [HttpGet("weekly")]
     public async Task<IActionResult> GetWeeklySchedule(
@@ -35,22 +30,14 @@ public class AdminSchedulesController(
         [FromQuery] bool includeCancelled = false,
         CancellationToken cancellationToken = default)
     {
-        DateOnly parsedDate;
-        if (string.IsNullOrWhiteSpace(weekStart) || !DateOnly.TryParse(weekStart, out parsedDate))
+        if (string.IsNullOrWhiteSpace(weekStart) || !DateOnly.TryParse(weekStart, out var parsedDate))
         {
             var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
             var diff = (7 + (today.DayOfWeek - DayOfWeek.Monday)) % 7;
             parsedDate = today.AddDays(-diff);
         }
 
-        var result = await sender.Send(new GetWeeklyScheduleQuery(parsedDate, includeCancelled), cancellationToken);
-
-        if (result.IsSuccess)
-        {
-            return Ok(new { success = true, data = result.Value });
-        }
-
-        return BadRequest(new { error = result.Error });
+        return HandleResult(await Sender.Send(new GetWeeklyScheduleQuery(parsedDate, includeCancelled), cancellationToken));
     }
 
     [HttpGet("registrations")]
@@ -63,18 +50,9 @@ public class AdminSchedulesController(
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 10,
         CancellationToken cancellationToken = default)
-    {
-        var result = await sender.Send(
+        => HandleResult(await Sender.Send(
             new GetScheduleRegistrationsQuery(search, status, position, fromDate, toDate, page, pageSize),
-            cancellationToken);
-
-        if (result.IsSuccess)
-        {
-            return Ok(new { success = true, data = result.Value });
-        }
-
-        return BadRequest(new { error = result.Error });
-    }
+            cancellationToken));
 
     [HttpGet("weekly-registrations")]
     public async Task<IActionResult> GetWeeklyScheduleRegistrations(
@@ -86,129 +64,52 @@ public class AdminSchedulesController(
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 10,
         CancellationToken cancellationToken = default)
-    {
-        var result = await sender.Send(
+        => HandleResult(await Sender.Send(
             new GetWeeklyScheduleRegistrationsQuery(search, status, position, fromDate, toDate, page, pageSize),
-            cancellationToken);
-
-        if (result.IsSuccess)
-        {
-            return Ok(new { success = true, data = result.Value });
-        }
-
-        return BadRequest(new { error = result.Error });
-    }
+            cancellationToken));
 
     [HttpPatch("{id:guid}/approve")]
     public async Task<IActionResult> ApproveSchedule(
         [FromRoute] Guid id,
         CancellationToken cancellationToken = default)
-    {
-        var approverId = GetCurrentUserId();
-        var result = await sender.Send(new ApproveWorkScheduleCommand(id, approverId), cancellationToken);
-
-        if (result.IsSuccess)
-        {
-            return Ok(new { success = true, data = result.Value, message = "Duyệt ca làm việc thành công." });
-        }
-
-        return result.Error.Code switch
-        {
-            "Schedule.NotFound" => NotFound(new { error = result.Error }),
-            "Schedule.NotPending" => Conflict(new { error = result.Error }),
-            "Schedule.ShiftFull" => Conflict(new { error = result.Error }),
-            "Shift.Inactive" => Conflict(new { error = result.Error }),
-            _ => BadRequest(new { error = result.Error })
-        };
-    }
+        => HandleResult(
+            await Sender.Send(new ApproveWorkScheduleCommand(id, GetCurrentUserId()), cancellationToken),
+            "Duyệt ca làm việc thành công.");
 
     [HttpPatch("{id:guid}/reject")]
     public async Task<IActionResult> RejectSchedule(
         [FromRoute] Guid id,
         [FromBody] RejectScheduleRequest request,
         CancellationToken cancellationToken = default)
-    {
-        var rejecterId = GetCurrentUserId();
-        var result = await sender.Send(RejectWorkScheduleCommand.FromRequest(id, rejecterId, request), cancellationToken);
-
-        if (result.IsSuccess)
-        {
-            return Ok(new { success = true, data = result.Value, message = "Từ chối ca làm việc thành công." });
-        }
-
-        return result.Error.Code switch
-        {
-            "Schedule.NotFound" => NotFound(new { error = result.Error }),
-            "Schedule.AlreadyRejected" => Conflict(new { error = result.Error }),
-            "Schedule.InvalidState" => Conflict(new { error = result.Error }),
-            "Schedule.HasAttendance" => Conflict(new { error = result.Error }),
-            "Schedule.PastDate" => Conflict(new { error = result.Error }),
-            _ => BadRequest(new { error = result.Error })
-        };
-    }
+        => HandleResult(
+            await Sender.Send(RejectWorkScheduleCommand.FromRequest(id, GetCurrentUserId(), request), cancellationToken),
+            "Từ chối ca làm việc thành công.");
 
     [HttpPatch("{id:guid}/cancel")]
     public async Task<IActionResult> CancelSchedule(
         [FromRoute] Guid id,
         CancellationToken cancellationToken = default)
-    {
-        var result = await sender.Send(new CancelWorkScheduleCommand(id), cancellationToken);
-
-        if (result.IsSuccess)
-        {
-            return Ok(new { success = true, data = result.Value, message = "Hủy ca làm việc thành công." });
-        }
-
-        return result.Error.Code switch
-        {
-            "Schedule.NotFound" => NotFound(new { error = result.Error }),
-            "Schedule.AlreadyCancelled" => Conflict(new { error = result.Error }),
-            "Schedule.InvalidState" => Conflict(new { error = result.Error }),
-            "Schedule.HasAttendance" => Conflict(new { error = result.Error }),
-            "Schedule.PastDate" => Conflict(new { error = result.Error }),
-            _ => BadRequest(new { error = result.Error })
-        };
-    }
+        => HandleResult(
+            await Sender.Send(new CancelWorkScheduleCommand(id), cancellationToken),
+            "Hủy ca làm việc thành công.");
 
     [HttpPost("bulk-approve")]
     public async Task<IActionResult> BulkApproveSchedules(
         [FromBody] BulkApproveSchedulesRequest request,
         CancellationToken cancellationToken = default)
-    {
-        var approverId = GetCurrentUserId();
-        var result = await sender.Send(new BulkApproveWorkSchedulesCommand(request.Ids, approverId), cancellationToken);
-
-        if (result.IsSuccess)
-        {
-            return Ok(new { success = true, data = result.Value, message = "Xử lý duyệt hàng loạt thành công." });
-        }
-
-        return BadRequest(new { error = result.Error });
-    }
+        => HandleResult(
+            await Sender.Send(new BulkApproveWorkSchedulesCommand(request.Ids, GetCurrentUserId()), cancellationToken),
+            "Xử lý duyệt hàng loạt thành công.");
 
     [HttpPost("assign")]
     public async Task<IActionResult> AssignSchedule(
         [FromBody] AssignScheduleRequest request,
         CancellationToken cancellationToken = default)
     {
-        var approverId = GetCurrentUserId();
-        var result = await sender.Send(AssignWorkScheduleCommand.FromRequest(request, approverId), cancellationToken);
-
-        if (result.IsSuccess)
-        {
-            return Ok(new { success = true, data = new { id = result.Value }, message = "Phân công ca làm việc thành công." });
-        }
-
-        return result.Error.Code switch
-        {
-            "Employee.NotFound" => NotFound(new { error = result.Error }),
-            "Shift.NotFound" => NotFound(new { error = result.Error }),
-            "Employee.Inactive" => Conflict(new { error = result.Error }),
-            "Schedule.PastDate" => Conflict(new { error = result.Error }),
-            "Schedule.DuplicateEntry" => Conflict(new { error = result.Error }),
-            "Schedule.ShiftFull" => Conflict(new { error = result.Error }),
-            _ => BadRequest(new { error = result.Error })
-        };
+        var result = await Sender.Send(AssignWorkScheduleCommand.FromRequest(request, GetCurrentUserId()), cancellationToken);
+        return result.IsSuccess
+            ? Ok(new { success = true, data = new { id = result.Value }, message = "Phân công ca làm việc thành công." })
+            : HandleResult(result);
     }
 
     [HttpPut("{id:guid}/replace")]
@@ -217,50 +118,19 @@ public class AdminSchedulesController(
         [FromBody] ReplaceScheduleEmployeeRequest request,
         CancellationToken cancellationToken = default)
     {
-        var approverId = GetCurrentUserId();
-        var result = await sender.Send(
-            ReplaceWorkScheduleEmployeeCommand.FromRequest(id, approverId, request),
+        var result = await Sender.Send(
+            ReplaceWorkScheduleEmployeeCommand.FromRequest(id, GetCurrentUserId(), request),
             cancellationToken);
-
-        if (result.IsSuccess)
-        {
-            return Ok(new { success = true, data = new { id = result.Value }, message = "Đổi nhân sự ca làm việc thành công." });
-        }
-
-        return result.Error.Code switch
-        {
-            "Schedule.NotFound" => NotFound(new { error = result.Error }),
-            "Employee.NotFound" => NotFound(new { error = result.Error }),
-            "Schedule.InvalidState" => Conflict(new { error = result.Error }),
-            "Schedule.HasAttendance" => Conflict(new { error = result.Error }),
-            "Schedule.PastDate" => Conflict(new { error = result.Error }),
-            "Schedule.SameEmployee" => Conflict(new { error = result.Error }),
-            "Employee.Inactive" => Conflict(new { error = result.Error }),
-            "Shift.Inactive" => Conflict(new { error = result.Error }),
-            "Schedule.DuplicateEntry" => Conflict(new { error = result.Error }),
-            "Schedule.ShiftFull" => Conflict(new { error = result.Error }),
-            _ => BadRequest(new { error = result.Error })
-        };
+        return result.IsSuccess
+            ? Ok(new { success = true, data = new { id = result.Value }, message = "Đổi nhân sự ca làm việc thành công." })
+            : HandleResult(result);
     }
 
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> DeleteSchedule(
         [FromRoute] Guid id,
         CancellationToken cancellationToken = default)
-    {
-        var result = await sender.Send(new DeleteWorkScheduleCommand(id), cancellationToken);
-
-        if (result.IsSuccess)
-        {
-            return Ok(new { success = true, message = "Xóa ca làm việc thành công." });
-        }
-
-        return result.Error.Code switch
-        {
-            "Schedule.NotFound" => NotFound(new { error = result.Error }),
-            "Schedule.InvalidState" => Conflict(new { error = result.Error }),
-            "Schedule.HasAttendance" => Conflict(new { error = result.Error }),
-            _ => BadRequest(new { error = result.Error })
-        };
-    }
+        => HandleResult(
+            await Sender.Send(new DeleteWorkScheduleCommand(id), cancellationToken),
+            "Xóa ca làm việc thành công.");
 }

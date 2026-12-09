@@ -3,6 +3,7 @@ using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Members.DTOs.Response;
 using GymX.Domain.Common.Models;
+using GymX.Domain.Errors;
 using GymX.Domain.Entities.Identity;
 using MediatR;
 
@@ -83,35 +84,15 @@ public class RegisterMemberFaceCommandHandler(
             await faceRecognitionService.RemoveFaceFromFaceSetAsync(oldToken, cancellationToken);
         }
 
-        string? enrolledByName = null;
-        if (enrolledBy is Guid enrolledById)
-        {
-            var enrolledByUser = await userRepository.GetByIdAsync(enrolledById, cancellationToken);
-            enrolledByName = enrolledByUser?.FullName;
-        }
-
-        var dto = new MemberFaceDetailDto
-        {
-            MemberId = member.Id,
-            UserId = member.UserId,
-            MemberCode = member.MemberCode,
-            FullName = user.FullName,
-            HasFaceEnrolled = true,
-            Status = faceData.Status,
-            Provider = faceData.Provider,
-            ExternalFaceId = faceData.ExternalFaceId,
-            EnrolledAt = faceData.EnrolledAt,
-            EnrolledBy = faceData.EnrolledBy,
-            EnrolledByName = enrolledByName,
-            UpdatedAt = faceData.LastModifiedDate ?? faceData.EnrolledAt
-        };
-
         await notificationService.NotifyActivityAsync(
             "Đăng ký FaceID hội viên",
             $"Đã đăng ký khuôn mặt cho hội viên {user.FullName} ({member.MemberCode}).",
             GymX.Domain.Constants.NotificationType.System,
             cancellationToken: cancellationToken);
 
-        return Result.Success(dto);
+        var dto = await memberRepository.GetMemberFaceDetailAsync(member.Id, cancellationToken);
+        return dto is null
+            ? Result.Failure<MemberFaceDetailDto>(MemberErrors.NotFound)
+            : Result.Success(dto);
     }
 }

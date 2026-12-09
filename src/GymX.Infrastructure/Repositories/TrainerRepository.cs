@@ -88,10 +88,10 @@ public class TrainerRepository(ApplicationDbContext context) : GenericRepository
 
         if (!string.IsNullOrWhiteSpace(search))
         {
-            var s = search.Trim().ToLower();
-            list = list.Where(t => t.FullName.ToLower().Contains(s)
-                                || (t.PhoneNumber != null && t.PhoneNumber.Contains(s))
-                                || t.SpecializationName.ToLower().Contains(s)).ToList();
+            var keyword = search.Trim();
+            list = list.Where(t => t.FullName.Contains(keyword, StringComparison.OrdinalIgnoreCase)
+                                || (t.PhoneNumber != null && t.PhoneNumber.Contains(keyword, StringComparison.OrdinalIgnoreCase))
+                                || t.SpecializationName.Contains(keyword, StringComparison.OrdinalIgnoreCase)).ToList();
         }
 
         return list.OrderBy(t => t.FullName).ToList();

@@ -1,5 +1,5 @@
 using GymX.Domain.Common.Models;
-using GymX.Domain.Constants.Members;
+using GymX.Domain.Constants.Contracts;
 
 namespace GymX.Domain.Entities.Members;
 

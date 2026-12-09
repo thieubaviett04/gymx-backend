@@ -1,4 +1,5 @@
-using GymX.Application.Modules.Members.DTOs.Response;
+using GymX.Application.Modules.Contracts.DTOs.Response;
+using GymX.Application.Modules.ContractTransfers.DTOs.Response;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Entities.Members;
 
@@ -8,6 +9,14 @@ public interface IMemberPackageRepository : IGenericRepository<MemberPackage>
 {
     Task<MemberPackage?> GetActiveByMemberIdAsync(Guid memberId, CancellationToken cancellationToken = default);
     Task<List<MemberPackageDetailDto>> GetPackagesByMemberIdAsync(Guid memberId, CancellationToken cancellationToken = default);
+    Task<MemberPackageDetailDto?> GetMemberPackageDetailDtoAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<List<SequentialPackageOptionDto>> GetSequentialPackageOptionsAsync(
+        Guid targetMemberId,
+        Guid packageId,
+        DateOnly todayVn,
+        Guid? effectiveTrainerId,
+        bool isPtPackage,
+        CancellationToken cancellationToken = default);
     Task<MemberPackage?> GetByIdAndMemberIdAsync(Guid id, Guid memberId, CancellationToken cancellationToken = default);
     Task<PagedResult<AdminMemberPackageSummaryDto>> GetMemberPackagesPagedAsync(
         string? search,
@@ -17,12 +26,12 @@ public interface IMemberPackageRepository : IGenericRepository<MemberPackage>
         int pageSize,
         CancellationToken cancellationToken = default);
     Task<AdminMemberPackageDetailDto?> GetAdminMemberPackageDetailAsync(Guid id, CancellationToken cancellationToken = default);
-    Task<PagedResult<RenewalTicketSummaryDto>> GetRenewalTicketsPagedAsync(string? search, string? status, DateOnly? fromDate, DateOnly? toDate, int page, int pageSize, CancellationToken cancellationToken = default);
-    Task<RenewalTicketDetailDto?> GetRenewalTicketDetailAsync(Guid ticketId, CancellationToken cancellationToken = default);
-    Task<PagedResult<FreezeTicketSummaryDto>> GetFreezeTicketsPagedAsync(string? search, string? status, DateOnly? fromDate, DateOnly? toDate, int page, int pageSize, CancellationToken cancellationToken = default);
-    Task<FreezeTicketDetailDto?> GetFreezeTicketDetailAsync(Guid ticketId, CancellationToken cancellationToken = default);
-    Task<PagedResult<TransferTicketSummaryDto>> GetTransferTicketsPagedAsync(string? search, string? status, DateOnly? fromDate, DateOnly? toDate, int page, int pageSize, Guid? memberPackageId = null, CancellationToken cancellationToken = default);
-    Task<TransferTicketDetailDto?> GetTransferTicketDetailAsync(Guid ticketId, CancellationToken cancellationToken = default);
-    Task<PagedResult<CancellationTicketSummaryDto>> GetCancellationTicketsPagedAsync(string? search, string? status, DateOnly? fromDate, DateOnly? toDate, int page, int pageSize, CancellationToken cancellationToken = default);
-    Task<CancellationTicketDetailDto?> GetCancellationTicketDetailAsync(Guid ticketId, CancellationToken cancellationToken = default);
+    Task<string> GenerateNextContractNumberAsync(DateOnly date, CancellationToken cancellationToken = default);
+    Task<MemberPackage?> FindOverlappingTargetPackageAsync(
+        Guid targetMemberId,
+        Guid packageId,
+        DateOnly startDate,
+        Guid? targetTrainerId,
+        bool isPtPackage,
+        CancellationToken cancellationToken = default);
 }

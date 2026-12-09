@@ -18,6 +18,8 @@ public interface IDayTicketRepository : IGenericRepository<DayTicket>
         CancellationToken cancellationToken = default);
 
     Task<DayTicketDto?> GetTicketDetailByIdAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<List<DayTicketDto>> GetTicketDetailsByIdsAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken = default);
     Task<List<DayTicket>> GetByIdsAsync(IEnumerable<Guid> ticketIds, CancellationToken cancellationToken = default);
     Task<List<DayTicket>> GetByInvoiceIdAsync(Guid invoiceId, CancellationToken cancellationToken = default);
+    Task<string> GenerateNextTicketCodeAsync(DateOnly date, CancellationToken cancellationToken = default);
 }

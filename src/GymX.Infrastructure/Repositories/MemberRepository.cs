@@ -1,4 +1,5 @@
 using GymX.Application.Common.Interfaces.Repositories;
+using GymX.Application.Modules.Contracts.DTOs.Response;
 using GymX.Application.Modules.Members.DTOs.Response;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
@@ -424,5 +425,36 @@ public class MemberRepository(ApplicationDbContext context) : GenericRepository<
                            .ToListAsync(cancellationToken);
 
         return new PagedResult<MemberTransactionDto>(items, totalCount, pageIndex, pageSize);
+    }
+
+    public async Task<MemberFaceDetailDto?> GetMemberFaceDetailAsync(
+        Guid memberId,
+        CancellationToken cancellationToken = default)
+    {
+        return await (
+            from m in Context.Members.AsNoTracking()
+            join u in Context.Users.AsNoTracking() on m.UserId equals u.Id into userGroup
+            from u in userGroup.DefaultIfEmpty()
+            join f in Context.FaceData.AsNoTracking() on m.UserId equals f.UserId into faceGroup
+            from f in faceGroup.DefaultIfEmpty()
+            join enroller in Context.Users.AsNoTracking() on (f != null ? f.EnrolledBy : (Guid?)null) equals enroller.Id into enrollerGroup
+            from enroller in enrollerGroup.DefaultIfEmpty()
+            where m.Id == memberId && !m.IsDeleted
+            select new MemberFaceDetailDto
+            {
+                MemberId = m.Id,
+                UserId = m.UserId,
+                MemberCode = m.MemberCode,
+                FullName = u != null ? u.FullName : string.Empty,
+                HasFaceEnrolled = f != null && f.Status == GymX.Domain.Constants.Identity.FaceDataStatus.Active,
+                Status = f != null ? f.Status : "NOT_ENROLLED",
+                Provider = f != null ? f.Provider : null,
+                ExternalFaceId = f != null ? f.ExternalFaceId : null,
+                EnrolledAt = f != null ? f.EnrolledAt : (DateTime?)null,
+                EnrolledBy = f != null ? f.EnrolledBy : (Guid?)null,
+                EnrolledByName = enroller != null ? enroller.FullName : null,
+                UpdatedAt = f != null ? (f.LastModifiedDate ?? f.EnrolledAt) : (DateTime?)null
+            })
+            .FirstOrDefaultAsync(cancellationToken);
     }
 }

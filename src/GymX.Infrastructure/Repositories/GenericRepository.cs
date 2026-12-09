@@ -1,13 +1,10 @@
+using System.Linq.Expressions;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace GymX.Infrastructure.Repositories;
 
-/// <summary>
-/// "Thợ làm thuê" đa năng — implement IGenericRepository bằng EF Core.
-/// Tất cả Specific Repository (UserRepository, EmployeeRepository...) sẽ kế thừa từ lớp này.
-/// </summary>
 public class GenericRepository<T>(ApplicationDbContext context) : IGenericRepository<T> where T : class
 {
     protected readonly ApplicationDbContext Context = context;
@@ -21,6 +18,34 @@ public class GenericRepository<T>(ApplicationDbContext context) : IGenericReposi
     public async Task<IReadOnlyList<T>> GetAllAsync(CancellationToken cancellationToken = default)
     {
         return await DbSet.ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<T>> FindAsync(
+        Expression<Func<T, bool>> predicate,
+        CancellationToken cancellationToken = default)
+    {
+        return await DbSet.Where(predicate).ToListAsync(cancellationToken);
+    }
+
+    public async Task<T?> FirstOrDefaultAsync(
+        Expression<Func<T, bool>> predicate,
+        CancellationToken cancellationToken = default)
+    {
+        return await DbSet.FirstOrDefaultAsync(predicate, cancellationToken);
+    }
+
+    public async Task<int> CountAsync(
+        Expression<Func<T, bool>> predicate,
+        CancellationToken cancellationToken = default)
+    {
+        return await DbSet.CountAsync(predicate, cancellationToken);
+    }
+
+    public async Task<bool> AnyAsync(
+        Expression<Func<T, bool>> predicate,
+        CancellationToken cancellationToken = default)
+    {
+        return await DbSet.AnyAsync(predicate, cancellationToken);
     }
 
     public async Task AddAsync(T entity, CancellationToken cancellationToken = default)

@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Employees.Commands.RegisterEmployeeFace;
@@ -5,8 +6,11 @@ using GymX.Application.Modules.Employees.Commands.RemoveEmployeeFace;
 using GymX.Application.Modules.Employees.DTOs.Response;
 using GymX.Application.Modules.Users.DTOs.Response;
 using GymX.Application.Modules.Employees.Queries.GetEmployeeFaceDetail;
+using GymX.Application.Tests.Modules.Members;
 using GymX.Domain.Common.Models;
+using GymX.Domain.Constants;
 using GymX.Domain.Constants.Identity;
+using GymX.Domain.Entities.Attendance;
 using GymX.Domain.Entities.Employees;
 using GymX.Domain.Entities.Identity;
 using GymX.Domain.Errors;
@@ -119,19 +123,21 @@ public class EmployeeFaceTests
     [Fact]
     public async Task RegisterFace_ShouldReturnNotFound_WhenEmployeeDoesNotExist()
     {
-        var empRepo = new FakeEmployeeRepository();
         var userRepo = new FakeUserRepository();
         var faceRepo = new FakeFaceDataRepository();
+        var empRepo = new FakeEmployeeRepository(userRepo, faceRepo);
         var faceService = new FakeFaceRecognitionService();
         var currentUserService = new FakeCurrentUserService();
         var unitOfWork = new FakeUnitOfWork();
 
         var handler = new RegisterEmployeeFaceCommandHandler(
             empRepo,
+            new FakeMemberRepo(),
             userRepo,
             faceRepo,
             faceService,
             currentUserService,
+            new FakeNotificationService(),
             unitOfWork);
 
         var command = new RegisterEmployeeFaceCommand(
@@ -150,9 +156,9 @@ public class EmployeeFaceTests
     [Fact]
     public async Task RegisterFace_ShouldReturnNotFound_WhenEmployeeIsDeleted()
     {
-        var empRepo = new FakeEmployeeRepository();
         var userRepo = new FakeUserRepository();
         var faceRepo = new FakeFaceDataRepository();
+        var empRepo = new FakeEmployeeRepository(userRepo, faceRepo);
         var faceService = new FakeFaceRecognitionService();
         var currentUserService = new FakeCurrentUserService();
         var unitOfWork = new FakeUnitOfWork();
@@ -165,10 +171,12 @@ public class EmployeeFaceTests
 
         var handler = new RegisterEmployeeFaceCommandHandler(
             empRepo,
+            new FakeMemberRepo(),
             userRepo,
             faceRepo,
             faceService,
             currentUserService,
+            new FakeNotificationService(),
             unitOfWork);
 
         var command = new RegisterEmployeeFaceCommand(
@@ -187,9 +195,9 @@ public class EmployeeFaceTests
     [Fact]
     public async Task RegisterFace_ShouldReturnError_WhenFaceRecognitionDetectsNoFace()
     {
-        var empRepo = new FakeEmployeeRepository();
         var userRepo = new FakeUserRepository();
         var faceRepo = new FakeFaceDataRepository();
+        var empRepo = new FakeEmployeeRepository(userRepo, faceRepo);
         var faceService = new FakeFaceRecognitionService
         {
             RegisterResult = Result<string>.Failure(EmployeeFaceErrors.NoFaceFound)
@@ -207,10 +215,12 @@ public class EmployeeFaceTests
 
         var handler = new RegisterEmployeeFaceCommandHandler(
             empRepo,
+            new FakeMemberRepo(),
             userRepo,
             faceRepo,
             faceService,
             currentUserService,
+            new FakeNotificationService(),
             unitOfWork);
 
         var command = new RegisterEmployeeFaceCommand(
@@ -229,9 +239,9 @@ public class EmployeeFaceTests
     [Fact]
     public async Task RegisterFace_ShouldReturnError_WhenFaceRecognitionDetectsMultipleFaces()
     {
-        var empRepo = new FakeEmployeeRepository();
         var userRepo = new FakeUserRepository();
         var faceRepo = new FakeFaceDataRepository();
+        var empRepo = new FakeEmployeeRepository(userRepo, faceRepo);
         var faceService = new FakeFaceRecognitionService
         {
             RegisterResult = Result<string>.Failure(EmployeeFaceErrors.MultipleFacesDetected)
@@ -249,10 +259,12 @@ public class EmployeeFaceTests
 
         var handler = new RegisterEmployeeFaceCommandHandler(
             empRepo,
+            new FakeMemberRepo(),
             userRepo,
             faceRepo,
             faceService,
             currentUserService,
+            new FakeNotificationService(),
             unitOfWork);
 
         var command = new RegisterEmployeeFaceCommand(
@@ -271,9 +283,9 @@ public class EmployeeFaceTests
     [Fact]
     public async Task RegisterFace_ShouldEnrollSuccessfully_WhenNewFace()
     {
-        var empRepo = new FakeEmployeeRepository();
         var userRepo = new FakeUserRepository();
         var faceRepo = new FakeFaceDataRepository();
+        var empRepo = new FakeEmployeeRepository(userRepo, faceRepo);
         var faceService = new FakeFaceRecognitionService
         {
             RegisterResult = Result<string>.Success("face_token_12345")
@@ -291,10 +303,12 @@ public class EmployeeFaceTests
 
         var handler = new RegisterEmployeeFaceCommandHandler(
             empRepo,
+            new FakeMemberRepo(),
             userRepo,
             faceRepo,
             faceService,
             currentUserService,
+            new FakeNotificationService(),
             unitOfWork);
 
         var command = new RegisterEmployeeFaceCommand(
@@ -316,9 +330,9 @@ public class EmployeeFaceTests
     [Fact]
     public async Task RegisterFace_ShouldUpdateExistingFace_WhenReenrolling()
     {
-        var empRepo = new FakeEmployeeRepository();
         var userRepo = new FakeUserRepository();
         var faceRepo = new FakeFaceDataRepository();
+        var empRepo = new FakeEmployeeRepository(userRepo, faceRepo);
         var faceService = new FakeFaceRecognitionService
         {
             RegisterResult = Result<string>.Success("new_face_token_999")
@@ -340,10 +354,12 @@ public class EmployeeFaceTests
 
         var handler = new RegisterEmployeeFaceCommandHandler(
             empRepo,
+            new FakeMemberRepo(),
             userRepo,
             faceRepo,
             faceService,
             currentUserService,
+            new FakeNotificationService(),
             unitOfWork);
 
         var command = new RegisterEmployeeFaceCommand(
@@ -367,9 +383,9 @@ public class EmployeeFaceTests
     [Fact]
     public async Task GetFaceDetail_ShouldReturnNotEnrolled_WhenNoFaceData()
     {
-        var empRepo = new FakeEmployeeRepository();
         var userRepo = new FakeUserRepository();
         var faceRepo = new FakeFaceDataRepository();
+        var empRepo = new FakeEmployeeRepository(userRepo, faceRepo);
 
         var employeeId = Guid.NewGuid();
         var userId = Guid.NewGuid();
@@ -379,7 +395,7 @@ public class EmployeeFaceTests
         var user = User.CreateWithPassword("test@gymx.com", "Nguyen Van A", "hash");
         userRepo.Users[userId] = user;
 
-        var handler = new GetEmployeeFaceDetailQueryHandler(empRepo, userRepo, faceRepo);
+        var handler = new GetEmployeeFaceDetailQueryHandler(empRepo);
         var query = new GetEmployeeFaceDetailQuery(employeeId);
 
         var result = await handler.Handle(query, CancellationToken.None);
@@ -393,9 +409,9 @@ public class EmployeeFaceTests
     [Fact]
     public async Task GetFaceDetail_ShouldReturnActive_WhenEnrolled()
     {
-        var empRepo = new FakeEmployeeRepository();
         var userRepo = new FakeUserRepository();
         var faceRepo = new FakeFaceDataRepository();
+        var empRepo = new FakeEmployeeRepository(userRepo, faceRepo);
 
         var employeeId = Guid.NewGuid();
         var userId = Guid.NewGuid();
@@ -408,7 +424,7 @@ public class EmployeeFaceTests
         var face = FaceData.Create(userId, "face_token_active", "face_token_active");
         faceRepo.FaceDataByUserId[userId] = face;
 
-        var handler = new GetEmployeeFaceDetailQueryHandler(empRepo, userRepo, faceRepo);
+        var handler = new GetEmployeeFaceDetailQueryHandler(empRepo);
         var query = new GetEmployeeFaceDetailQuery(employeeId);
 
         var result = await handler.Handle(query, CancellationToken.None);
@@ -424,6 +440,7 @@ public class EmployeeFaceTests
     {
         var empRepo = new FakeEmployeeRepository();
         var faceRepo = new FakeFaceDataRepository();
+        var faceService = new FakeFaceRecognitionService();
         var unitOfWork = new FakeUnitOfWork();
 
         var employeeId = Guid.NewGuid();
@@ -431,7 +448,7 @@ public class EmployeeFaceTests
         var employee = Employee.Create(userId, "NV0001", "STAFF", 5000000, new DateOnly(2025, 1, 1));
         empRepo.Employees[employeeId] = employee;
 
-        var handler = new RemoveEmployeeFaceCommandHandler(empRepo, faceRepo, unitOfWork);
+        var handler = new RemoveEmployeeFaceCommandHandler(empRepo, faceRepo, faceService, new FakeNotificationService(), unitOfWork);
         var command = new RemoveEmployeeFaceCommand(employeeId);
 
         var result = await handler.Handle(command, CancellationToken.None);
@@ -445,6 +462,7 @@ public class EmployeeFaceTests
     {
         var empRepo = new FakeEmployeeRepository();
         var faceRepo = new FakeFaceDataRepository();
+        var faceService = new FakeFaceRecognitionService();
         var unitOfWork = new FakeUnitOfWork();
 
         var employeeId = Guid.NewGuid();
@@ -455,7 +473,7 @@ public class EmployeeFaceTests
         var face = FaceData.Create(userId, "face_token_active", "face_token_active");
         faceRepo.FaceDataByUserId[userId] = face;
 
-        var handler = new RemoveEmployeeFaceCommandHandler(empRepo, faceRepo, unitOfWork);
+        var handler = new RemoveEmployeeFaceCommandHandler(empRepo, faceRepo, faceService, new FakeNotificationService(), unitOfWork);
         var command = new RemoveEmployeeFaceCommand(employeeId);
 
         var result = await handler.Handle(command, CancellationToken.None);
@@ -466,7 +484,7 @@ public class EmployeeFaceTests
     }
 }
 
-public class FakeEmployeeRepository : IEmployeeRepository
+public class FakeEmployeeRepository(FakeUserRepository? userRepo = null, FakeFaceDataRepository? faceRepo = null) : IEmployeeRepository
 {
     public Dictionary<Guid, Employee> Employees { get; } = new();
 
@@ -516,25 +534,87 @@ public class FakeEmployeeRepository : IEmployeeRepository
         return Task.FromResult("NV0001");
     }
 
-    public Task<PagedResult<EmployeeSummaryDto>> GetEmployeesPagedAsync(string? search, string? position, string? status, int pageIndex, int pageSize, CancellationToken cancellationToken = default)
-    {
-        return Task.FromResult(new PagedResult<EmployeeSummaryDto>(new List<EmployeeSummaryDto>(), 0, pageIndex, pageSize));
-    }
+    public Task<PagedResult<EmployeeSummaryDto>> GetEmployeesPagedAsync(string? search, string? position, string? status, int pageIndex, int pageSize, bool? hasFaceEnrolled = null, CancellationToken cancellationToken = default)
+        => Task.FromResult(new PagedResult<EmployeeSummaryDto>([], 0, pageIndex, pageSize));
 
     public Task<EmployeeDetailDto?> GetEmployeeDetailByIdAsync(Guid employeeId, CancellationToken cancellationToken = default)
+        => Task.FromResult<EmployeeDetailDto?>(null);
+
+    public Task<EmployeeFaceDetailDto?> GetEmployeeFaceDetailAsync(Guid employeeId, CancellationToken cancellationToken = default)
     {
-        return Task.FromResult<EmployeeDetailDto?>(null);
+        var emp = Employees.TryGetValue(employeeId, out var foundByKey)
+            ? foundByKey
+            : Employees.Values.FirstOrDefault(e => e.Id == employeeId);
+        if (emp is null || emp.IsDeleted)
+        {
+            return Task.FromResult<EmployeeFaceDetailDto?>(null);
+        }
+
+        User? user = null;
+        userRepo?.Users.TryGetValue(emp.UserId, out user);
+        FaceData? face = null;
+        faceRepo?.FaceDataByUserId.TryGetValue(emp.UserId, out face);
+
+        return Task.FromResult<EmployeeFaceDetailDto?>(new EmployeeFaceDetailDto
+        {
+            EmployeeId = emp.Id,
+            UserId = emp.UserId,
+            EmployeeCode = emp.EmployeeCode,
+            FullName = user?.FullName ?? string.Empty,
+            Position = emp.Position,
+            HasFaceEnrolled = face is not null && face.Status == FaceDataStatus.Active,
+            Status = face?.Status ?? "NOT_ENROLLED",
+            Provider = face?.Provider ?? FaceDataProvider.FacePlusPlus,
+            ExternalFaceId = face?.ExternalFaceId,
+            EnrolledAt = face?.EnrolledAt,
+            EnrolledBy = face?.EnrolledBy,
+            UpdatedAt = face?.LastModifiedDate ?? face?.EnrolledAt
+        });
     }
+
+    public Task<EmployeeFaceDetailDto?> GetEmployeeFaceDetailByCodeAsync(string employeeCode, CancellationToken cancellationToken = default)
+        => Task.FromResult<EmployeeFaceDetailDto?>(null);
 
     public Task<EmployeeProfileDto?> GetProfileByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
-    {
-        return Task.FromResult<EmployeeProfileDto?>(null);
-    }
+        => Task.FromResult<EmployeeProfileDto?>(null);
 
     public Task<List<Employee>> GetActiveByIdsAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken = default)
-    {
-        return Task.FromResult(new List<Employee>());
-    }
+        => Task.FromResult(new List<Employee>());
+
+    public Task<PagedResult<EmployeeCheckinItemDto>> GetEmployeeCheckinsPagedAsync(Guid employeeId, int pageIndex, int pageSize, DateOnly? fromDate = null, DateOnly? toDate = null, string? status = null, CancellationToken cancellationToken = default)
+        => Task.FromResult(new PagedResult<EmployeeCheckinItemDto>([], 0, pageIndex, pageSize));
+
+    public Task<PagedResult<EmployeeCheckinItemDto>> GetAllEmployeeCheckinsPagedAsync(string? search, Guid? employeeId, string? position, string? status, DateOnly? fromDate, DateOnly? toDate, int pageIndex, int pageSize, CancellationToken cancellationToken = default)
+        => Task.FromResult(new PagedResult<EmployeeCheckinItemDto>([], 0, pageIndex, pageSize));
+
+    public Task<EmployeeCheckinItemDto?> GetEmployeeCheckinByIdAsync(Guid attendanceId, CancellationToken cancellationToken = default)
+        => Task.FromResult<EmployeeCheckinItemDto?>(null);
+
+    public Task<List<(Employee Employee, User User, FaceData FaceData)>> GetActiveEmployeesWithFaceAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult<List<(Employee, User, FaceData)>>([]);
+
+    public Task<List<(EmployeeWorkSchedule Schedule, ShiftDefinition Shift, EmployeeAttendanceRecord? Record)>> GetApprovedSchedulesWithAttendanceAsync(Guid employeeId, DateOnly workDate, CancellationToken cancellationToken = default)
+        => Task.FromResult<List<(EmployeeWorkSchedule, ShiftDefinition, EmployeeAttendanceRecord?)>>([]);
+
+    public Task<(EmployeeAttendanceRecord Record, EmployeeWorkSchedule Schedule, ShiftDefinition Shift, Employee Employee, User User)?> GetAttendanceRecordDetailForUpdateAsync(Guid attendanceId, CancellationToken cancellationToken = default)
+        => Task.FromResult<(EmployeeAttendanceRecord, EmployeeWorkSchedule, ShiftDefinition, Employee, User)?>(null);
+
+    public Task AddAttendanceRecordAsync(EmployeeAttendanceRecord record, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
+
+    public void UpdateAttendanceRecord(EmployeeAttendanceRecord record) { }
+
+    public Task<IReadOnlyList<Employee>> FindAsync(Expression<Func<Employee, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<Employee>>(Employees.Values.Where(predicate.Compile()).ToList());
+
+    public Task<Employee?> FirstOrDefaultAsync(Expression<Func<Employee, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(Employees.Values.FirstOrDefault(predicate.Compile()));
+
+    public Task<int> CountAsync(Expression<Func<Employee, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(Employees.Values.Count(predicate.Compile()));
+
+    public Task<bool> AnyAsync(Expression<Func<Employee, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(Employees.Values.Any(predicate.Compile()));
 }
 
 public class FakeUserRepository : IUserRepository
@@ -604,9 +684,19 @@ public class FakeUserRepository : IUserRepository
     }
 
     public Task<(string FullName, List<string> Roles)?> GetActorSummaryAsync(Guid userId, CancellationToken cancellationToken = default)
-    {
-        return Task.FromResult<(string FullName, List<string> Roles)?>(null);
-    }
+        => Task.FromResult<(string FullName, List<string> Roles)?>(null);
+
+    public Task<IReadOnlyList<User>> FindAsync(Expression<Func<User, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<User>>(Users.Values.Where(predicate.Compile()).ToList());
+
+    public Task<User?> FirstOrDefaultAsync(Expression<Func<User, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(Users.Values.FirstOrDefault(predicate.Compile()));
+
+    public Task<int> CountAsync(Expression<Func<User, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(Users.Values.Count(predicate.Compile()));
+
+    public Task<bool> AnyAsync(Expression<Func<User, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(Users.Values.Any(predicate.Compile()));
 }
 
 public class FakeFaceDataRepository : IFaceDataRepository
@@ -655,6 +745,18 @@ public class FakeFaceDataRepository : IFaceDataRepository
     {
         FaceDataByUserId.Remove(entity.UserId);
     }
+
+    public Task<IReadOnlyList<FaceData>> FindAsync(Expression<Func<FaceData, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<FaceData>>(FaceDataByUserId.Values.Where(predicate.Compile()).ToList());
+
+    public Task<FaceData?> FirstOrDefaultAsync(Expression<Func<FaceData, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(FaceDataByUserId.Values.FirstOrDefault(predicate.Compile()));
+
+    public Task<int> CountAsync(Expression<Func<FaceData, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(FaceDataByUserId.Values.Count(predicate.Compile()));
+
+    public Task<bool> AnyAsync(Expression<Func<FaceData, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(FaceDataByUserId.Values.Any(predicate.Compile()));
 }
 
 public class FakeFaceRecognitionService : IFaceRecognitionService
@@ -664,29 +766,28 @@ public class FakeFaceRecognitionService : IFaceRecognitionService
     public Result<double> CompareResult { get; set; } = Result<double>.Success(0.0);
 
     public Task<Result<string>> RegisterFaceAsync(byte[] imageBytes, CancellationToken cancellationToken = default)
-    {
-        return Task.FromResult(RegisterResult);
-    }
+        => Task.FromResult(RegisterResult);
 
-    public Task<Result<string>> IdentifyFaceAsync(
-        byte[] imageBytes,
-        IEnumerable<string>? candidateFaceTokens = null,
-        CancellationToken cancellationToken = default)
-    {
-        return Task.FromResult(IdentifyResult);
-    }
+    public Task<Result<string>> DetectFaceAsync(byte[] imageBytes, CancellationToken cancellationToken = default, bool skipQualityChecks = false)
+        => Task.FromResult(RegisterResult);
 
-    public Task<Result<double>> CompareFacesAsync(
-        string faceToken1,
-        string faceToken2,
-        CancellationToken cancellationToken = default)
-    {
-        if (faceToken1 == faceToken2)
-        {
-            return Task.FromResult(Result<double>.Success(100.0));
-        }
-        return Task.FromResult(CompareResult);
-    }
+    public Task<Result<IReadOnlyList<FaceSearchMatch>>> SearchFacesInFaceSetAsync(string faceToken, int maxResults = 5, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result<IReadOnlyList<FaceSearchMatch>>.Success([]));
+
+    public Task<Result> AddFaceToFaceSetAsync(string faceToken, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result.Success());
+
+    public Task<Result> RemoveFaceFromFaceSetAsync(string faceToken, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result.Success());
+
+    public Task<Result<string>> IdentifyFaceAsync(byte[] imageBytes, IEnumerable<string>? candidateFaceTokens = null, CancellationToken cancellationToken = default)
+        => Task.FromResult(IdentifyResult);
+
+    public Task<Result<double>> CompareFacesAsync(string faceToken1, string faceToken2, CancellationToken cancellationToken = default)
+        => Task.FromResult(faceToken1 == faceToken2 ? Result<double>.Success(100.0) : CompareResult);
+
+    public Task<Result<double>> CompareFaceWithImageAsync(string faceToken1, byte[] imageBytes2, CancellationToken cancellationToken = default)
+        => Task.FromResult(CompareResult);
 }
 
 public class FakeCurrentUserService : ICurrentUserService

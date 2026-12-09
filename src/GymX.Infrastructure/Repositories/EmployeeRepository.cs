@@ -550,4 +550,67 @@ public class EmployeeRepository(ApplicationDbContext context) : GenericRepositor
     {
         Context.EmployeeAttendanceRecords.Update(record);
     }
+
+    public async Task<EmployeeFaceDetailDto?> GetEmployeeFaceDetailAsync(
+        Guid employeeId,
+        CancellationToken cancellationToken = default)
+    {
+        return await (
+            from e in Context.Employees.AsNoTracking()
+            join u in Context.Users.AsNoTracking() on e.UserId equals u.Id
+            join f in Context.FaceData.AsNoTracking() on e.UserId equals f.UserId into faceGroup
+            from f in faceGroup.DefaultIfEmpty()
+            join enroller in Context.Users.AsNoTracking() on (f != null ? f.EnrolledBy : (Guid?)null) equals enroller.Id into enrollerGroup
+            from enroller in enrollerGroup.DefaultIfEmpty()
+            where e.Id == employeeId && !e.IsDeleted
+            select new EmployeeFaceDetailDto
+            {
+                EmployeeId = e.Id,
+                UserId = e.UserId,
+                EmployeeCode = e.EmployeeCode,
+                FullName = u.FullName,
+                Position = e.Position,
+                HasFaceEnrolled = f != null && f.Status == GymX.Domain.Constants.Identity.FaceDataStatus.Active,
+                Status = f != null ? f.Status : "NOT_ENROLLED",
+                Provider = f != null ? f.Provider : GymX.Domain.Constants.FaceDataProvider.FacePlusPlus,
+                ExternalFaceId = f != null ? f.ExternalFaceId : null,
+                EnrolledAt = f != null ? f.EnrolledAt : (DateTime?)null,
+                EnrolledBy = f != null ? f.EnrolledBy : (Guid?)null,
+                EnrolledByName = enroller != null ? enroller.FullName : null,
+                UpdatedAt = f != null ? (f.LastModifiedDate ?? f.EnrolledAt) : (DateTime?)null
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<EmployeeFaceDetailDto?> GetEmployeeFaceDetailByCodeAsync(
+        string employeeCode,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedCode = employeeCode.Trim().ToUpperInvariant();
+        return await (
+            from e in Context.Employees.AsNoTracking()
+            join u in Context.Users.AsNoTracking() on e.UserId equals u.Id
+            join f in Context.FaceData.AsNoTracking() on e.UserId equals f.UserId into faceGroup
+            from f in faceGroup.DefaultIfEmpty()
+            join enroller in Context.Users.AsNoTracking() on (f != null ? f.EnrolledBy : (Guid?)null) equals enroller.Id into enrollerGroup
+            from enroller in enrollerGroup.DefaultIfEmpty()
+            where e.EmployeeCode == normalizedCode && !e.IsDeleted
+            select new EmployeeFaceDetailDto
+            {
+                EmployeeId = e.Id,
+                UserId = e.UserId,
+                EmployeeCode = e.EmployeeCode,
+                FullName = u.FullName,
+                Position = e.Position,
+                HasFaceEnrolled = f != null && f.Status == GymX.Domain.Constants.Identity.FaceDataStatus.Active,
+                Status = f != null ? f.Status : "NOT_ENROLLED",
+                Provider = f != null ? f.Provider : GymX.Domain.Constants.FaceDataProvider.FacePlusPlus,
+                ExternalFaceId = f != null ? f.ExternalFaceId : null,
+                EnrolledAt = f != null ? f.EnrolledAt : (DateTime?)null,
+                EnrolledBy = f != null ? f.EnrolledBy : (Guid?)null,
+                EnrolledByName = enroller != null ? enroller.FullName : null,
+                UpdatedAt = f != null ? (f.LastModifiedDate ?? f.EnrolledAt) : (DateTime?)null
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+    }
 }

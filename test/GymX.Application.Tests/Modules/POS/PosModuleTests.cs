@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Invoices.DTOs.Response;
@@ -72,6 +73,7 @@ public class PosModuleTests
             userRepo,
             new FakePaymentService(),
             currentUserService,
+            new FakeNotificationService(),
             unitOfWork);
 
         var command = BuildDayTicketCommand();
@@ -93,6 +95,7 @@ public class PosModuleTests
             new FakeUserRepo(),
             new FakePaymentService(),
             new FakeCurrentUser { UserId = staffId.ToString() },
+            new FakeNotificationService(),
             new FakeUow());
 
         var command = BuildDayTicketCommand(ticketTypeCode: "DRK-LAVIE");
@@ -115,6 +118,7 @@ public class PosModuleTests
             new FakeUserRepo(),
             new FakePaymentService(),
             new FakeCurrentUser { UserId = staffId.ToString() },
+            new FakeNotificationService(),
             new FakeUow());
 
         var command = BuildDayTicketCommand(ticketDate: yesterday);
@@ -145,6 +149,7 @@ public class PosModuleTests
             userRepo,
             new FakePaymentService(),
             new FakeCurrentUser { UserId = staffId.ToString() },
+            new FakeNotificationService(),
             new FakeUow());
 
         var command = BuildDayTicketCommand(
@@ -207,6 +212,7 @@ public class PosModuleTests
             new FakeUserRepo(),
             new FakePaymentService(),
             new FakeCurrentUser { UserId = staffId.ToString() },
+            new FakeNotificationService(),
             new FakeUow());
 
         var command = BuildDayTicketCommand(
@@ -244,6 +250,7 @@ public class PosModuleTests
             new FakeUserRepo(),
             new FakePaymentService(),
             new FakeCurrentUser { UserId = staffId.ToString() },
+            new FakeNotificationService(),
             new FakeUow());
 
         var command = BuildDayTicketCommand(
@@ -335,7 +342,7 @@ public class PosModuleTests
         var dayTicketRepo = new FakeDayTicketRepo();
         dayTicketRepo.Entities[ticketId] = ticket;
 
-        var handler = new MarkDayTicketUsedCommandHandler(dayTicketRepo, new FakeUow());
+        var handler = new MarkDayTicketUsedCommandHandler(dayTicketRepo, new FakeNotificationService(), new FakeUow());
         var result = await handler.Handle(new MarkDayTicketUsedCommand(ticketId), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
@@ -361,7 +368,7 @@ public class PosModuleTests
         var dayTicketRepo = new FakeDayTicketRepo();
         dayTicketRepo.Entities[ticketId] = ticket;
 
-        var handler = new MarkDayTicketUsedCommandHandler(dayTicketRepo, new FakeUow());
+        var handler = new MarkDayTicketUsedCommandHandler(dayTicketRepo, new FakeNotificationService(), new FakeUow());
         var result = await handler.Handle(new MarkDayTicketUsedCommand(ticketId), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
@@ -391,7 +398,9 @@ public class PosModuleTests
             new FakeMemberRepo(),
             new FakePaymentService(),
             new FakeCurrentUser { UserId = staffId.ToString() },
-            new FakeUow());
+            new FakeNotificationService(),
+            new FakeUow(),
+            new NoopSender());
 
         var payResult = await payHandler.Handle(new PayDayTicketCommand(ticketId, "CASH"), CancellationToken.None);
         Assert.True(payResult.IsSuccess);
@@ -404,6 +413,7 @@ public class PosModuleTests
             new FakeUserRepo(),
             new FakePaymentService(),
             new FakeCurrentUser { UserId = staffId.ToString() },
+            new FakeNotificationService(),
             new FakeUow());
 
         var cancelResult = await cancelHandler.Handle(new CancelDayTicketCommand(ticketId, "Khach doi lich"), CancellationToken.None);
@@ -518,6 +528,32 @@ public class FakeDayTicketRepo : IDayTicketRepository
     {
         return Task.FromResult(Entities.Values.Where(ticket => ticket.InvoiceId == invoiceId).ToList());
     }
+
+    public async Task<List<DayTicketDto>> GetTicketDetailsByIdsAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken = default)
+    {
+        var result = new List<DayTicketDto>();
+        foreach (var id in ids)
+        {
+            var detail = await GetTicketDetailByIdAsync(id, cancellationToken);
+            if (detail is not null)
+            {
+                result.Add(detail);
+            }
+        }
+        return result;
+    }
+
+    public Task<string> GenerateNextTicketCodeAsync(DateOnly date, CancellationToken cancellationToken = default)
+        => Task.FromResult($"DT-{date:yyyyMMdd}-{Entities.Count + 1:D4}");
+
+    public Task<IReadOnlyList<DayTicket>> FindAsync(Expression<Func<DayTicket, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<DayTicket>>(Entities.Values.Where(predicate.Compile()).ToList());
+    public Task<DayTicket?> FirstOrDefaultAsync(Expression<Func<DayTicket, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(Entities.Values.FirstOrDefault(predicate.Compile()));
+    public Task<int> CountAsync(Expression<Func<DayTicket, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(Entities.Values.Count(predicate.Compile()));
+    public Task<bool> AnyAsync(Expression<Func<DayTicket, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(Entities.Values.Any(predicate.Compile()));
 }
 
 public class FakeUserRepo : IUserRepository
@@ -543,4 +579,21 @@ public class FakeUserRepo : IUserRepository
     public Task<User?> GetUserWithRolesByIdAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult<User?>(null);
     public Task<IReadOnlyList<Guid>> GetActiveUserIdsByRoleAsync(string roleCode, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<Guid>>([]);
     public Task<(string FullName, List<string> Roles)?> GetActorSummaryAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult<(string FullName, List<string> Roles)?>(null);
+    public Task<IReadOnlyList<User>> FindAsync(Expression<Func<User, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<User>>(Users.Values.Where(predicate.Compile()).ToList());
+    public Task<User?> FirstOrDefaultAsync(Expression<Func<User, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(Users.Values.FirstOrDefault(predicate.Compile()));
+    public Task<int> CountAsync(Expression<Func<User, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(Users.Values.Count(predicate.Compile()));
+    public Task<bool> AnyAsync(Expression<Func<User, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(Users.Values.Any(predicate.Compile()));
+}
+
+file sealed class NoopSender : MediatR.ISender
+{
+    public Task<TResponse> Send<TResponse>(MediatR.IRequest<TResponse> request, CancellationToken cancellationToken = default) => Task.FromResult(default(TResponse)!);
+    public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : MediatR.IRequest => Task.CompletedTask;
+    public Task<object?> Send(object request, CancellationToken cancellationToken = default) => Task.FromResult<object?>(null);
+    public IAsyncEnumerable<TResponse> CreateStream<TResponse>(MediatR.IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 }
