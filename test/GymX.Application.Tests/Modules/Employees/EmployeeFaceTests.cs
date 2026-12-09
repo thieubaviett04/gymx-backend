@@ -581,7 +581,7 @@ public class FakeEmployeeRepository(FakeUserRepository? userRepo = null, FakeFac
     public Task<List<Employee>> GetActiveByIdsAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken = default)
         => Task.FromResult(new List<Employee>());
 
-    public Task<PagedResult<EmployeeCheckinItemDto>> GetEmployeeCheckinsPagedAsync(Guid employeeId, int pageIndex, int pageSize, DateOnly? fromDate = null, DateOnly? toDate = null, string? status = null, CancellationToken cancellationToken = default)
+    public Task<PagedResult<EmployeeCheckinItemDto>> GetEmployeeCheckinsPagedAsync(Guid employeeId, int pageIndex, int pageSize, DateOnly? fromDate = null, DateOnly? toDate = null, string? status = null, string? search = null, CancellationToken cancellationToken = default)
         => Task.FromResult(new PagedResult<EmployeeCheckinItemDto>([], 0, pageIndex, pageSize));
 
     public Task<PagedResult<EmployeeCheckinItemDto>> GetAllEmployeeCheckinsPagedAsync(string? search, Guid? employeeId, string? position, string? status, DateOnly? fromDate, DateOnly? toDate, int pageIndex, int pageSize, CancellationToken cancellationToken = default)

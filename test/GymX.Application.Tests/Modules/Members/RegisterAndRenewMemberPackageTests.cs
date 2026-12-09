@@ -330,6 +330,7 @@ public class FakeMemberRepo : IMemberRepository
     public Task<string> GenerateNextMemberCodeAsync(CancellationToken cancellationToken = default) => Task.FromResult("HV0001");
     public Task<bool> HasActiveMemberPackageAsync(Guid memberId, CancellationToken cancellationToken = default) => Task.FromResult(false);
     public Task<Member?> GetByMemberCodeAsync(string memberCode, CancellationToken cancellationToken = default) => Task.FromResult<Member?>(null);
+    public Task<List<Member>> GetViolationSuspendedMembersAsync(CancellationToken cancellationToken = default) => Task.FromResult(Members.Values.Where(m => m.MemberStatus == MemberStatus.Suspended).ToList());
     public Task<PagedResult<MemberSummaryDto>> GetMembersPagedAsync(string? search, string? status, int pageIndex, int pageSize, string? customerSource = null, string? attendanceLevel = null, string? debtStatus = null, CancellationToken cancellationToken = default) => Task.FromResult(new PagedResult<MemberSummaryDto>([], 0, 1, 10));
     public Task<MemberFaceDetailDto?> GetMemberFaceDetailAsync(Guid memberId, CancellationToken cancellationToken = default) => Task.FromResult<MemberFaceDetailDto?>(null);
     public Task<PagedResult<MemberCheckinDto>> GetCheckinHistoryPagedAsync(Guid memberId, int pageIndex, int pageSize, CancellationToken cancellationToken = default) => Task.FromResult(new PagedResult<MemberCheckinDto>([], 0, 1, 10));
@@ -357,6 +358,34 @@ public class FakeMemberPackageRepo : IMemberPackageRepository
     {
         var pkg = SavedMemberPackages.FirstOrDefault(p => p.MemberId == memberId && p.Status == MemberPackageStatus.Active);
         return Task.FromResult(pkg);
+    }
+
+    public Task<List<MemberPackage>> GetActiveEntitiesByMemberIdAsync(Guid memberId, CancellationToken cancellationToken = default)
+    {
+        var list = SavedMemberPackages
+            .Where(memberPackage => memberPackage.MemberId == memberId && memberPackage.Status == MemberPackageStatus.Active)
+            .ToList();
+        return Task.FromResult(list);
+    }
+
+    public Task<List<MemberPackage>> GetViolationSuspendedEntitiesByMemberIdAsync(Guid memberId, CancellationToken cancellationToken = default)
+    {
+        var list = SavedMemberPackages
+            .Where(memberPackage => memberPackage.MemberId == memberId && memberPackage.IsSuspendedForViolation())
+            .ToList();
+        return Task.FromResult(list);
+    }
+
+    public Task<List<MemberPackage>> GetAllNonTerminalByMemberIdAsync(Guid memberId, CancellationToken cancellationToken = default)
+    {
+        var list = SavedMemberPackages
+            .Where(memberPackage => memberPackage.MemberId == memberId &&
+                (memberPackage.Status == MemberPackageStatus.Active ||
+                 memberPackage.Status == MemberPackageStatus.Pending ||
+                 memberPackage.Status == MemberPackageStatus.PendingPayment ||
+                 memberPackage.Status == MemberPackageStatus.Suspended))
+            .ToList();
+        return Task.FromResult(list);
     }
 
     public Task<List<MemberPackageDetailDto>> GetPackagesByMemberIdAsync(Guid memberId, CancellationToken cancellationToken = default)
