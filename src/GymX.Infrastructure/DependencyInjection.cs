@@ -71,6 +71,7 @@ namespace GymX.Infrastructure
             services.AddScoped<IKpiTemplateRepository, KpiTemplateRepository>();
             services.AddScoped<IEmployeeKpiRepository, EmployeeKpiRepository>();
             services.AddScoped<IFinancialAnalyticsRepository, FinancialAnalyticsRepository>();
+            services.AddScoped<IAnalyticsRealtimeNotifier, SignalRAnalyticsRealtimeNotifier>();
             services.AddScoped<INotificationRepository, NotificationRepository>();
             services.AddScoped<INotificationService, NotificationService>();
             services.AddScoped<IGoogleAuthService, GoogleAuthService>();    
