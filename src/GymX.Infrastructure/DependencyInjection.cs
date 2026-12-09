@@ -53,6 +53,7 @@ namespace GymX.Infrastructure
             services.AddScoped<IUserRepository, UserRepository>();
             services.AddScoped<IRoleRepository, RoleRepository>();
             services.AddScoped<IMemberRepository, MemberRepository>();
+            services.AddScoped<IMemberViolationRepository, MemberViolationRepository>();
             services.AddScoped<IMemberPackageRepository, MemberPackageRepository>();
             services.AddScoped<IContractRenewalRepository, ContractRenewalRepository>();
             services.AddScoped<IContractFreezeRepository, ContractFreezeRepository>();
@@ -101,9 +102,11 @@ namespace GymX.Infrastructure
             });
             services.AddScoped<IPaymentService, PaymentService>();
             services.AddScoped<IContractTicketLifecycleService, ContractTicketLifecycleService>();
+            services.AddScoped<IMemberViolationEnforcementService, MemberViolationEnforcementService>();
             services.AddScoped<IAttendanceCheckService, AttendanceCheckService>();
 
             services.AddHostedService<ExpiredPaymentCleanupService>();
+            services.AddHostedService<ViolationSuspensionExpiryService>();
 
             return services;
         }

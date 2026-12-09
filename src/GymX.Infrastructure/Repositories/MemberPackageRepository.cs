@@ -18,7 +18,8 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
     private static int ComputeDaysRemaining(string status, DateOnly startDate, DateOnly endDate, DateOnly? suspendedUntil, DateOnly todayVn)
     {
         if (string.Equals(status, MemberPackageStatus.Cancelled, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(status, MemberPackageStatus.TransferredOut, StringComparison.OrdinalIgnoreCase))
+            string.Equals(status, MemberPackageStatus.TransferredOut, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(status, MemberPackageStatus.Locked, StringComparison.OrdinalIgnoreCase))
         {
             return 0;
         }
@@ -41,6 +42,38 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
             .Where(mp => mp.MemberId == memberId && (mp.Status == MemberPackageStatus.Active || mp.Status == MemberPackageStatus.Suspended))
             .OrderByDescending(mp => mp.EndDate)
             .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public Task<List<MemberPackage>> GetActiveEntitiesByMemberIdAsync(Guid memberId, CancellationToken cancellationToken = default)
+    {
+        return DbSet
+            .Where(memberPackage => memberPackage.MemberId == memberId && memberPackage.Status == MemberPackageStatus.Active)
+            .OrderByDescending(memberPackage => memberPackage.CreatedDate)
+            .ToListAsync(cancellationToken);
+    }
+
+    public Task<List<MemberPackage>> GetViolationSuspendedEntitiesByMemberIdAsync(Guid memberId, CancellationToken cancellationToken = default)
+    {
+        return DbSet
+            .Where(memberPackage =>
+                memberPackage.MemberId == memberId &&
+                memberPackage.Status == MemberPackageStatus.Suspended &&
+                memberPackage.SuspendedReason != null &&
+                EF.Functions.ILike(memberPackage.SuspendedReason, $"{MemberViolationPolicy.ViolationSuspendReasonPrefix}%"))
+            .OrderByDescending(memberPackage => memberPackage.CreatedDate)
+            .ToListAsync(cancellationToken);
+    }
+
+    public Task<List<MemberPackage>> GetAllNonTerminalByMemberIdAsync(Guid memberId, CancellationToken cancellationToken = default)
+    {
+        return DbSet
+            .Where(memberPackage => memberPackage.MemberId == memberId &&
+                (memberPackage.Status == MemberPackageStatus.Active ||
+                 memberPackage.Status == MemberPackageStatus.Pending ||
+                 memberPackage.Status == MemberPackageStatus.PendingPayment ||
+                 memberPackage.Status == MemberPackageStatus.Suspended))
+            .OrderByDescending(memberPackage => memberPackage.CreatedDate)
+            .ToListAsync(cancellationToken);
     }
 
     public Task<List<MemberPackageDetailDto>> GetPackagesByMemberIdAsync(Guid memberId, CancellationToken cancellationToken = default)
