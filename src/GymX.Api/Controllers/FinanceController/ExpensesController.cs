@@ -1,3 +1,4 @@
+using GymX.Api.Common.Controllers;
 using GymX.Application.Modules.Expenses.Commands.CancelExpense;
 using GymX.Application.Modules.Expenses.Commands.CreateExpense;
 using GymX.Application.Modules.Expenses.DTOs.Request;
@@ -5,16 +6,14 @@ using GymX.Application.Modules.Expenses.Queries.GetExpenseById;
 using GymX.Application.Modules.Expenses.Queries.GetExpensesPaged;
 using GymX.Domain.Constants.Finance;
 using GymX.Domain.Constants.Identity;
-using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace GymX.Api.Controllers.FinanceController;
 
-[ApiController]
 [Route("api/v1/admin/expenses")]
 [Authorize(Policy = PolicyNames.RequireAdmin)]
-public class ExpensesController(ISender sender) : ControllerBase
+public class ExpensesController : ApiControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> GetExpenses(
@@ -27,64 +26,30 @@ public class ExpensesController(ISender sender) : ControllerBase
         [FromQuery] int pageIndex = 1,
         [FromQuery] int pageSize = 10,
         CancellationToken cancellationToken = default)
-    {
-        var result = await sender.Send(new GetExpensesPagedQuery(
-            search,
-            category,
-            status,
-            fromDate,
-            toDate,
-            sortBy,
-            pageIndex,
-            pageSize), cancellationToken);
-
-        if (result.IsSuccess)
-        {
-            return Ok(new { success = true, data = result.Value });
-        }
-
-        return BadRequest(new { error = result.Error });
-    }
+        => HandleResult(await Sender.Send(
+            new GetExpensesPagedQuery(search, category, status, fromDate, toDate, sortBy, pageIndex, pageSize),
+            cancellationToken));
 
     [HttpGet("categories")]
     public IActionResult GetCategories()
-    {
-        return Ok(new { success = true, data = ExpenseCategory.All });
-    }
+        => Ok(new { success = true, data = ExpenseCategory.All });
 
     [HttpGet("{id:guid}")]
-    public async Task<IActionResult> GetExpenseById([FromRoute] Guid id, CancellationToken cancellationToken = default)
-    {
-        var result = await sender.Send(new GetExpenseByIdQuery(id), cancellationToken);
-
-        if (result.IsSuccess)
-        {
-            return Ok(new { success = true, data = result.Value });
-        }
-
-        return NotFound(new { error = result.Error });
-    }
+    public async Task<IActionResult> GetExpenseById(
+        [FromRoute] Guid id,
+        CancellationToken cancellationToken = default)
+        => HandleResult(await Sender.Send(new GetExpenseByIdQuery(id), cancellationToken));
 
     [HttpPost]
     public async Task<IActionResult> CreateExpense(
         [FromBody] CreateExpenseRequest request,
         CancellationToken cancellationToken = default)
     {
-        var result = await sender.Send(new CreateExpenseCommand(
-            request.Category,
-            request.Amount,
-            request.ExpenseDate,
-            request.Description), cancellationToken);
+        var result = await Sender.Send(
+            new CreateExpenseCommand(request.Category, request.Amount, request.ExpenseDate, request.Description),
+            cancellationToken);
 
-        if (result.IsSuccess)
-        {
-            return CreatedAtAction(
-                nameof(GetExpenseById),
-                new { id = result.Value.Id },
-                new { success = true, data = result.Value });
-        }
-
-        return BadRequest(new { error = result.Error });
+        return HandleCreatedResult(nameof(GetExpenseById), new { id = result.IsSuccess ? result.Value.Id : Guid.Empty }, result);
     }
 
     [HttpPost("{id:guid}/cancel")]
@@ -92,16 +57,5 @@ public class ExpensesController(ISender sender) : ControllerBase
         [FromRoute] Guid id,
         [FromBody] CancelExpenseRequest request,
         CancellationToken cancellationToken = default)
-    {
-        var result = await sender.Send(new CancelExpenseCommand(
-            id,
-            request.CancellationReason), cancellationToken);
-
-        if (result.IsSuccess)
-        {
-            return Ok(new { success = true, data = result.Value });
-        }
-
-        return BadRequest(new { error = result.Error });
-    }
+        => HandleResult(await Sender.Send(new CancelExpenseCommand(id, request.CancellationReason), cancellationToken));
 }

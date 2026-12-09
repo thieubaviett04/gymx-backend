@@ -4,6 +4,7 @@ using GymX.Application.Modules.Schedules.DTOs.Response;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
 using GymX.Domain.Entities.Attendance;
+using GymX.Domain.Errors;
 using MediatR;
 
 namespace GymX.Application.Modules.Schedules.Commands.ApproveWorkSchedule;
@@ -11,6 +12,8 @@ namespace GymX.Application.Modules.Schedules.Commands.ApproveWorkSchedule;
 public class ApproveWorkScheduleCommandHandler(
     IWorkScheduleRepository workScheduleRepository,
     IGenericRepository<ShiftDefinition> shiftRepository,
+    IEmployeeRepository employeeRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<ApproveWorkScheduleCommand, Result<WorkScheduleStatusDto>>
 {
@@ -27,11 +30,10 @@ public class ApproveWorkScheduleCommandHandler(
 
         if (schedule.Status == ScheduleStatus.Approved)
         {
-            return Result.Success(new WorkScheduleStatusDto
-            {
-                Id = schedule.Id,
-                Status = schedule.Status
-            });
+            var currentDto = await workScheduleRepository.GetStatusDtoByIdAsync(schedule.Id, cancellationToken);
+            return currentDto is null
+                ? Result.Failure<WorkScheduleStatusDto>(ScheduleErrors.NotFound)
+                : Result.Success(currentDto);
         }
 
         if (schedule.Status != ScheduleStatus.Registered)
@@ -41,7 +43,13 @@ public class ApproveWorkScheduleCommandHandler(
         }
 
         var shift = await shiftRepository.GetByIdAsync(schedule.ShiftId, cancellationToken);
-        var maxEmployees = shift?.MaxEmployees ?? 5;
+        if (shift is null || shift.Status != "ACTIVE")
+        {
+            return Result.Failure<WorkScheduleStatusDto>(
+                Error.Conflict("Shift.Inactive", "Ca làm việc không tồn tại hoặc đã ngưng hoạt động."));
+        }
+
+        var maxEmployees = shift.MaxEmployees;
 
         var approvedCount = await workScheduleRepository.CountApprovedByShiftAndDateAsync(
             schedule.ShiftId, schedule.WorkDate, cancellationToken);
@@ -55,10 +63,18 @@ public class ApproveWorkScheduleCommandHandler(
         schedule.Approve(command.ApprovedBy);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return Result.Success(new WorkScheduleStatusDto
-        {
-            Id = schedule.Id,
-            Status = schedule.Status
-        });
+        var employee = await employeeRepository.GetByIdAsync(schedule.EmployeeId, cancellationToken);
+        var employeeTarget = employee is not null ? $"nhân viên {employee.EmployeeCode}" : "nhân sự";
+        await notificationService.NotifyActivityAsync(
+            "Duyệt ca làm việc",
+            $"đã duyệt {shift.Name} ngày {schedule.WorkDate:dd/MM/yyyy} cho {employeeTarget}.",
+            NotificationType.Schedule,
+            additionalRecipientUserIds: employee is not null ? [employee.UserId] : null,
+            cancellationToken: cancellationToken);
+
+        var dto = await workScheduleRepository.GetStatusDtoByIdAsync(schedule.Id, cancellationToken);
+        return dto is null
+            ? Result.Failure<WorkScheduleStatusDto>(ScheduleErrors.NotFound)
+            : Result.Success(dto);
     }
 }

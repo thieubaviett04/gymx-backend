@@ -21,6 +21,9 @@ public class EmployeeConfiguration : IEntityTypeConfiguration<Employee>
 
         builder.Property(e => e.EmployeeCode).IsRequired().HasMaxLength(20);
         builder.Property(e => e.NationalId).HasMaxLength(20);
+        builder.Property(e => e.Nickname).HasMaxLength(100);
+        builder.Property(e => e.Province).HasMaxLength(100);
+        builder.Property(e => e.Ward).HasMaxLength(100);
         builder.Property(e => e.Position).IsRequired().HasMaxLength(30);
         builder.Property(e => e.EmploymentStatus).IsRequired().HasMaxLength(20);
         builder.Property(e => e.BaseSalaryRate).HasColumnType("numeric(12,2)");

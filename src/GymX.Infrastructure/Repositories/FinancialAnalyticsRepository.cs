@@ -4,6 +4,7 @@ using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Analytics.DTOs.Response;
 using GymX.Domain.Constants;
 using GymX.Domain.Constants.Finance;
+using GymX.Domain.Constants.Payroll;
 using GymX.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,6 +13,26 @@ namespace GymX.Infrastructure.Repositories;
 public class FinancialAnalyticsRepository(ApplicationDbContext context) : IFinancialAnalyticsRepository
 {
     private static readonly CultureInfo VnCulture = new("vi-VN");
+
+    private sealed record InvoiceAnalyticsRow(
+        Guid Id,
+        decimal TotalAmount,
+        DateTime EffectiveAtUtc,
+        string ReferenceType);
+
+    private sealed record ExpenseAnalyticsRow(
+        Guid Id,
+        decimal Amount,
+        DateOnly ExpenseDate,
+        string Category);
+
+    private static DateTime ToVnDateTime(DateTime dt)
+    {
+        var utc = dt.Kind == DateTimeKind.Unspecified
+            ? DateTime.SpecifyKind(dt, DateTimeKind.Utc)
+            : dt.ToUniversalTime();
+        return utc.AddHours(7);
+    }
 
     public async Task<RevenueAnalyticsDto> GetRevenueAnalyticsAsync(
         string period,
@@ -31,22 +52,20 @@ public class FinancialAnalyticsRepository(ApplicationDbContext context) : IFinan
         var currentInvoices = await context.Invoices
             .AsNoTracking()
             .Where(invoice => invoice.Status == InvoiceStatus.Paid &&
-                              invoice.IssuedAt >= periodStartUtc &&
-                              invoice.IssuedAt <= periodEndUtc)
-            .Select(invoice => new
-            {
+                              (invoice.PaidAt ?? invoice.IssuedAt) >= periodStartUtc &&
+                              (invoice.PaidAt ?? invoice.IssuedAt) <= periodEndUtc)
+            .Select(invoice => new InvoiceAnalyticsRow(
                 invoice.Id,
                 invoice.TotalAmount,
-                invoice.IssuedAt,
-                invoice.ReferenceType
-            })
+                invoice.PaidAt ?? invoice.IssuedAt,
+                invoice.ReferenceType))
             .ToListAsync(cancellationToken);
 
         var priorRevenue = await context.Invoices
             .AsNoTracking()
             .Where(invoice => invoice.Status == InvoiceStatus.Paid &&
-                              invoice.IssuedAt >= priorPeriodStartUtc &&
-                              invoice.IssuedAt <= priorPeriodEndUtc)
+                              (invoice.PaidAt ?? invoice.IssuedAt) >= priorPeriodStartUtc &&
+                              (invoice.PaidAt ?? invoice.IssuedAt) <= priorPeriodEndUtc)
             .SumAsync(invoice => invoice.TotalAmount, cancellationToken);
 
         var currentExpenses = await context.Expenses
@@ -54,13 +73,11 @@ public class FinancialAnalyticsRepository(ApplicationDbContext context) : IFinan
             .Where(expense => expense.Status == ExpenseStatus.Confirmed &&
                               expense.ExpenseDate >= startDate &&
                               expense.ExpenseDate <= endDate)
-            .Select(expense => new
-            {
+            .Select(expense => new ExpenseAnalyticsRow(
                 expense.Id,
                 expense.Amount,
                 expense.ExpenseDate,
-                expense.Category
-            })
+                expense.Category))
             .ToListAsync(cancellationToken);
 
         var totalRevenue = currentInvoices.Sum(x => x.TotalAmount);
@@ -69,15 +86,7 @@ public class FinancialAnalyticsRepository(ApplicationDbContext context) : IFinan
         var totalTransactions = currentInvoices.Count;
         var averageOrderValue = totalTransactions > 0 ? Math.Round(totalRevenue / totalTransactions, 2) : 0m;
 
-        var revenueGrowthRate = 0.0;
-        if (priorRevenue > 0)
-        {
-            revenueGrowthRate = Math.Round((double)((totalRevenue - priorRevenue) / priorRevenue) * 100, 1);
-        }
-        else if (totalRevenue > 0)
-        {
-            revenueGrowthRate = 100.0;
-        }
+        var revenueGrowthRate = CalculateGrowthRate(totalRevenue, priorRevenue);
 
         var summary = new FinancialSummaryDto
         {
@@ -99,6 +108,298 @@ public class FinancialAnalyticsRepository(ApplicationDbContext context) : IFinan
             ChartData = chartData,
             CategoryBreakdown = categoryBreakdown
         };
+    }
+
+    public async Task<DashboardOverviewDto> GetDashboardOverviewAsync(
+        string chartPeriod,
+        CancellationToken cancellationToken = default)
+    {
+        var nowVn = DateTime.UtcNow.AddHours(7);
+        var todayVn = DateOnly.FromDateTime(nowVn);
+        var currentMonthStart = new DateOnly(todayVn.Year, todayVn.Month, 1);
+        var currentMonthEnd = currentMonthStart.AddMonths(1).AddDays(-1);
+        var prevMonthStart = currentMonthStart.AddMonths(-1);
+        var prevMonthEnd = currentMonthStart.AddDays(-1);
+
+        var monthStartUtc = currentMonthStart.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddHours(-7);
+        var monthEndUtc = currentMonthEnd.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc).AddHours(-7);
+        var prevMonthStartUtc = prevMonthStart.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddHours(-7);
+        var prevMonthEndUtc = prevMonthEnd.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc).AddHours(-7);
+
+        var monthlyRevenue = await context.Invoices
+            .AsNoTracking()
+            .Where(i => i.Status == InvoiceStatus.Paid &&
+                        (i.PaidAt ?? i.IssuedAt) >= monthStartUtc &&
+                        (i.PaidAt ?? i.IssuedAt) <= monthEndUtc)
+            .SumAsync(i => i.TotalAmount, cancellationToken);
+
+        var prevMonthlyRevenue = await context.Invoices
+            .AsNoTracking()
+            .Where(i => i.Status == InvoiceStatus.Paid &&
+                        (i.PaidAt ?? i.IssuedAt) >= prevMonthStartUtc &&
+                        (i.PaidAt ?? i.IssuedAt) <= prevMonthEndUtc)
+            .SumAsync(i => i.TotalAmount, cancellationToken);
+
+        var activeEmployeesCount = await context.Employees
+            .AsNoTracking()
+            .CountAsync(e => !e.IsDeleted && e.EmploymentStatus == EmployeeStatus.Active, cancellationToken);
+
+        var activePackagesCount = await context.Packages
+            .AsNoTracking()
+            .CountAsync(p => !p.IsDeleted && p.Status == PackageStatus.Active, cancellationToken);
+
+        var monthlyViolationsCount = await context.Violations
+            .AsNoTracking()
+            .CountAsync(v => v.Status == ViolationStatus.Confirmed &&
+                             v.OccurredAt >= monthStartUtc &&
+                             v.OccurredAt <= monthEndUtc, cancellationToken);
+
+        var prevMonthlyViolationsCount = await context.Violations
+            .AsNoTracking()
+            .CountAsync(v => v.Status == ViolationStatus.Confirmed &&
+                             v.OccurredAt >= prevMonthStartUtc &&
+                             v.OccurredAt <= prevMonthEndUtc, cancellationToken);
+
+        var mappedAnalyticsPeriod = chartPeriod.ToLowerInvariant() switch
+        {
+            "day" or "today" => "today",
+            "week" or "7days" => "7days",
+            "month" or "this_month" => "this_month",
+            _ => "this_year"
+        };
+
+        var (chartStart, chartEnd, _, _) = ResolvePeriodDateRanges(mappedAnalyticsPeriod, null, null);
+        var chartStartUtc = chartStart.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddHours(-7);
+        var chartEndUtc = chartEnd.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc).AddHours(-7);
+
+        var chartInvoices = await context.Invoices
+            .AsNoTracking()
+            .Where(i => i.Status == InvoiceStatus.Paid &&
+                        (i.PaidAt ?? i.IssuedAt) >= chartStartUtc &&
+                        (i.PaidAt ?? i.IssuedAt) <= chartEndUtc)
+            .Select(i => new InvoiceAnalyticsRow(
+                i.Id,
+                i.TotalAmount,
+                i.PaidAt ?? i.IssuedAt,
+                i.ReferenceType))
+            .ToListAsync(cancellationToken);
+
+        var chartTotalRevenue = chartInvoices.Sum(x => x.TotalAmount);
+        var rawSlots = BuildChartSlots(mappedAnalyticsPeriod, chartStart, chartEnd, chartInvoices, [], chartTotalRevenue);
+
+        var chartSlots = rawSlots.Select(slot =>
+        {
+            string shortLabel;
+            bool isCurrent;
+
+            if (mappedAnalyticsPeriod == "today")
+            {
+                var hourPrefix = slot.Label.Length >= 2 ? slot.Label[..2] : slot.Label;
+                shortLabel = $"{hourPrefix}h";
+                isCurrent = int.TryParse(hourPrefix, out var h) && h == nowVn.Hour;
+            }
+            else if (mappedAnalyticsPeriod == "this_year")
+            {
+                // "Tháng 01/2026" -> "T1"
+                var monthPart = slot.Label.Replace("Tháng ", string.Empty).Split('/')[0];
+                isCurrent = int.TryParse(monthPart, out var m) && m == todayVn.Month;
+                shortLabel = int.TryParse(monthPart, out var mNum) ? $"T{mNum}" : slot.Label;
+            }
+            else
+            {
+                // "yyyy-MM-dd" -> "dd/MM" or "dd" when 30 days
+                if (DateOnly.TryParseExact(slot.Label, "yyyy-MM-dd", out var d))
+                {
+                    shortLabel = mappedAnalyticsPeriod == "7days" ? d.ToString("dd/MM") : d.Day.ToString();
+                    isCurrent = d == todayVn;
+                }
+                else
+                {
+                    shortLabel = slot.Label;
+                    isCurrent = false;
+                }
+            }
+
+            return new DashboardChartPointDto
+            {
+                Label = shortLabel,
+                FullLabel = DateOnly.TryParseExact(slot.Label, "yyyy-MM-dd", out var fullDate)
+                    ? fullDate.ToString("dd/MM/yyyy")
+                    : slot.Label,
+                Revenue = slot.Revenue,
+                IsCurrent = isCurrent
+            };
+        }).ToList();
+
+        var topPackages = await BuildTopPackagesAsync(cancellationToken);
+        var recentTransactions = await BuildRecentTransactionsAsync(cancellationToken);
+
+        return new DashboardOverviewDto
+        {
+            KpiStats = new DashboardKpiStatsDto
+            {
+                MonthlyRevenue = monthlyRevenue,
+                MonthlyRevenueGrowthRate = CalculateGrowthRate(monthlyRevenue, prevMonthlyRevenue),
+                ActiveEmployeesCount = activeEmployeesCount,
+                ActivePackagesCount = activePackagesCount,
+                MonthlyViolationsCount = monthlyViolationsCount,
+                ViolationDeltaFromLastMonth = monthlyViolationsCount - prevMonthlyViolationsCount
+            },
+            ChartTotalRevenue = chartTotalRevenue,
+            ChartSlots = chartSlots,
+            TopPackages = topPackages,
+            RecentTransactions = recentTransactions,
+            GeneratedAtUtc = DateTime.UtcNow
+        };
+    }
+
+    private async Task<IReadOnlyCollection<DashboardTopPackageDto>> BuildTopPackagesAsync(CancellationToken cancellationToken)
+    {
+        var paidInvoices = await context.Invoices
+            .AsNoTracking()
+            .Where(i => i.Status == InvoiceStatus.Paid)
+            .Select(i => new
+            {
+                i.ReferenceType,
+                i.ReferenceId,
+                i.TotalAmount
+            })
+            .ToListAsync(cancellationToken);
+
+        if (paidInvoices.Count == 0)
+        {
+            return [];
+        }
+
+        var memberPackageIds = paidInvoices
+            .Where(i => i.ReferenceType != InvoiceReferenceType.DayTicket)
+            .Select(i => i.ReferenceId)
+            .Distinct()
+            .ToList();
+
+        var packageNamesByMemberPackageId = await context.MemberPackages
+            .AsNoTracking()
+            .Where(mp => memberPackageIds.Contains(mp.Id))
+            .Select(mp => new
+            {
+                mp.Id,
+                PackageName = mp.Package != null ? mp.Package.Name : "Gói tập hội viên"
+            })
+            .ToDictionaryAsync(x => x.Id, x => x.PackageName, cancellationToken);
+
+        var aggregated = paidInvoices
+            .Select(inv =>
+            {
+                var isDayTicket = string.Equals(inv.ReferenceType, InvoiceReferenceType.DayTicket, StringComparison.OrdinalIgnoreCase);
+                var name = isDayTicket
+                    ? "Vé tập theo ngày"
+                    : packageNamesByMemberPackageId.TryGetValue(inv.ReferenceId, out var pkgName)
+                        ? pkgName
+                        : MapReferenceTypeLabel(inv.ReferenceType);
+
+                return new { Name = name, inv.TotalAmount, IsDayTicket = isDayTicket };
+            })
+            .GroupBy(x => x.Name)
+            .Select(g => new
+            {
+                Name = g.Key,
+                Count = g.Count(),
+                Revenue = g.Sum(x => x.TotalAmount),
+                IsSpecial = g.Any(x => x.IsDayTicket)
+            })
+            .OrderByDescending(x => x.Revenue)
+            .ThenByDescending(x => x.Count)
+            .Take(5)
+            .ToList();
+
+        if (aggregated.Count == 0)
+        {
+            return [];
+        }
+
+        var maxRevenue = aggregated.Max(x => x.Revenue);
+
+        return aggregated
+            .Select((item, idx) => new DashboardTopPackageDto
+            {
+                Rank = idx + 1,
+                Name = item.Name,
+                Count = item.Count,
+                Revenue = item.Revenue,
+                Percentage = maxRevenue > 0
+                    ? Math.Clamp((int)Math.Round(item.Revenue / maxRevenue * 100m), 8, 100)
+                    : 0,
+                IsSpecial = item.IsSpecial
+            })
+            .ToList();
+    }
+
+    private async Task<IReadOnlyCollection<DashboardRecentTransactionDto>> BuildRecentTransactionsAsync(CancellationToken cancellationToken)
+    {
+        var latestInvoices = await context.Invoices
+            .AsNoTracking()
+            .OrderByDescending(i => i.PaidAt ?? i.IssuedAt)
+            .Take(5)
+            .Select(i => new
+            {
+                i.Id,
+                i.InvoiceNumber,
+                i.CustomerName,
+                i.MemberId,
+                i.Description,
+                i.ReferenceType,
+                i.TotalAmount,
+                i.Status,
+                EffectiveAt = i.PaidAt ?? i.IssuedAt
+            })
+            .ToListAsync(cancellationToken);
+
+        var missingMemberIds = latestInvoices
+            .Where(i => string.IsNullOrWhiteSpace(i.CustomerName) && i.MemberId.HasValue)
+            .Select(i => i.MemberId!.Value)
+            .Distinct()
+            .ToList();
+
+        var memberNames = missingMemberIds.Count > 0
+            ? await (
+                    from m in context.Members.AsNoTracking()
+                    join u in context.Users.AsNoTracking() on m.UserId equals u.Id
+                    where missingMemberIds.Contains(m.Id)
+                    select new { m.Id, u.FullName }
+                )
+                .ToDictionaryAsync(x => x.Id, x => x.FullName ?? "Hội viên", cancellationToken)
+            : new Dictionary<Guid, string>();
+
+        return latestInvoices.Select(inv =>
+        {
+            var customerName = !string.IsNullOrWhiteSpace(inv.CustomerName)
+                ? inv.CustomerName.Trim()
+                : inv.MemberId.HasValue && memberNames.TryGetValue(inv.MemberId.Value, out var mName)
+                    ? mName
+                    : "Khách vãng lai";
+
+            var vnTime = ToVnDateTime(inv.EffectiveAt);
+            var (statusKey, statusText) = inv.Status switch
+            {
+                InvoiceStatus.Paid => ("completed", "Thành công"),
+                InvoiceStatus.Cancelled => ("failed", "Đã hủy"),
+                _ => ("pending", "Chờ thanh toán")
+            };
+
+            return new DashboardRecentTransactionDto
+            {
+                Id = inv.Id.ToString(),
+                CustomerName = customerName,
+                Code = inv.InvoiceNumber,
+                PackageName = !string.IsNullOrWhiteSpace(inv.Description)
+                    ? inv.Description.Trim()
+                    : MapReferenceTypeLabel(inv.ReferenceType),
+                Time = vnTime.ToString("dd/MM HH:mm"),
+                Amount = inv.TotalAmount,
+                Status = statusKey,
+                StatusText = statusText
+            };
+        }).ToList();
     }
 
     public async Task<byte[]> GenerateRevenueReportCsvAsync(
@@ -143,6 +444,16 @@ public class FinancialAnalyticsRepository(ApplicationDbContext context) : IFinan
 
         var encoding = new UTF8Encoding(true);
         return encoding.GetPreamble().Concat(encoding.GetBytes(stringBuilder.ToString())).ToArray();
+    }
+
+    private static double CalculateGrowthRate(decimal current, decimal prior)
+    {
+        if (prior > 0)
+        {
+            return Math.Round((double)((current - prior) / prior) * 100, 1);
+        }
+
+        return current > 0 ? 100.0 : 0.0;
     }
 
     private static (DateOnly startDate, DateOnly endDate, DateOnly priorStartDate, DateOnly priorEndDate) ResolvePeriodDateRanges(
@@ -205,24 +516,24 @@ public class FinancialAnalyticsRepository(ApplicationDbContext context) : IFinan
         string period,
         DateOnly startDate,
         DateOnly endDate,
-        IEnumerable<dynamic> invoices,
-        IEnumerable<dynamic> expenses,
+        IReadOnlyCollection<InvoiceAnalyticsRow> invoices,
+        IReadOnlyCollection<ExpenseAnalyticsRow> expenses,
         decimal totalRevenue)
     {
         var slots = new List<RevenueSlotDto>();
 
         if (period.Equals("today", StringComparison.OrdinalIgnoreCase) || startDate == endDate)
         {
-            for (var hour = 6; hour <= 21; hour++)
+            var invoiceHours = invoices.Select(i => ToVnDateTime(i.EffectiveAtUtc).Hour).ToList();
+            var startHour = invoiceHours.Count > 0 ? Math.Min(6, invoiceHours.Min()) : 6;
+            var endHour = invoiceHours.Count > 0 ? Math.Max(21, invoiceHours.Max()) : 21;
+
+            for (var hour = startHour; hour <= endHour; hour++)
             {
                 var label = $"{hour:D2}:00 - {(hour + 1):D2}:00";
-                var slotInvoices = invoices.Where(i =>
-                {
-                    var vnDateTime = ((DateTime)i.IssuedAt).AddHours(7);
-                    return vnDateTime.Hour == hour;
-                }).ToList();
+                var slotInvoices = invoices.Where(i => ToVnDateTime(i.EffectiveAtUtc).Hour == hour).ToList();
 
-                var slotRevenue = slotInvoices.Sum(i => (decimal)i.TotalAmount);
+                var slotRevenue = slotInvoices.Sum(i => i.TotalAmount);
                 var slotTxCount = slotInvoices.Count;
                 var percentage = totalRevenue > 0 ? Math.Round((double)(slotRevenue / totalRevenue) * 100, 1) : 0.0;
 
@@ -254,18 +565,15 @@ public class FinancialAnalyticsRepository(ApplicationDbContext context) : IFinan
 
                 var monthInvoices = invoices.Where(i =>
                 {
-                    var vnDate = DateOnly.FromDateTime(((DateTime)i.IssuedAt).AddHours(7));
+                    var vnDate = DateOnly.FromDateTime(ToVnDateTime(i.EffectiveAtUtc));
                     return vnDate >= monthStart && vnDate <= monthEnd;
                 }).ToList();
 
                 var monthExpenses = expenses.Where(e =>
-                {
-                    var expDate = (DateOnly)e.ExpenseDate;
-                    return expDate >= monthStart && expDate <= monthEnd;
-                }).ToList();
+                    e.ExpenseDate >= monthStart && e.ExpenseDate <= monthEnd).ToList();
 
-                var slotRevenue = monthInvoices.Sum(i => (decimal)i.TotalAmount);
-                var slotExpense = monthExpenses.Sum(e => (decimal)e.Amount);
+                var slotRevenue = monthInvoices.Sum(i => i.TotalAmount);
+                var slotExpense = monthExpenses.Sum(e => e.Amount);
                 var slotProfit = slotRevenue - slotExpense;
                 var slotTxCount = monthInvoices.Count;
                 var percentage = totalRevenue > 0 ? Math.Round((double)(slotRevenue / totalRevenue) * 100, 1) : 0.0;
@@ -293,15 +601,12 @@ public class FinancialAnalyticsRepository(ApplicationDbContext context) : IFinan
             var targetDate = currentDate;
 
             var dayInvoices = invoices.Where(i =>
-            {
-                var vnDate = DateOnly.FromDateTime(((DateTime)i.IssuedAt).AddHours(7));
-                return vnDate == targetDate;
-            }).ToList();
+                DateOnly.FromDateTime(ToVnDateTime(i.EffectiveAtUtc)) == targetDate).ToList();
 
-            var dayExpenses = expenses.Where(e => ((DateOnly)e.ExpenseDate) == targetDate).ToList();
+            var dayExpenses = expenses.Where(e => e.ExpenseDate == targetDate).ToList();
 
-            var slotRevenue = dayInvoices.Sum(i => (decimal)i.TotalAmount);
-            var slotExpense = dayExpenses.Sum(e => (decimal)e.Amount);
+            var slotRevenue = dayInvoices.Sum(i => i.TotalAmount);
+            var slotExpense = dayExpenses.Sum(e => e.Amount);
             var slotProfit = slotRevenue - slotExpense;
             var slotTxCount = dayInvoices.Count;
             var percentage = totalRevenue > 0 ? Math.Round((double)(slotRevenue / totalRevenue) * 100, 1) : 0.0;
@@ -323,40 +628,39 @@ public class FinancialAnalyticsRepository(ApplicationDbContext context) : IFinan
     }
 
     private static IReadOnlyCollection<CategoryBreakdownDto> BuildCategoryBreakdown(
-        IEnumerable<dynamic> invoices,
+        IReadOnlyCollection<InvoiceAnalyticsRow> invoices,
         decimal totalRevenue)
     {
-        var categoryGroups = invoices
-            .GroupBy(i =>
-            {
-                var refType = (string?)i.ReferenceType;
-                return string.IsNullOrWhiteSpace(refType) ? "OTHER" : refType.Trim().ToUpperInvariant();
-            })
+        return invoices
+            .GroupBy(i => MapReferenceTypeLabel(i.ReferenceType))
             .Select(group =>
             {
-                var categoryName = group.Key switch
-                {
-                    InvoiceReferenceType.Package => "Gói tập hội viên",
-                    InvoiceReferenceType.PtSession or "PT_PACKAGE" => "Gói tập PT",
-                    InvoiceReferenceType.DayTicket => "Vé tập theo ngày",
-                    InvoiceReferenceType.General or "POS_RETAIL" or "RETAIL" or "SERVICE_FEE" or "OTHER" => "Bán lẻ & Dịch vụ khác",
-                    _ => "Bán lẻ & Dịch vụ khác"
-                };
-
-                var revenue = group.Sum(x => (decimal)x.TotalAmount);
+                var revenue = group.Sum(x => x.TotalAmount);
                 var percentage = totalRevenue > 0 ? Math.Round((double)(revenue / totalRevenue) * 100, 1) : 0.0;
 
                 return new CategoryBreakdownDto
                 {
-                    CategoryName = categoryName,
+                    CategoryName = group.Key,
                     Revenue = revenue,
                     Percentage = percentage
                 };
             })
             .OrderByDescending(x => x.Revenue)
             .ToList();
+    }
 
-        return categoryGroups;
+    private static string MapReferenceTypeLabel(string? referenceType)
+    {
+        var normalized = string.IsNullOrWhiteSpace(referenceType) ? "OTHER" : referenceType.Trim().ToUpperInvariant();
+        return normalized switch
+        {
+            InvoiceReferenceType.Package => "Gói tập hội viên",
+            InvoiceReferenceType.PtSession or "PT_PACKAGE" => "Gói tập PT",
+            InvoiceReferenceType.PackageRenewal => "Gia hạn gói tập",
+            InvoiceReferenceType.PackageFreeze or InvoiceReferenceType.PackageTransfer or InvoiceReferenceType.PackageCancellation => "Phí dịch vụ hợp đồng",
+            InvoiceReferenceType.DayTicket => "Vé tập theo ngày",
+            _ => "Bán lẻ & Dịch vụ khác"
+        };
     }
 
     private static string GetPeriodDisplayName(string period, DateOnly? fromDate, DateOnly? toDate)

@@ -7,6 +7,7 @@ namespace GymX.Application.Modules.Packages.Commands.DeletePackage;
 
 public class DeletePackageCommandHandler(
     IPackageRepository packageRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<DeletePackageCommand, Result<bool>>
 {
@@ -29,6 +30,12 @@ public class DeletePackageCommandHandler(
         package.SoftDelete();
         packageRepository.Update(package);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await notificationService.NotifyActivityAsync(
+            "Xóa gói tập",
+            $"Đã xóa gói tập {package.Name} ({package.PackageCode}).",
+            GymX.Domain.Constants.NotificationType.System,
+            cancellationToken: cancellationToken);
 
         return Result.Success(true);
     }

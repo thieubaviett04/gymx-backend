@@ -8,6 +8,9 @@ namespace GymX.Application.Modules.Employees.Commands.DeleteEmployee;
 public class DeleteEmployeeCommandHandler(
     IEmployeeRepository employeeRepository,
     IUserRepository userRepository,
+    IFaceDataRepository faceDataRepository,
+    IFaceRecognitionService faceRecognitionService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<DeleteEmployeeCommand, Result<bool>>
 {
@@ -32,7 +35,28 @@ public class DeleteEmployeeCommandHandler(
             userRepository.Update(user);
         }
 
+        string? oldFaceToken = null;
+        var faceData = await faceDataRepository.GetByUserIdAsync(employee.UserId, cancellationToken);
+        if (faceData is not null && faceData.Status == GymX.Domain.Constants.Identity.FaceDataStatus.Active)
+        {
+            oldFaceToken = faceData.ExternalFaceId;
+            faceData.Deactivate();
+            faceDataRepository.Update(faceData);
+        }
+
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        if (!string.IsNullOrWhiteSpace(oldFaceToken))
+        {
+            await faceRecognitionService.RemoveFaceFromFaceSetAsync(oldFaceToken, cancellationToken);
+        }
+
+        await notificationService.NotifyActivityAsync(
+            "Xóa hồ sơ nhân viên",
+            $"Đã xóa nhân viên {employee.EmployeeCode} ({user?.FullName ?? string.Empty}).",
+            GymX.Domain.Constants.NotificationType.System,
+            cancellationToken: cancellationToken);
+
         return Result.Success(true);
     }
 }

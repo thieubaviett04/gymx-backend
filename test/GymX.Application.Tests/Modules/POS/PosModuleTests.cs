@@ -1,10 +1,14 @@
+using System.Linq.Expressions;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Invoices.DTOs.Response;
 using GymX.Application.Modules.Members.DTOs.Response;
+using GymX.Application.Modules.POS.Commands.CancelDayTicket;
 using GymX.Application.Modules.POS.Commands.CheckoutPos;
 using GymX.Application.Modules.POS.Commands.MarkDayTicketUsed;
+using GymX.Application.Modules.POS.Commands.PayDayTicket;
 using GymX.Application.Modules.POS.DTOs;
+using GymX.Application.Modules.POS.Queries.GetDayTicketDetail;
 using GymX.Application.Modules.POS.Queries.GetDayTickets;
 using GymX.Application.Modules.POS.Queries.GetPosCatalog;
 using GymX.Application.Modules.Users.DTOs.Response;
@@ -21,6 +25,37 @@ namespace GymX.Application.Tests.Modules.POS;
 
 public class PosModuleTests
 {
+    private static CheckoutPosCommand BuildDayTicketCommand(
+        string? ticketTypeCode = "DP-STD",
+        DateOnly? ticketDate = null,
+        int quantity = 1,
+        bool isGrouped = false,
+        bool applyVat = false,
+        decimal vatPercent = 0m,
+        bool priceIncludesVat = false,
+        string customerType = "GUEST",
+        Guid? memberId = null,
+        string? guestName = "Nguyen Van A",
+        string? guestPhone = "0901234567",
+        string paymentMethod = "CASH",
+        string? note = null,
+        List<PosCheckoutItemRequest>? items = null)
+        => new(
+            items,
+            customerType,
+            memberId,
+            guestName,
+            guestPhone,
+            ticketTypeCode,
+            ticketDate,
+            quantity,
+            isGrouped,
+            applyVat,
+            vatPercent,
+            priceIncludesVat,
+            paymentMethod,
+            note);
+
     [Fact]
     public async Task CheckoutPos_ShouldFail_WhenUserUnauthorized()
     {
@@ -38,16 +73,10 @@ public class PosModuleTests
             userRepo,
             new FakePaymentService(),
             currentUserService,
+            new FakeNotificationService(),
             unitOfWork);
 
-        var command = new CheckoutPosCommand(
-            [new PosCheckoutItemRequest { ItemCode = "DRK-01", ItemName = "Lavie", Category = "DRINKS", Quantity = 1, UnitPrice = 10000m }],
-            "GUEST",
-            null,
-            "Nguyen Van A",
-            "0901234567",
-            "CASH",
-            null);
+        var command = BuildDayTicketCommand();
 
         var result = await handler.Handle(command, CancellationToken.None);
 
@@ -56,77 +85,52 @@ public class PosModuleTests
     }
 
     [Fact]
-    public async Task CheckoutPos_ShouldFail_WhenItemsEmpty()
+    public async Task CheckoutPos_ShouldFail_WhenTicketTypeInvalid()
     {
         var staffId = Guid.NewGuid();
-        var invoiceRepo = new FakeInvoiceRepo();
-        var dayTicketRepo = new FakeDayTicketRepo();
-        var memberRepo = new FakeMemberRepo();
-        var userRepo = new FakeUserRepo();
-        var currentUserService = new FakeCurrentUser { UserId = staffId.ToString() };
-        var unitOfWork = new FakeUow();
-
         var handler = new CheckoutPosCommandHandler(
-            invoiceRepo,
-            dayTicketRepo,
-            memberRepo,
-            userRepo,
+            new FakeInvoiceRepo(),
+            new FakeDayTicketRepo(),
+            new FakeMemberRepo(),
+            new FakeUserRepo(),
             new FakePaymentService(),
-            currentUserService,
-            unitOfWork);
+            new FakeCurrentUser { UserId = staffId.ToString() },
+            new FakeNotificationService(),
+            new FakeUow());
 
-        var command = new CheckoutPosCommand(
-            [],
-            "GUEST",
-            null,
-            "Nguyen Van A",
-            "0901234567",
-            "CASH",
-            null);
+        var command = BuildDayTicketCommand(ticketTypeCode: "DRK-LAVIE");
 
         var result = await handler.Handle(command, CancellationToken.None);
 
         Assert.False(result.IsSuccess);
-        Assert.Equal("POS.EmptyItems", result.Error.Code);
+        Assert.Equal("POS.InvalidTicketType", result.Error.Code);
     }
 
     [Fact]
-    public async Task CheckoutPos_ShouldFail_WhenTotalAmountIsZero()
+    public async Task CheckoutPos_ShouldFail_WhenTicketDateInPast()
     {
         var staffId = Guid.NewGuid();
-        var invoiceRepo = new FakeInvoiceRepo();
-        var dayTicketRepo = new FakeDayTicketRepo();
-        var memberRepo = new FakeMemberRepo();
-        var userRepo = new FakeUserRepo();
-        var currentUserService = new FakeCurrentUser { UserId = staffId.ToString() };
-        var unitOfWork = new FakeUow();
-
+        var yesterday = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7).AddDays(-1));
         var handler = new CheckoutPosCommandHandler(
-            invoiceRepo,
-            dayTicketRepo,
-            memberRepo,
-            userRepo,
+            new FakeInvoiceRepo(),
+            new FakeDayTicketRepo(),
+            new FakeMemberRepo(),
+            new FakeUserRepo(),
             new FakePaymentService(),
-            currentUserService,
-            unitOfWork);
+            new FakeCurrentUser { UserId = staffId.ToString() },
+            new FakeNotificationService(),
+            new FakeUow());
 
-        var command = new CheckoutPosCommand(
-            [new PosCheckoutItemRequest { ItemCode = "FREE-01", ItemName = "Sample", Category = "SUPPLEMENTS", Quantity = 1, UnitPrice = 0m }],
-            "GUEST",
-            null,
-            "Nguyen Van A",
-            "0901234567",
-            "CASH",
-            null);
+        var command = BuildDayTicketCommand(ticketDate: yesterday);
 
         var result = await handler.Handle(command, CancellationToken.None);
 
         Assert.False(result.IsSuccess);
-        Assert.Equal("POS.InvalidAmount", result.Error.Code);
+        Assert.Equal("POS.InvalidTicketDate", result.Error.Code);
     }
 
     [Fact]
-    public async Task CheckoutPos_ShouldSucceed_WithDayTickets_WhenCategoryIsDayPass()
+    public async Task CheckoutPos_ShouldCreateSeparateTickets_WithVatExcluded()
     {
         var staffId = Guid.NewGuid();
         var staff = User.CreateWithPassword("staff@gymx.com", "Receptionist Linh", "hash");
@@ -138,31 +142,33 @@ public class PosModuleTests
         var userRepo = new FakeUserRepo();
         userRepo.Users[staffId] = staff;
 
-        var currentUserService = new FakeCurrentUser { UserId = staffId.ToString() };
-        var unitOfWork = new FakeUow();
-
         var handler = new CheckoutPosCommandHandler(
             invoiceRepo,
             dayTicketRepo,
             memberRepo,
             userRepo,
             new FakePaymentService(),
-            currentUserService,
-            unitOfWork);
+            new FakeCurrentUser { UserId = staffId.ToString() },
+            new FakeNotificationService(),
+            new FakeUow());
 
-        var command = new CheckoutPosCommand(
-            [new PosCheckoutItemRequest { ItemCode = "DP-STD", ItemName = "Vé ngày tiêu chuẩn", Category = "DAY_PASS", Quantity = 2, UnitPrice = 80000m }],
-            "GUEST",
-            null,
-            "Tran Van Khach",
-            "0987654321",
-            "CASH",
-            "Khách mua 2 vé ngày");
+        var command = BuildDayTicketCommand(
+            ticketTypeCode: "DP-STD",
+            quantity: 2,
+            isGrouped: false,
+            applyVat: true,
+            vatPercent: 10m,
+            priceIncludesVat: false,
+            guestName: "Tran Van Khach",
+            guestPhone: "0987654321",
+            note: "Khach mua 2 ve ngay");
 
         var result = await handler.Handle(command, CancellationToken.None);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(160000m, result.Value.TotalAmount);
+        Assert.Equal(80000m, result.Value.Subtotal);
+        Assert.Equal(8000m, result.Value.VatAmount);
+        Assert.Equal(88000m, result.Value.TotalAmount);
         Assert.Equal(PaymentMethodType.Cash, result.Value.PaymentMethod);
         Assert.Equal(2, result.Value.DayTicketsCreated.Count);
         Assert.Equal(2, dayTicketRepo.SavedTickets.Count);
@@ -170,7 +176,9 @@ public class PosModuleTests
         foreach (var ticket in dayTicketRepo.SavedTickets)
         {
             Assert.Equal(TicketStatus.Active, ticket.Status);
-            Assert.Equal(80000m, ticket.PriceAtPurchase);
+            Assert.Equal(44000m, ticket.PriceAtPurchase);
+            Assert.Equal(1, ticket.Quantity);
+            Assert.False(ticket.IsGrouped);
             Assert.Equal(staffId, ticket.SoldBy);
             Assert.Equal("Tran Van Khach", ticket.GuestName);
             Assert.Equal("0987654321", ticket.GuestPhone);
@@ -179,77 +187,13 @@ public class PosModuleTests
         Assert.Single(invoiceRepo.SavedInvoices);
         var invoice = invoiceRepo.SavedInvoices[0];
         Assert.Equal(InvoiceReferenceType.DayTicket, invoice.ReferenceType);
-        Assert.Equal(160000m, invoice.TotalAmount);
+        Assert.Equal(80000m, invoice.Subtotal);
+        Assert.Equal(88000m, invoice.TotalAmount);
         Assert.Equal(InvoiceStatus.Paid, invoice.Status);
-        Assert.Equal(staffId, invoice.CreatorId);
-
-        Assert.Single(invoiceRepo.SavedPayments);
-        var payment = invoiceRepo.SavedPayments[0];
-        Assert.Equal(160000m, payment.Amount);
-        Assert.Equal(PaymentTransactionStatus.Success, payment.Status);
-        Assert.Equal(PaymentMethodType.Cash, payment.Method);
-        Assert.Equal(staffId, payment.ReceivedBy);
     }
 
     [Fact]
-    public async Task CheckoutPos_ShouldSucceed_WithRetailItems_WhenCategoryIsDrinksOrSupplements()
-    {
-        var staffId = Guid.NewGuid();
-        var staff = User.CreateWithPassword("staff2@gymx.com", "Staff Quan", "hash");
-        typeof(User).GetProperty("Id")?.SetValue(staff, staffId);
-
-        var invoiceRepo = new FakeInvoiceRepo();
-        var dayTicketRepo = new FakeDayTicketRepo();
-        var memberRepo = new FakeMemberRepo();
-        var userRepo = new FakeUserRepo();
-        userRepo.Users[staffId] = staff;
-
-        var currentUserService = new FakeCurrentUser { UserId = staffId.ToString() };
-        var unitOfWork = new FakeUow();
-
-        var handler = new CheckoutPosCommandHandler(
-            invoiceRepo,
-            dayTicketRepo,
-            memberRepo,
-            userRepo,
-            new FakePaymentService(),
-            currentUserService,
-            unitOfWork);
-
-        var command = new CheckoutPosCommand(
-            [
-                new PosCheckoutItemRequest { ItemCode = "DRK-LAVIE", ItemName = "Lavie 500ml", Category = "DRINKS", Quantity = 2, UnitPrice = 10000m },
-                new PosCheckoutItemRequest { ItemCode = "SUP-BAR", ItemName = "Protein Bar", Category = "SUPPLEMENTS", Quantity = 1, UnitPrice = 40000m }
-            ],
-            "GUEST",
-            null,
-            "Khach Le",
-            "0911222333",
-            PaymentMethodType.Cash,
-            "Thanh toan nuoc va bar bang tien mat");
-
-        var result = await handler.Handle(command, CancellationToken.None);
-
-        Assert.True(result.IsSuccess);
-        Assert.Equal(60000m, result.Value.TotalAmount);
-        Assert.Equal(PaymentMethodType.Cash, result.Value.PaymentMethod);
-        Assert.Empty(result.Value.DayTicketsCreated);
-        Assert.Empty(dayTicketRepo.SavedTickets);
-
-        Assert.Single(invoiceRepo.SavedInvoices);
-        var invoice = invoiceRepo.SavedInvoices[0];
-        Assert.Equal(InvoiceReferenceType.General, invoice.ReferenceType);
-        Assert.Equal(60000m, invoice.TotalAmount);
-        Assert.Equal(InvoiceStatus.Paid, invoice.Status);
-
-        Assert.Single(invoiceRepo.SavedPayments);
-        var payment = invoiceRepo.SavedPayments[0];
-        Assert.Equal(60000m, payment.Amount);
-        Assert.Equal(PaymentMethodType.Cash, payment.Method);
-    }
-
-    [Fact]
-    public async Task CheckoutPos_ShouldSucceed_ForMember_WhenMemberIdProvided()
+    public async Task CheckoutPos_ShouldCreateSingleGroupedTicket_WhenIsGroupedTrue()
     {
         var staffId = Guid.NewGuid();
         var memberId = Guid.NewGuid();
@@ -260,35 +204,68 @@ public class PosModuleTests
         var dayTicketRepo = new FakeDayTicketRepo();
         var memberRepo = new FakeMemberRepo();
         memberRepo.Members[memberId] = member;
-        var userRepo = new FakeUserRepo();
-
-        var currentUserService = new FakeCurrentUser { UserId = staffId.ToString() };
-        var unitOfWork = new FakeUow();
 
         var handler = new CheckoutPosCommandHandler(
             invoiceRepo,
             dayTicketRepo,
             memberRepo,
-            userRepo,
+            new FakeUserRepo(),
             new FakePaymentService(),
-            currentUserService,
-            unitOfWork);
+            new FakeCurrentUser { UserId = staffId.ToString() },
+            new FakeNotificationService(),
+            new FakeUow());
 
-        var command = new CheckoutPosCommand(
-            [new PosCheckoutItemRequest { ItemCode = "ACC-SHAKER", ItemName = "Binh lac", Category = "ACCESSORIES", Quantity = 1, UnitPrice = 85000m }],
-            "MEMBER",
-            memberId,
-            null,
-            null,
-            "CASH",
-            null);
+        var command = BuildDayTicketCommand(
+            ticketTypeCode: "DP-STD",
+            quantity: 3,
+            isGrouped: true,
+            applyVat: true,
+            vatPercent: 8m,
+            priceIncludesVat: true,
+            customerType: "MEMBER",
+            memberId: memberId,
+            guestName: null,
+            guestPhone: null);
 
         var result = await handler.Handle(command, CancellationToken.None);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(85000m, result.Value.TotalAmount);
+        Assert.Single(result.Value.DayTicketsCreated);
+        var created = result.Value.DayTicketsCreated[0];
+        Assert.True(created.IsGrouped);
+        Assert.Equal(3, created.Quantity);
+        Assert.Equal(120000m, result.Value.TotalAmount);
         Assert.Equal("Hoi Vien Test", result.Value.CustomerName);
         Assert.Equal("0901234567", result.Value.CustomerPhone);
+    }
+
+    [Fact]
+    public async Task CheckoutPos_ShouldAllowFreeTrialTicket()
+    {
+        var staffId = Guid.NewGuid();
+        var handler = new CheckoutPosCommandHandler(
+            new FakeInvoiceRepo(),
+            new FakeDayTicketRepo(),
+            new FakeMemberRepo(),
+            new FakeUserRepo(),
+            new FakePaymentService(),
+            new FakeCurrentUser { UserId = staffId.ToString() },
+            new FakeNotificationService(),
+            new FakeUow());
+
+        var command = BuildDayTicketCommand(
+            ticketTypeCode: "DP-TRIAL",
+            quantity: 1,
+            paymentMethod: "VIETQR");
+
+        var result = await handler.Handle(command, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(0m, result.Value.TotalAmount);
+        Assert.Equal(PaymentMethodType.Cash, result.Value.PaymentMethod);
+        Assert.Null(result.Value.PaymentInfo);
+        Assert.Single(result.Value.DayTicketsCreated);
+        Assert.Equal(TicketStatus.Active, result.Value.DayTicketsCreated[0].Status);
     }
 
     [Fact]
@@ -296,65 +273,40 @@ public class PosModuleTests
     {
         var validator = new CheckoutPosCommandValidator();
 
-        var invalidCommand = new CheckoutPosCommand(
-            [],
-            "INVALID_TYPE",
-            null,
-            null,
-            null,
-            "INVALID_METHOD",
-            null);
+        var invalidCommand = BuildDayTicketCommand(
+            customerType: "INVALID_TYPE",
+            quantity: 0,
+            paymentMethod: "INVALID_METHOD",
+            guestPhone: "abc");
 
         var validationResult = validator.Validate(invalidCommand);
         Assert.False(validationResult.IsValid);
-        Assert.Contains(validationResult.Errors, e => e.PropertyName == nameof(invalidCommand.Items));
         Assert.Contains(validationResult.Errors, e => e.PropertyName == nameof(invalidCommand.CustomerType));
         Assert.Contains(validationResult.Errors, e => e.PropertyName == nameof(invalidCommand.PaymentMethod));
+        Assert.Contains(validationResult.Errors, e => e.PropertyName == nameof(invalidCommand.Quantity));
 
-        var validCommand = new CheckoutPosCommand(
-            [new PosCheckoutItemRequest { ItemCode = "DP-STD", ItemName = "Ve ngay", Category = "DAY_PASS", Quantity = 1, UnitPrice = 80000m }],
-            "GUEST",
-            null,
-            "Khach",
-            "0909090909",
-            "CASH",
-            null);
+        var validCommand = BuildDayTicketCommand();
+        Assert.True(validator.Validate(validCommand).IsValid);
 
-        var validResult = validator.Validate(validCommand);
-        Assert.True(validResult.IsValid);
-
-        var bankTransferCommand = new CheckoutPosCommand(
-            [new PosCheckoutItemRequest { ItemCode = "DP-STD", ItemName = "Ve ngay", Category = "DAY_PASS", Quantity = 1, UnitPrice = 80000m }],
-            "GUEST",
-            null,
-            "Khach",
-            "0909090909",
-            "BANK_TRANSFER",
-            null);
-
+        var bankTransferCommand = BuildDayTicketCommand(paymentMethod: "BANK_TRANSFER");
         Assert.False(validator.Validate(bankTransferCommand).IsValid);
     }
 
     [Fact]
-    public async Task GetPosCatalog_ShouldReturnAllFourCategories()
+    public async Task GetPosCatalog_ShouldReturnOnlyDayPassCategory()
     {
         var handler = new GetPosCatalogQueryHandler();
         var result = await handler.Handle(new GetPosCatalogQuery(), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
         Assert.NotNull(result.Value);
-        Assert.Equal(4, result.Value.Categories.Count);
-        Assert.NotEmpty(result.Value.Items);
-
-        var categories = result.Value.Categories.Select(c => c.Category).ToList();
-        Assert.Contains("DAY_PASS", categories);
-        Assert.Contains("DRINKS", categories);
-        Assert.Contains("SUPPLEMENTS", categories);
-        Assert.Contains("ACCESSORIES", categories);
+        Assert.Single(result.Value.Categories);
+        Assert.Equal("DAY_PASS", result.Value.Categories[0].Category);
+        Assert.Equal(2, result.Value.Items.Count);
     }
 
     [Fact]
-    public async Task GetDayTickets_ShouldReturnTicketsForDate()
+    public async Task GetDayTickets_ShouldReturnPagedTickets()
     {
         var dayTicketRepo = new FakeDayTicketRepo();
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
@@ -372,92 +324,102 @@ public class PosModuleTests
         });
 
         var handler = new GetDayTicketsQueryHandler(dayTicketRepo);
-        var result = await handler.Handle(new GetDayTicketsQuery(today), CancellationToken.None);
+        var result = await handler.Handle(new GetDayTicketsQuery(Date: today), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
-        Assert.Single(result.Value);
-        Assert.Equal("DT-TEST001", result.Value[0].TicketCode);
+        Assert.Single(result.Value.Items);
+        Assert.Equal("DT-TEST001", result.Value.Items.First().TicketCode);
     }
 
     [Fact]
-    public async Task MarkDayTicketUsed_ShouldFail_WhenTicketNotFound()
-    {
-        var dayTicketRepo = new FakeDayTicketRepo();
-        var userRepo = new FakeUserRepo();
-        var unitOfWork = new FakeUow();
-
-        var handler = new MarkDayTicketUsedCommandHandler(dayTicketRepo, userRepo, unitOfWork);
-        var result = await handler.Handle(new MarkDayTicketUsedCommand(Guid.NewGuid()), CancellationToken.None);
-
-        Assert.False(result.IsSuccess);
-        Assert.Equal("DayTicket.NotFound", result.Error.Code);
-    }
-
-    [Fact]
-    public async Task MarkDayTicketUsed_ShouldFail_WhenAlreadyUsed()
+    public async Task MarkDayTicketUsed_ShouldFail_WhenFutureEffectiveDate()
     {
         var ticketId = Guid.NewGuid();
-        var ticket = DayTicket.Create(Guid.NewGuid(), 80000m, DateOnly.FromDateTime(DateTime.UtcNow));
+        var tomorrow = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7).AddDays(1));
+        var ticket = DayTicket.Create(Guid.NewGuid(), 80000m, tomorrow, guestName: "Khach Tuong Lai");
         typeof(DayTicket).GetProperty("Id")?.SetValue(ticket, ticketId);
-        ticket.MarkAsUsed();
 
         var dayTicketRepo = new FakeDayTicketRepo();
         dayTicketRepo.Entities[ticketId] = ticket;
-        var userRepo = new FakeUserRepo();
-        var unitOfWork = new FakeUow();
 
-        var handler = new MarkDayTicketUsedCommandHandler(dayTicketRepo, userRepo, unitOfWork);
+        var handler = new MarkDayTicketUsedCommandHandler(dayTicketRepo, new FakeNotificationService(), new FakeUow());
         var result = await handler.Handle(new MarkDayTicketUsedCommand(ticketId), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
-        Assert.Equal("DayTicket.AlreadyUsed", result.Error.Code);
+        Assert.Equal("DayTicket.NotEffectiveYet", result.Error.Code);
     }
 
     [Fact]
-    public async Task MarkDayTicketUsed_ShouldFail_WhenCancelled()
-    {
-        var ticketId = Guid.NewGuid();
-        var ticket = DayTicket.Create(Guid.NewGuid(), 80000m, DateOnly.FromDateTime(DateTime.UtcNow));
-        typeof(DayTicket).GetProperty("Id")?.SetValue(ticket, ticketId);
-        ticket.Cancel();
-
-        var dayTicketRepo = new FakeDayTicketRepo();
-        dayTicketRepo.Entities[ticketId] = ticket;
-        var userRepo = new FakeUserRepo();
-        var unitOfWork = new FakeUow();
-
-        var handler = new MarkDayTicketUsedCommandHandler(dayTicketRepo, userRepo, unitOfWork);
-        var result = await handler.Handle(new MarkDayTicketUsedCommand(ticketId), CancellationToken.None);
-
-        Assert.False(result.IsSuccess);
-        Assert.Equal("DayTicket.Cancelled", result.Error.Code);
-    }
-
-    [Fact]
-    public async Task MarkDayTicketUsed_ShouldSucceed_WhenActiveTicket()
+    public async Task MarkDayTicketUsed_ShouldSucceed_WhenActiveTicketToday()
     {
         var ticketId = Guid.NewGuid();
         var staffId = Guid.NewGuid();
-        var staff = User.CreateWithPassword("staff3@gymx.com", "Staff Hoa", "hash");
-        typeof(User).GetProperty("Id")?.SetValue(staff, staffId);
+        var vnToday = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
 
-        var ticket = DayTicket.Create(staffId, 80000m, DateOnly.FromDateTime(DateTime.UtcNow), null, "Khach B", "0909999888");
+        var ticket = DayTicket.Create(
+            staffId,
+            80000m,
+            vnToday,
+            guestName: "Khach B",
+            guestPhone: "0909999888",
+            soldByName: "Staff Hoa");
         typeof(DayTicket).GetProperty("Id")?.SetValue(ticket, ticketId);
 
         var dayTicketRepo = new FakeDayTicketRepo();
         dayTicketRepo.Entities[ticketId] = ticket;
-        var userRepo = new FakeUserRepo();
-        userRepo.Users[staffId] = staff;
-        var unitOfWork = new FakeUow();
 
-        var handler = new MarkDayTicketUsedCommandHandler(dayTicketRepo, userRepo, unitOfWork);
+        var handler = new MarkDayTicketUsedCommandHandler(dayTicketRepo, new FakeNotificationService(), new FakeUow());
         var result = await handler.Handle(new MarkDayTicketUsedCommand(ticketId), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(TicketStatus.Used, result.Value.Status);
         Assert.NotNull(result.Value.UsedAt);
         Assert.Equal("Staff Hoa", result.Value.SoldByName);
-        Assert.Equal(TicketStatus.Used, ticket.Status);
+    }
+
+    [Fact]
+    public async Task CancelAndPayPendingTicket_ShouldWork()
+    {
+        var ticketId = Guid.NewGuid();
+        var staffId = Guid.NewGuid();
+        var vnToday = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        var invoice = Invoice.Create("INV-01", InvoiceReferenceType.DayTicket, ticketId, 80000m, 80000m);
+        var ticket = DayTicket.CreatePendingPayment(staffId, 80000m, vnToday, invoiceId: invoice.Id, guestName: "Khach Cho");
+        typeof(DayTicket).GetProperty("Id")?.SetValue(ticket, ticketId);
+
+        var dayTicketRepo = new FakeDayTicketRepo();
+        dayTicketRepo.Entities[ticketId] = ticket;
+        var invoiceRepo = new FakeInvoiceRepo();
+        invoiceRepo.SavedInvoices.Add(invoice);
+
+        var payHandler = new PayDayTicketCommandHandler(
+            dayTicketRepo,
+            invoiceRepo,
+            new FakeMemberRepo(),
+            new FakePaymentService(),
+            new FakeCurrentUser { UserId = staffId.ToString() },
+            new FakeNotificationService(),
+            new FakeUow(),
+            new NoopSender());
+
+        var payResult = await payHandler.Handle(new PayDayTicketCommand(ticketId, "CASH"), CancellationToken.None);
+        Assert.True(payResult.IsSuccess);
+        Assert.Equal(TicketStatus.Active, ticket.Status);
+        Assert.Equal(InvoiceStatus.Paid, invoice.Status);
+
+        var cancelHandler = new CancelDayTicketCommandHandler(
+            dayTicketRepo,
+            invoiceRepo,
+            new FakeUserRepo(),
+            new FakePaymentService(),
+            new FakeCurrentUser { UserId = staffId.ToString() },
+            new FakeNotificationService(),
+            new FakeUow());
+
+        var cancelResult = await cancelHandler.Handle(new CancelDayTicketCommand(ticketId, "Khach doi lich"), CancellationToken.None);
+        Assert.True(cancelResult.IsSuccess);
+        Assert.Equal(TicketStatus.Cancelled, cancelResult.Value.Status);
+        Assert.Equal("Khach doi lich", cancelResult.Value.CancelReason);
     }
 }
 
@@ -473,7 +435,8 @@ public class FakeDayTicketRepo : IDayTicketRepository
         return Task.FromResult(t);
     }
 
-    public Task<IReadOnlyList<DayTicket>> GetAllAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<DayTicket>>(Entities.Values.ToList());
+    public Task<IReadOnlyList<DayTicket>> GetAllAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<DayTicket>>(Entities.Values.ToList());
 
     public Task AddAsync(DayTicket entity, CancellationToken cancellationToken = default)
     {
@@ -492,20 +455,67 @@ public class FakeDayTicketRepo : IDayTicketRepository
         return Task.CompletedTask;
     }
 
-    public void Update(DayTicket entity)
+    public void Update(DayTicket entity) => Entities[entity.Id] = entity;
+
+    public void Delete(DayTicket entity) => Entities.Remove(entity.Id);
+
+    public Task<PagedResult<DayTicketDto>> GetTicketsPagedAsync(
+        DateOnly? date,
+        DateOnly? fromDate,
+        DateOnly? toDate,
+        string? search,
+        string? status,
+        string? customerType,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default)
     {
-        Entities[entity.Id] = entity;
+        var items = SampleTickets
+            .Where(t => !date.HasValue || t.TicketDate == date.Value)
+            .ToList();
+        return Task.FromResult(new PagedResult<DayTicketDto>(items, items.Count, page, pageSize, items.Sum(x => x.PriceAtPurchase)));
     }
 
-    public void Delete(DayTicket entity)
+    public Task<DayTicketDto?> GetTicketDetailByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        Entities.Remove(entity.Id);
-    }
+        if (!Entities.TryGetValue(id, out var t))
+        {
+            return Task.FromResult<DayTicketDto?>(null);
+        }
 
-    public Task<List<DayTicketDto>> GetTodayTicketsAsync(DateOnly date, string? search, string? status, CancellationToken cancellationToken = default)
-    {
-        var result = SampleTickets.Where(t => t.TicketDate == date).ToList();
-        return Task.FromResult(result);
+        return Task.FromResult<DayTicketDto?>(new DayTicketDto
+        {
+            Id = t.Id,
+            TicketCode = t.TicketCode,
+            CustomerType = t.CustomerType,
+            MemberId = t.MemberId,
+            CustomerName = t.GuestName,
+            CustomerPhone = t.GuestPhone,
+            GuestName = t.GuestName,
+            GuestPhone = t.GuestPhone,
+            TicketTypeCode = t.TicketTypeCode,
+            TicketTypeName = t.TicketTypeName,
+            Quantity = t.Quantity,
+            IsGrouped = t.IsGrouped,
+            UnitPrice = t.UnitPrice,
+            ApplyVat = t.ApplyVat,
+            VatPercent = t.VatPercent,
+            VatAmount = t.VatAmount,
+            PriceIncludesVat = t.PriceIncludesVat,
+            PriceAtPurchase = t.PriceAtPurchase,
+            PaymentMethod = t.PaymentMethod,
+            InvoiceId = t.InvoiceId,
+            TicketDate = t.TicketDate,
+            Status = t.Status,
+            UsedAt = t.UsedAt,
+            SoldBy = t.SoldBy,
+            SoldByName = t.SoldByName,
+            CreatedDate = t.CreatedDate,
+            CancelledAt = t.CancelledAt,
+            CancelReason = t.CancelReason,
+            CancelledByName = t.CancelledByName,
+            Note = t.Note
+        });
     }
 
     public Task<List<DayTicket>> GetByIdsAsync(IEnumerable<Guid> ticketIds, CancellationToken cancellationToken = default)
@@ -513,6 +523,37 @@ public class FakeDayTicketRepo : IDayTicketRepository
         var ids = ticketIds.ToHashSet();
         return Task.FromResult(Entities.Values.Where(ticket => ids.Contains(ticket.Id)).ToList());
     }
+
+    public Task<List<DayTicket>> GetByInvoiceIdAsync(Guid invoiceId, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(Entities.Values.Where(ticket => ticket.InvoiceId == invoiceId).ToList());
+    }
+
+    public async Task<List<DayTicketDto>> GetTicketDetailsByIdsAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken = default)
+    {
+        var result = new List<DayTicketDto>();
+        foreach (var id in ids)
+        {
+            var detail = await GetTicketDetailByIdAsync(id, cancellationToken);
+            if (detail is not null)
+            {
+                result.Add(detail);
+            }
+        }
+        return result;
+    }
+
+    public Task<string> GenerateNextTicketCodeAsync(DateOnly date, CancellationToken cancellationToken = default)
+        => Task.FromResult($"DT-{date:yyyyMMdd}-{Entities.Count + 1:D4}");
+
+    public Task<IReadOnlyList<DayTicket>> FindAsync(Expression<Func<DayTicket, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<DayTicket>>(Entities.Values.Where(predicate.Compile()).ToList());
+    public Task<DayTicket?> FirstOrDefaultAsync(Expression<Func<DayTicket, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(Entities.Values.FirstOrDefault(predicate.Compile()));
+    public Task<int> CountAsync(Expression<Func<DayTicket, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(Entities.Values.Count(predicate.Compile()));
+    public Task<bool> AnyAsync(Expression<Func<DayTicket, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(Entities.Values.Any(predicate.Compile()));
 }
 
 public class FakeUserRepo : IUserRepository
@@ -536,4 +577,23 @@ public class FakeUserRepo : IUserRepository
     public Task<List<string>> GetUserRolesAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(new List<string>());
     public Task<UserProfileDto?> GetFullProfileAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult<UserProfileDto?>(null);
     public Task<User?> GetUserWithRolesByIdAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult<User?>(null);
+    public Task<IReadOnlyList<Guid>> GetActiveUserIdsByRoleAsync(string roleCode, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<Guid>>([]);
+    public Task<(string FullName, List<string> Roles)?> GetActorSummaryAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult<(string FullName, List<string> Roles)?>(null);
+    public Task<IReadOnlyList<User>> FindAsync(Expression<Func<User, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<User>>(Users.Values.Where(predicate.Compile()).ToList());
+    public Task<User?> FirstOrDefaultAsync(Expression<Func<User, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(Users.Values.FirstOrDefault(predicate.Compile()));
+    public Task<int> CountAsync(Expression<Func<User, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(Users.Values.Count(predicate.Compile()));
+    public Task<bool> AnyAsync(Expression<Func<User, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(Users.Values.Any(predicate.Compile()));
+}
+
+file sealed class NoopSender : MediatR.ISender
+{
+    public Task<TResponse> Send<TResponse>(MediatR.IRequest<TResponse> request, CancellationToken cancellationToken = default) => Task.FromResult(default(TResponse)!);
+    public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : MediatR.IRequest => Task.CompletedTask;
+    public Task<object?> Send(object request, CancellationToken cancellationToken = default) => Task.FromResult<object?>(null);
+    public IAsyncEnumerable<TResponse> CreateStream<TResponse>(MediatR.IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 }

@@ -10,6 +10,8 @@ namespace GymX.Application.Modules.Employees.Commands.RemoveEmployeeFace;
 public class RemoveEmployeeFaceCommandHandler(
     IEmployeeRepository employeeRepository,
     IFaceDataRepository faceDataRepository,
+    IFaceRecognitionService faceRecognitionService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<RemoveEmployeeFaceCommand, Result<bool>>
 {
@@ -29,9 +31,21 @@ public class RemoveEmployeeFaceCommandHandler(
             return Result.Failure<bool>(EmployeeFaceErrors.FaceDataNotFound);
         }
 
+        var oldToken = faceData.ExternalFaceId;
         faceData.Deactivate();
         faceDataRepository.Update(faceData);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        if (!string.IsNullOrWhiteSpace(oldToken))
+        {
+            await faceRecognitionService.RemoveFaceFromFaceSetAsync(oldToken, cancellationToken);
+        }
+
+        await notificationService.NotifyActivityAsync(
+            "Hủy dữ liệu FaceID nhân viên",
+            $"Đã gỡ dữ liệu khuôn mặt của nhân viên {employee.EmployeeCode}.",
+            GymX.Domain.Constants.NotificationType.System,
+            cancellationToken: cancellationToken);
 
         return Result.Success(true);
     }

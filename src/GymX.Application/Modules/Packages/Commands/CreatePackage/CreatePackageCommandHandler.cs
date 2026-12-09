@@ -1,4 +1,5 @@
 using GymX.Application.Common.Exceptions;
+using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Packages.DTOs.Response;
@@ -11,6 +12,7 @@ namespace GymX.Application.Modules.Packages.Commands.CreatePackage;
 public class CreatePackageCommandHandler(
     IPackageRepository packageRepository,
     IPackageCategoryRepository packageCategoryRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<CreatePackageCommand, Result<PackageDetailDto>>
 {
@@ -34,6 +36,33 @@ public class CreatePackageCommandHandler(
             categoryName = category.Name;
         }
 
+        var isPtPackage = command.TotalSessions is > 0 || Package.IsPtCategory(categoryCode, categoryName);
+        decimal effectivePrice;
+        int? effectiveTotalSessions;
+
+        if (isPtPackage)
+        {
+            if (!command.TotalSessions.HasValue || command.TotalSessions.Value <= 0)
+            {
+                return Result.Failure<PackageDetailDto>(
+                    Error.Validation("Package.InvalidTotalSessions", "Gói tập PT phải có số buổi tập lớn hơn 0."));
+            }
+
+            effectivePrice = command.Price ?? 0m;
+            effectiveTotalSessions = command.TotalSessions.Value;
+        }
+        else
+        {
+            if (!command.Price.HasValue)
+            {
+                return Result.Failure<PackageDetailDto>(
+                    Error.Validation("Package.InvalidPrice", "Vui lòng nhập giá của gói tập."));
+            }
+
+            effectivePrice = command.Price.Value;
+            effectiveTotalSessions = null;
+        }
+
         string packageCode;
         do
         {
@@ -42,13 +71,14 @@ public class CreatePackageCommandHandler(
 
         var package = Package.Create(
             command.Name,
-            command.Price!.Value,
+            effectivePrice,
             command.DurationMonths,
             command.EffectiveStartDate,
             command.Description,
             packageCode,
             categoryId: command.CategoryId,
-            status: command.Status);
+            status: command.Status,
+            totalSessions: effectiveTotalSessions);
 
         await packageRepository.AddAsync(package, cancellationToken);
 
@@ -59,6 +89,12 @@ public class CreatePackageCommandHandler(
                 await unitOfWork.SaveChangesAsync(cancellationToken);
 
                 var detail = await packageRepository.GetPackageDetailByIdAsync(package.Id, cancellationToken);
+                await notificationService.NotifyActivityAsync(
+                    "Thêm gói tập mới",
+                    $"đã tạo gói tập {package.Name} ({package.PackageCode} - {NotificationFormatter.Currency(package.Price)}).",
+                    GymX.Domain.Constants.NotificationType.System,
+                    cancellationToken: cancellationToken);
+
                 return Result.Success(detail!);
             }
             catch (UniqueConstraintException)

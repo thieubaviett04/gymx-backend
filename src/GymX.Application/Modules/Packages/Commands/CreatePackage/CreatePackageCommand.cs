@@ -12,7 +12,8 @@ public record CreatePackageCommand(
     DateOnly EffectiveStartDate,
     string? Description,
     Guid? CategoryId = null,
-    string? Status = null) : IRequest<Result<PackageDetailDto>>
+    string? Status = null,
+    int? TotalSessions = null) : IRequest<Result<PackageDetailDto>>
 {
     public static CreatePackageCommand FromRequest(CreatePackageRequest req) => new(
         req.Name.Trim(),
@@ -21,5 +22,6 @@ public record CreatePackageCommand(
         req.EffectiveStartDate,
         string.IsNullOrWhiteSpace(req.Description) ? null : req.Description.Trim(),
         req.CategoryId,
-        string.IsNullOrWhiteSpace(req.Status) ? GymX.Domain.Constants.PackageStatus.Active : req.Status.Trim().ToUpperInvariant());
+        string.IsNullOrWhiteSpace(req.Status) ? GymX.Domain.Constants.PackageStatus.Active : req.Status.Trim().ToUpperInvariant(),
+        req.TotalSessions);
 }

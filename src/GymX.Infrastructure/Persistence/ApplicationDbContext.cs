@@ -42,6 +42,8 @@ namespace GymX.Infrastructure.Persistence
         public DbSet<MemberPackage> MemberPackages => Set<MemberPackage>();
         public DbSet<MemberPackageFreezeHistory> MemberPackageFreezeHistories => Set<MemberPackageFreezeHistory>();
         public DbSet<MemberPackageRenewalHistory> MemberPackageRenewalHistories => Set<MemberPackageRenewalHistory>();
+        public DbSet<MemberPackageTransferHistory> MemberPackageTransferHistories => Set<MemberPackageTransferHistory>();
+        public DbSet<MemberPackageCancellationHistory> MemberPackageCancellationHistories => Set<MemberPackageCancellationHistory>();
         public DbSet<MemberPackageTrainer> MemberPackageTrainers => Set<MemberPackageTrainer>();
         public DbSet<MemberCheckin> MemberCheckins => Set<MemberCheckin>();
         public DbSet<DayTicket> DayTickets => Set<DayTicket>();

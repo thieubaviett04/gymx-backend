@@ -16,6 +16,7 @@ public class CreateMemberCommandHandler(
     IUserRepository userRepository,
     IRoleRepository roleRepository,
     IPasswordHasher passwordHasher,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<CreateMemberCommand, Result<MemberDetailDto>>
 {
@@ -58,10 +59,23 @@ public class CreateMemberCommandHandler(
             DateOnly.FromDateTime(DateTime.UtcNow),
             command.EmergencyContactName,
             command.EmergencyContactPhone,
-            command.HealthNote);
+            command.HealthNote,
+            command.NationalId,
+            command.CustomerSource,
+            command.AssignedEmployeeId,
+            command.ReferredByMemberId,
+            command.Province,
+            command.Ward,
+            command.EmergencyContactRelation);
 
         await memberRepository.AddAsync(member, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await notificationService.NotifyActivityAsync(
+            "Hội viên mới",
+            $"Đã tạo hồ sơ hội viên mới: {command.FullName} ({memberCode}).",
+            NotificationType.System,
+            cancellationToken: cancellationToken);
 
         var detail = await memberRepository.GetMemberDetailByIdAsync(member.Id, cancellationToken);
         return Result.Success(detail!);

@@ -9,6 +9,7 @@ public class Invoice : EntityAuditBase
     public Guid? MemberId { get; private set; }
     public string? CustomerName { get; private set; }
     public string? CustomerPhone { get; private set; }
+    public string? Description { get; private set; }
     public string ReferenceType { get; private set; } = string.Empty;
     public Guid ReferenceId { get; private set; }
     public decimal Subtotal { get; private set; }
@@ -20,7 +21,7 @@ public class Invoice : EntityAuditBase
 
     protected Invoice() { }
 
-    public static Invoice Create(string invoiceNumber, string referenceType, Guid referenceId, decimal subtotal, decimal totalAmount, Guid? memberId = null, string? customerName = null, string? customerPhone = null, Guid? creatorId = null)
+    public static Invoice Create(string invoiceNumber, string referenceType, Guid referenceId, decimal subtotal, decimal totalAmount, Guid? memberId = null, string? customerName = null, string? customerPhone = null, Guid? creatorId = null, string? description = null)
     {
         return new Invoice
         {
@@ -32,6 +33,7 @@ public class Invoice : EntityAuditBase
             MemberId = memberId,
             CustomerName = customerName,
             CustomerPhone = customerPhone,
+            Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
             CreatorId = creatorId,
             IssuedAt = DateTime.UtcNow,
             Status = InvoiceStatus.Pending
@@ -48,7 +50,8 @@ public class Invoice : EntityAuditBase
         Guid? memberId = null,
         string? customerName = null,
         string? customerPhone = null,
-        Guid? creatorId = null)
+        Guid? creatorId = null,
+        string? description = null)
     {
         return new Invoice
         {
@@ -60,6 +63,7 @@ public class Invoice : EntityAuditBase
             MemberId = memberId,
             CustomerName = customerName,
             CustomerPhone = customerPhone,
+            Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
             CreatorId = creatorId,
             IssuedAt = issuedAt,
             PaidAt = issuedAt,

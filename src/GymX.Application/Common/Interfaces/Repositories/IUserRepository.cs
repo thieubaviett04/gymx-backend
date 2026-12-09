@@ -11,4 +11,6 @@ public interface IUserRepository : IGenericRepository<User>
     Task<List<string>> GetUserRolesAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<UserProfileDto?> GetFullProfileAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<User?> GetUserWithRolesByIdAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<Guid>> GetActiveUserIdsByRoleAsync(string roleCode, CancellationToken cancellationToken = default);
+    Task<(string FullName, List<string> Roles)?> GetActorSummaryAsync(Guid userId, CancellationToken cancellationToken = default);
 }

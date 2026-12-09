@@ -9,6 +9,7 @@ public class UploadAvatarCommandHandler(
     ICurrentUserService currentUserService,
     IUserRepository userRepository,
     IFileStorageService fileStorageService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<UploadAvatarCommand, Result<string>>
 {
@@ -41,6 +42,13 @@ public class UploadAvatarCommandHandler(
         userRepository.Update(user);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await notificationService.NotifyActivityAsync(
+            "Cập nhật ảnh đại diện",
+            "đã cập nhật ảnh đại diện tài khoản.",
+            GymX.Domain.Constants.NotificationType.System,
+            additionalRecipientUserIds: [user.Id],
+            cancellationToken: cancellationToken);
 
         return Result.Success(newAvatarUrl);
     }

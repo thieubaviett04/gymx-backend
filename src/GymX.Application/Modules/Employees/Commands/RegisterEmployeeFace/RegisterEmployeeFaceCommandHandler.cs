@@ -1,3 +1,4 @@
+using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Employees.DTOs.Response;
@@ -10,10 +11,12 @@ namespace GymX.Application.Modules.Employees.Commands.RegisterEmployeeFace;
 
 public class RegisterEmployeeFaceCommandHandler(
     IEmployeeRepository employeeRepository,
+    IMemberRepository memberRepository,
     IUserRepository userRepository,
     IFaceDataRepository faceDataRepository,
     IFaceRecognitionService faceRecognitionService,
     ICurrentUserService currentUserService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<RegisterEmployeeFaceCommand, Result<EmployeeFaceDetailDto>>
 {
@@ -33,66 +36,63 @@ public class RegisterEmployeeFaceCommandHandler(
             return Result.Failure<EmployeeFaceDetailDto>(EmployeeFaceErrors.EmployeeNotFound);
         }
 
-        var faceResult = await faceRecognitionService.RegisterFaceAsync(command.ImageBytes, cancellationToken);
-        if (faceResult.IsFailure)
+        var detectResult = await faceRecognitionService.DetectFaceAsync(command.ImageBytes, cancellationToken);
+        if (detectResult.IsFailure)
         {
-            return Result.Failure<EmployeeFaceDetailDto>(faceResult.Error);
+            return Result.Failure<EmployeeFaceDetailDto>(detectResult.Error);
         }
 
-        var faceToken = faceResult.Value;
+        var faceToken = detectResult.Value;
 
-        var otherActiveFaces = (await faceDataRepository.GetAllAsync(cancellationToken))
-            .Where(f => f.Status == "ACTIVE" && f.UserId != employee.UserId && !string.IsNullOrWhiteSpace(f.ExternalFaceId))
-            .ToList();
-
-        foreach (var otherFace in otherActiveFaces)
+        var duplicateCheck = await FaceEnrollmentHelper.EnsureNoDuplicateFaceAsync(
+            faceToken,
+            employee.UserId,
+            faceDataRepository,
+            faceRecognitionService,
+            employeeRepository,
+            memberRepository,
+            userRepository,
+            unitOfWork,
+            cancellationToken);
+        if (duplicateCheck.IsFailure)
         {
-            var compareResult = await faceRecognitionService.CompareFacesAsync(faceToken, otherFace.ExternalFaceId!, cancellationToken);
-            if (compareResult.IsSuccess && compareResult.Value >= 75.0)
-            {
-                var conflictingEmployee = await employeeRepository.GetByUserIdAsync(otherFace.UserId, cancellationToken);
-                var conflictingUser = await userRepository.GetByIdAsync(otherFace.UserId, cancellationToken);
-                var empInfo = conflictingEmployee is not null
-                    ? $"{conflictingEmployee.EmployeeCode} - {conflictingUser?.FullName ?? ""}"
-                    : conflictingUser?.FullName ?? "khác";
-
-                return Result.Failure<EmployeeFaceDetailDto>(Error.Conflict(
-                    "FaceRecognition.FaceAlreadyEnrolledToAnother",
-                    $"Khuôn mặt đã đăng ký cho {empInfo}."));
-            }
+            return Result.Failure<EmployeeFaceDetailDto>(duplicateCheck.Error);
         }
+
+        await faceRecognitionService.AddFaceToFaceSetAsync(faceToken, cancellationToken);
 
         Guid? enrolledBy = Guid.TryParse(currentUserService.UserId, out var adminId) ? adminId : null;
+        var encodedTemplate = FaceEnrollmentHelper.EncodeFaceTemplate(command.ImageBytes);
 
         var faceData = await faceDataRepository.GetByUserIdAsync(employee.UserId, cancellationToken);
+        string? oldToken = faceData?.ExternalFaceId;
         if (faceData is not null)
         {
-            faceData.Reenroll(faceToken, faceToken, enrolledBy);
+            faceData.Reenroll(faceToken, encodedTemplate, enrolledBy);
             faceDataRepository.Update(faceData);
         }
         else
         {
-            faceData = FaceData.Create(employee.UserId, faceToken, faceToken, enrolledBy);
+            faceData = FaceData.Create(employee.UserId, faceToken, encodedTemplate, enrolledBy);
             await faceDataRepository.AddAsync(faceData, cancellationToken);
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        var dto = new EmployeeFaceDetailDto
+        if (!string.IsNullOrWhiteSpace(oldToken) && oldToken != faceToken)
         {
-            EmployeeId = employee.Id,
-            UserId = employee.UserId,
-            EmployeeCode = employee.EmployeeCode,
-            FullName = user.FullName,
-            Position = employee.Position,
-            HasFaceEnrolled = true,
-            Status = faceData.Status,
-            Provider = faceData.Provider,
-            ExternalFaceId = faceData.ExternalFaceId,
-            EnrolledAt = faceData.EnrolledAt,
-            EnrolledBy = faceData.EnrolledBy
-        };
+            await faceRecognitionService.RemoveFaceFromFaceSetAsync(oldToken, cancellationToken);
+        }
 
-        return Result.Success(dto);
+        await notificationService.NotifyActivityAsync(
+            "Đăng ký FaceID nhân viên",
+            $"Đã đăng ký khuôn mặt cho nhân viên {user.FullName} ({employee.EmployeeCode}).",
+            GymX.Domain.Constants.NotificationType.System,
+            cancellationToken: cancellationToken);
+
+        var dto = await employeeRepository.GetEmployeeFaceDetailAsync(employee.Id, cancellationToken);
+        return dto is null
+            ? Result.Failure<EmployeeFaceDetailDto>(EmployeeFaceErrors.EmployeeNotFound)
+            : Result.Success(dto);
     }
 }

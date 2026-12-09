@@ -1,4 +1,5 @@
 using GymX.Application.Common.Exceptions;
+using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Authencation;
 using GymX.Application.Common.Interfaces.Repositories;
@@ -20,6 +21,7 @@ public class CreateEmployeeCommandHandler(
     ITrainerRepository trainerRepository,
     IPasswordHasher passwordHasher,
     IEmailService emailService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<CreateEmployeeCommand, Result<EmployeeDetailDto>>
 {
@@ -66,7 +68,11 @@ public class CreateEmployeeCommandHandler(
             command.Position,
             command.BaseSalaryRate,
             hiredAt,
-            command.NationalId);
+            command.NationalId,
+            command.Nickname,
+            command.InternalNote,
+            command.Province,
+            command.Ward);
         await employeeRepository.AddAsync(employee, cancellationToken);
 
         if (command.Position == RoleCode.Trainer)
@@ -101,6 +107,12 @@ public class CreateEmployeeCommandHandler(
         await emailService.SendEmailAsync(command.Email, emailSubject, emailBody, cancellationToken);
 
         var detail = await employeeRepository.GetEmployeeDetailByIdAsync(employee.Id, cancellationToken);
+        await notificationService.NotifyActivityAsync(
+            "Nhân sự mới",
+            $"đã tạo hồ sơ nhân viên {command.FullName} ({employeeCode} - {NotificationFormatter.RoleOrPosition(command.Position)}).",
+            NotificationType.System,
+            cancellationToken: cancellationToken);
+
         return Result.Success(detail!);
     }
 }

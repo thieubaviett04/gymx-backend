@@ -1,4 +1,5 @@
 using GymX.Application.Common.Exceptions;
+using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Invoices.DTOs.Response;
@@ -12,6 +13,7 @@ namespace GymX.Application.Modules.Invoices.Commands.CreateInvoice;
 public sealed class CreateInvoiceCommandHandler(
     IInvoiceRepository invoiceRepository,
     ICurrentUserService currentUserService,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork) : IRequestHandler<CreateInvoiceCommand, Result<InvoiceSummaryDto>>
 {
     private const int MaxRetryAttempts = 3;
@@ -54,7 +56,8 @@ public sealed class CreateInvoiceCommandHandler(
                     memberId,
                     request.CustomerName.Trim(),
                     request.CustomerPhone?.Trim(),
-                    currentUserId);
+                    currentUserId,
+                    description: request.Note);
 
                 await invoiceRepository.AddAsync(createdInvoice, cancellationToken);
 
@@ -90,6 +93,12 @@ public sealed class CreateInvoiceCommandHandler(
         {
             return Result.Failure<InvoiceSummaryDto>(Error.NotFound("Invoice.NotFound", "Không tìm thấy thông tin hóa đơn sau khi tạo."));
         }
+
+        await notificationService.NotifyActivityAsync(
+            "Phiếu thu mới",
+            $"đã lập hóa đơn thu {summary.InvoiceNumber} ({NotificationFormatter.Currency(summary.TotalAmount)}).",
+            GymX.Domain.Constants.NotificationType.Payment,
+            cancellationToken: cancellationToken);
 
         return Result.Success(summary);
     }

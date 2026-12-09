@@ -9,6 +9,7 @@ namespace GymX.Application.Modules.Members.Commands.UpdateMyMemberProfile;
 public class UpdateMyMemberProfileCommandHandler(
     ICurrentUserService currentUserService,
     IMemberRepository memberRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<UpdateMyMemberProfileCommand, Result<MemberProfileDto>>
 {
@@ -34,6 +35,12 @@ public class UpdateMyMemberProfileCommandHandler(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var memberDto = await memberRepository.GetProfileByUserIdAsync(userId, cancellationToken);
+        await notificationService.NotifyActivityAsync(
+            "Hội viên cập nhật hồ sơ",
+            $"đã cập nhật thông tin liên hệ và sức khỏe ({member.MemberCode}).",
+            GymX.Domain.Constants.NotificationType.System,
+            cancellationToken: cancellationToken);
+
         return Result.Success(memberDto!);
     }
 }

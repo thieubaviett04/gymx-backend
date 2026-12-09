@@ -50,6 +50,14 @@ public class InvoiceRepository(ApplicationDbContext context) : IInvoiceRepositor
             .FirstOrDefaultAsync(payment => payment.InvoiceId == invoiceId, cancellationToken);
     }
 
+    public async Task<IReadOnlyList<Payment>> GetPaymentsByInvoiceIdAsync(Guid invoiceId, CancellationToken cancellationToken = default)
+    {
+        return await context.Payments
+            .Where(payment => payment.InvoiceId == invoiceId)
+            .OrderByDescending(payment => payment.CreatedDate)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<Payment>> GetExpiredPendingPaymentsAsync(DateTime utcNow, CancellationToken cancellationToken = default)
     {
         return await context.Payments
@@ -97,8 +105,13 @@ public class InvoiceRepository(ApplicationDbContext context) : IInvoiceRepositor
                            from memberUser in memberUserGroup.DefaultIfEmpty()
                            join creator in context.Users.AsNoTracking() on invoice.CreatorId equals creator.Id into creatorGroup
                            from creator in creatorGroup.DefaultIfEmpty()
-                           join payment in context.Payments.AsNoTracking() on invoice.Id equals payment.InvoiceId into paymentGroup
-                           from payment in paymentGroup.DefaultIfEmpty()
+                           join p in context.Payments.AsNoTracking() on invoice.Id equals p.InvoiceId into paymentGroup
+                           from payment in paymentGroup
+                               .OrderByDescending(x => x.Status == PaymentTransactionStatus.Success)
+                               .ThenByDescending(x => x.PaidAt)
+                               .ThenByDescending(x => x.CreatedDate)
+                               .Take(1)
+                               .DefaultIfEmpty()
                            select new InvoiceSummaryDto(
                                invoice.Id,
                                invoice.InvoiceNumber,
@@ -118,7 +131,9 @@ public class InvoiceRepository(ApplicationDbContext context) : IInvoiceRepositor
                                invoice.IssuedAt,
                                invoice.PaidAt,
                                payment != null ? payment.Method : null,
-                               creator != null ? creator.FullName : null);
+                               creator != null ? creator.FullName : null,
+                               payment != null ? payment.GatewayTransactionRef : null,
+                               invoice.Description);
 
         return await invoiceQuery.FirstOrDefaultAsync(cancellationToken);
     }
@@ -161,8 +176,13 @@ public class InvoiceRepository(ApplicationDbContext context) : IInvoiceRepositor
                            from memberUser in memberUserGroup.DefaultIfEmpty()
                            join creator in context.Users.AsNoTracking() on invoice.CreatorId equals creator.Id into creatorGroup
                            from creator in creatorGroup.DefaultIfEmpty()
-                           join payment in context.Payments.AsNoTracking() on invoice.Id equals payment.InvoiceId into paymentGroup
-                           from payment in paymentGroup.DefaultIfEmpty()
+                           join p in context.Payments.AsNoTracking() on invoice.Id equals p.InvoiceId into paymentGroup
+                           from payment in paymentGroup
+                               .OrderByDescending(x => x.Status == PaymentTransactionStatus.Success)
+                               .ThenByDescending(x => x.PaidAt)
+                               .ThenByDescending(x => x.CreatedDate)
+                               .Take(1)
+                               .DefaultIfEmpty()
                            select new
                            {
                                invoice.Id,
@@ -182,18 +202,21 @@ public class InvoiceRepository(ApplicationDbContext context) : IInvoiceRepositor
                                invoice.Status,
                                invoice.IssuedAt,
                                invoice.PaidAt,
+                               invoice.CreatedDate,
                                PaymentMethod = payment != null ? payment.Method : null,
-                               CreatorName = creator != null ? creator.FullName : null
+                               CreatorName = creator != null ? creator.FullName : null,
+                               PaymentOrderCode = payment != null ? payment.GatewayTransactionRef : null,
+                               invoice.Description
                            };
 
         if (!string.IsNullOrWhiteSpace(search))
         {
-            var normalizedSearch = search.Trim().ToLower();
+            var pattern = $"%{search.Trim()}%";
             invoiceQuery = invoiceQuery.Where(x =>
-                x.InvoiceNumber.ToLower().Contains(normalizedSearch) ||
-                (x.CustomerName != null && x.CustomerName.ToLower().Contains(normalizedSearch)) ||
-                (x.CustomerPhone != null && x.CustomerPhone.Contains(normalizedSearch)) ||
-                (x.MemberCode != null && x.MemberCode.ToLower().Contains(normalizedSearch)));
+                EF.Functions.ILike(x.InvoiceNumber, pattern) ||
+                (x.CustomerName != null && EF.Functions.ILike(x.CustomerName, pattern)) ||
+                (x.CustomerPhone != null && EF.Functions.ILike(x.CustomerPhone, pattern)) ||
+                (x.MemberCode != null && EF.Functions.ILike(x.MemberCode, pattern)));
         }
 
         if (!string.IsNullOrWhiteSpace(status))
@@ -216,13 +239,16 @@ public class InvoiceRepository(ApplicationDbContext context) : IInvoiceRepositor
 
         invoiceQuery = sortBy?.Trim().ToLowerInvariant() switch
         {
-            "date_asc" => invoiceQuery.OrderBy(x => x.IssuedAt),
-            "amount_desc" => invoiceQuery.OrderByDescending(x => x.TotalAmount),
-            "amount_asc" => invoiceQuery.OrderBy(x => x.TotalAmount),
-            _ => invoiceQuery.OrderByDescending(x => x.IssuedAt)
+            "date_asc" => invoiceQuery.OrderBy(x => x.IssuedAt).ThenBy(x => x.CreatedDate),
+            "amount_desc" => invoiceQuery.OrderByDescending(x => x.TotalAmount).ThenByDescending(x => x.CreatedDate),
+            "amount_asc" => invoiceQuery.OrderBy(x => x.TotalAmount).ThenByDescending(x => x.CreatedDate),
+            _ => invoiceQuery.OrderByDescending(x => x.CreatedDate).ThenByDescending(x => x.IssuedAt).ThenByDescending(x => x.InvoiceNumber)
         };
 
         var totalCount = await invoiceQuery.CountAsync(cancellationToken);
+        var totalPaidAmount = await invoiceQuery
+            .Where(x => x.Status == InvoiceStatus.Paid)
+            .SumAsync(x => (decimal?)x.TotalAmount, cancellationToken) ?? 0m;
 
         var rawItems = await invoiceQuery
             .Skip((pageIndex - 1) * pageSize)
@@ -244,8 +270,19 @@ public class InvoiceRepository(ApplicationDbContext context) : IInvoiceRepositor
             x.IssuedAt,
             x.PaidAt,
             x.PaymentMethod,
-            x.CreatorName)).ToList();
+            x.CreatorName,
+            x.PaymentOrderCode,
+            x.Description)).ToList();
 
-        return new PagedResult<InvoiceSummaryDto>(items, totalCount, pageIndex, pageSize);
+        return new PagedResult<InvoiceSummaryDto>(items, totalCount, pageIndex, pageSize, totalPaidAmount);
+    }
+
+    public async Task<IReadOnlyList<Invoice>> GetByReferenceIdAsync(
+        Guid referenceId,
+        CancellationToken cancellationToken = default)
+    {
+        return await context.Invoices
+            .Where(i => i.ReferenceId == referenceId)
+            .ToListAsync(cancellationToken);
     }
 }

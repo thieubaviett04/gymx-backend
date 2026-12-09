@@ -8,6 +8,7 @@ namespace GymX.Application.Modules.Violations.Commands.CancelViolation;
 
 public class CancelViolationCommandHandler(
     IViolationRepository violationRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork) : IRequestHandler<CancelViolationCommand, Result>
 {
     public async Task<Result> Handle(CancelViolationCommand command, CancellationToken cancellationToken)
@@ -38,6 +39,12 @@ public class CancelViolationCommandHandler(
 
         violation.Cancel(reason, command.CancelledBy);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await notificationService.NotifyActivityAsync(
+            "Hủy biên bản vi phạm",
+            $"Đã hủy biên bản vi phạm {violation.ViolationCode} (Lý do: {reason}).",
+            GymX.Domain.Constants.NotificationType.Payroll,
+            cancellationToken: cancellationToken);
 
         return Result.Success();
     }

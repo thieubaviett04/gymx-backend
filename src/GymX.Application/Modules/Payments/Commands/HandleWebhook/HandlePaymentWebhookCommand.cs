@@ -1,11 +1,14 @@
 using System.Text.Json;
+using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Payments.DTOs;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
 using GymX.Domain.Constants.Finance;
+using GymX.Domain.Constants.Contracts;
 using GymX.Domain.Entities.Finance;
+using GymX.Domain.Entities.Members;
 using MediatR;
 using Microsoft.Extensions.Logging;
 
@@ -21,7 +24,12 @@ public class HandlePaymentWebhookCommandHandler(
     IDayTicketRepository dayTicketRepository,
     IUnitOfWork unitOfWork,
     IPaymentNotifier paymentNotifier,
-    ILogger<HandlePaymentWebhookCommandHandler> logger) : IRequestHandler<HandlePaymentWebhookCommand, Result<bool>>
+    INotificationService notificationService,
+    ILogger<HandlePaymentWebhookCommandHandler> logger,
+    IContractTicketLifecycleService? contractTicketLifecycleService = null,
+    IContractFreezeRepository? freezeHistoryRepository = null,
+    IContractRenewalRepository? renewalHistoryRepository = null,
+    IContractTransferRepository? transferHistoryRepository = null) : IRequestHandler<HandlePaymentWebhookCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(HandlePaymentWebhookCommand request, CancellationToken cancellationToken)
     {
@@ -44,7 +52,12 @@ public class HandlePaymentWebhookCommandHandler(
             return Result<bool>.Success(true);
         }
 
-        if (invoice.Status == InvoiceStatus.Cancelled && !request.Success)
+        if (invoice.Status == InvoiceStatus.Cancelled)
+        {
+            return Result<bool>.Success(true);
+        }
+
+        if (!request.Success && payment?.Status == PaymentTransactionStatus.Cancelled)
         {
             return Result<bool>.Success(true);
         }
@@ -59,9 +72,12 @@ public class HandlePaymentWebhookCommandHandler(
             }
             else
             {
-                invoice.Cancel();
                 payment?.Cancel();
-                await CancelOrderItemsAsync(invoice, payment, cancellationToken);
+                if (!ShouldPreservePendingOrderOnGatewayCancel(invoice.ReferenceType))
+                {
+                    invoice.Cancel();
+                    await CancelOrderItemsAsync(invoice, payment, cancellationToken);
+                }
             }
 
             await invoiceRepository.UpdateAsync(invoice, cancellationToken);
@@ -81,6 +97,11 @@ public class HandlePaymentWebhookCommandHandler(
         if (request.Success)
         {
             await paymentNotifier.NotifyPaymentSuccessAsync(request.OrderCode, notificationPayload, cancellationToken);
+            await notificationService.SendToAdminsAsync(
+                "Thanh toán VietQR thành công",
+                $"Hệ thống đã xác nhận thanh toán chuyển khoản VietQR {NotificationFormatter.Currency(invoice.TotalAmount)} cho hóa đơn {invoice.InvoiceNumber} (Mã GD: {request.OrderCode}).",
+                NotificationType.Payment,
+                cancellationToken);
         }
         else
         {
@@ -102,11 +123,64 @@ public class HandlePaymentWebhookCommandHandler(
 
             if (!string.IsNullOrWhiteSpace(payment?.Payload))
             {
+                if (payment.Payload.Contains("FreezeTicketId", StringComparison.Ordinal))
+                {
+                    var freezePayload = JsonSerializer.Deserialize<PackageFreezePaymentPayload>(payment.Payload);
+                    if (freezePayload is not null && freezeHistoryRepository is not null)
+                    {
+                        var freezeTicket = await freezeHistoryRepository.GetByIdAsync(freezePayload.FreezeTicketId, cancellationToken);
+                        if (freezeTicket is not null && freezeTicket.Status == FreezeTicketStatus.PendingPayment && contractTicketLifecycleService is not null)
+                        {
+                            contractTicketLifecycleService.ActivateFreezeTicket(
+                                freezeTicket,
+                                memberPackage,
+                                invoice.TotalAmount,
+                                freezePayload.ActivateImmediately);
+                        }
+                    }
+                    return;
+                }
+
                 var renewalPayload = JsonSerializer.Deserialize<PackageRenewalPaymentPayload>(payment.Payload);
-                if (renewalPayload is not null)
+                if (renewalHistoryRepository is not null)
+                {
+                    var pendingRenewals = await renewalHistoryRepository.GetPendingByInvoiceIdAsync(
+                        invoice.Id,
+                        cancellationToken);
+                    foreach (var renewalTicket in pendingRenewals)
+                    {
+                        contractTicketLifecycleService?.ActivateRenewalTicket(
+                            renewalTicket,
+                            memberPackage,
+                            invoice.TotalAmount,
+                            renewalPayload);
+                    }
+                }
+                else if (renewalPayload is not null)
                 {
                     memberPackage.Renew(renewalPayload.NewEndDate, renewalPayload.AdditionalSessions, renewalPayload.Price);
                     memberPackageRepository.Update(memberPackage);
+                }
+                return;
+            }
+
+            if (invoice.ReferenceType == InvoiceReferenceType.PackageTransfer && transferHistoryRepository is not null)
+            {
+                var pendingTransfers = await transferHistoryRepository.GetPendingByInvoiceIdAsync(
+                    invoice.Id,
+                    cancellationToken);
+                foreach (var transferTicket in pendingTransfers)
+                {
+                    if (contractTicketLifecycleService is not null)
+                    {
+                        await contractTicketLifecycleService.MaterializeOrActivateTransferTicketAsync(
+                            transferTicket,
+                            memberPackage,
+                            invoice.TotalAmount,
+                            transferTicket.SalesEmployeeId,
+                            "PayOS Webhook",
+                            cancellationToken);
+                    }
                 }
                 return;
             }
@@ -124,16 +198,19 @@ public class HandlePaymentWebhookCommandHandler(
 
     private async Task CancelOrderItemsAsync(Invoice invoice, Payment? payment, CancellationToken cancellationToken)
     {
-        if (IsPackageReferenceType(invoice.ReferenceType) && string.IsNullOrWhiteSpace(payment?.Payload))
-        {
-            return;
-        }
-
         await UpdatePendingDayTicketsAsync(invoice, payment, activate: false, cancellationToken);
     }
 
     private static bool IsPackageReferenceType(string referenceType)
-        => referenceType == InvoiceReferenceType.Package || referenceType == InvoiceReferenceType.PtSession;
+        => referenceType == InvoiceReferenceType.Package
+           || referenceType == InvoiceReferenceType.PtSession
+           || referenceType == InvoiceReferenceType.PackageRenewal
+           || referenceType == InvoiceReferenceType.PackageFreeze
+           || referenceType == InvoiceReferenceType.PackageTransfer;
+
+    private static bool ShouldPreservePendingOrderOnGatewayCancel(string referenceType)
+        => IsPackageReferenceType(referenceType)
+           || referenceType == InvoiceReferenceType.DayTicket;
 
     private async Task UpdatePendingDayTicketsAsync(
         Invoice invoice,

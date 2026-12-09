@@ -1,12 +1,15 @@
+using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Payroll.DTOs.Response;
 using GymX.Domain.Common.Models;
+using GymX.Domain.Constants;
 using MediatR;
 
 namespace GymX.Application.Modules.Payroll.Commands.CalculatePayroll;
 
 public sealed class CalculatePayrollCommandHandler(
-    IPayrollRepository payrollRepository) : IRequestHandler<CalculatePayrollCommand, Result<PayrollPeriodDetailDto>>
+    IPayrollRepository payrollRepository,
+    INotificationService notificationService) : IRequestHandler<CalculatePayrollCommand, Result<PayrollPeriodDetailDto>>
 {
     public async Task<Result<PayrollPeriodDetailDto>> Handle(CalculatePayrollCommand request, CancellationToken cancellationToken)
     {
@@ -22,6 +25,16 @@ public sealed class CalculatePayrollCommandHandler(
                 Error.Validation("Payroll.InvalidYear", "Năm tính lương không hợp lệ."));
         }
 
-        return await payrollRepository.CalculatePayrollAsync(request.Month, request.Year, cancellationToken);
+        var result = await payrollRepository.CalculatePayrollAsync(request.Month, request.Year, cancellationToken);
+        if (result.IsSuccess)
+        {
+            await notificationService.NotifyActivityAsync(
+                $"Tính bảng lương Tháng {request.Month}/{request.Year}",
+                $"Đã tính xong bảng lương kỳ {request.Month}/{request.Year}.",
+                NotificationType.Payroll,
+                cancellationToken: cancellationToken);
+        }
+
+        return result;
     }
 }

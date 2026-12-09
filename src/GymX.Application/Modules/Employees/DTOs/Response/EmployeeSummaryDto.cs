@@ -9,10 +9,13 @@ public class EmployeeSummaryDto
     public string Email { get; set; } = string.Empty;
     public string? PhoneNumber { get; set; }
     public string? NationalId { get; set; }
+    public string? Nickname { get; set; }
+    public string? InternalNote { get; set; }
     public string Position { get; set; } = string.Empty;
     public decimal BaseSalaryRate { get; set; }
     public DateOnly HiredAt { get; set; }
     public string EmploymentStatus { get; set; } = string.Empty;
+    public string? AccountStatus { get; set; }
     public string? AvatarUrl { get; set; }
     public string? TrainerSpecialization { get; set; }
     public short? TrainerExperienceYears { get; set; }

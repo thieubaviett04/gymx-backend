@@ -10,6 +10,7 @@ namespace GymX.Application.Modules.Kpis.Commands.UpdateKpiTemplate;
 public sealed class UpdateKpiTemplateCommandHandler(
     IKpiTemplateRepository repository,
     IEmployeeKpiRepository employeeKpiRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork) : IRequestHandler<UpdateKpiTemplateCommand, Result<KpiTemplateDto>>
 {
     public async Task<Result<KpiTemplateDto>> Handle(UpdateKpiTemplateCommand command, CancellationToken cancellationToken)
@@ -49,18 +50,16 @@ public sealed class UpdateKpiTemplateCommandHandler(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return Result.Success(new KpiTemplateDto(
-            template.Id,
-            template.Name,
-            template.TargetRole,
-            template.TargetPtSessions,
-            template.TargetRevenue,
-            template.TargetNewMembers,
-            template.TargetBonusAmount,
-            template.Description,
-            template.Status,
-            template.CreatedDate,
-            template.LastModifiedDate));
+        await notificationService.NotifyActivityAsync(
+            "Cập nhật mẫu KPI",
+            $"Đã cập nhật mẫu KPI '{template.Name}'.",
+            GymX.Domain.Constants.NotificationType.Payroll,
+            cancellationToken: cancellationToken);
+
+        var detail = await repository.GetTemplateDetailByIdAsync(template.Id, cancellationToken);
+        return detail is null
+            ? Result.Failure<KpiTemplateDto>(KpiErrors.TemplateNotFound)
+            : Result.Success(detail);
     }
 }
 

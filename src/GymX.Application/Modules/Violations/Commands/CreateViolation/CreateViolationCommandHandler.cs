@@ -1,4 +1,5 @@
 using GymX.Application.Common.Exceptions;
+using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Violations.DTOs.Response;
@@ -14,6 +15,7 @@ public class CreateViolationCommandHandler(
     IViolationRepository violationRepository,
     IPenaltyRuleRepository penaltyRuleRepository,
     IEmployeeRepository employeeRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork) : IRequestHandler<CreateViolationCommand, Result<ViolationDetailDto>>
 {
     private const int MaxRetryCount = 3;
@@ -110,6 +112,14 @@ public class CreateViolationCommandHandler(
             {
                 await unitOfWork.SaveChangesAsync(cancellationToken);
                 var createdViolationDetail = await violationRepository.GetViolationDetailByIdAsync(newViolation.Id, cancellationToken);
+
+                await notificationService.NotifyActivityAsync(
+                    "Biên bản vi phạm mới",
+                    $"đã lập biên bản vi phạm cho nhân viên {employee.EmployeeCode} về lỗi '{penaltyRule.Name}' (Phạt {NotificationFormatter.Currency(penaltyRule.FineAmount)}).",
+                    NotificationType.Payroll,
+                    additionalRecipientUserIds: [employee.UserId],
+                    cancellationToken: cancellationToken);
+
                 return Result.Success(createdViolationDetail!);
             }
             catch (UniqueConstraintException) when (attempt < MaxRetryCount)

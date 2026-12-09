@@ -1,6 +1,6 @@
 using GymX.Application.Common.Interfaces;
-using GymX.Application.Modules.Members.Commands.RegisterMemberPackage;
-using GymX.Application.Modules.Members.Commands.RenewMemberPackage;
+using GymX.Application.Modules.Contracts.Commands.RegisterMemberPackage;
+using GymX.Application.Modules.ContractRenewals.Commands.RenewMemberPackage;
 using GymX.Application.Modules.Payments.Commands.HandleWebhook;
 using GymX.Application.Modules.Payments.Commands.ProcessWebhookPayload;
 using GymX.Application.Modules.Payments.Queries.GetPaymentStatus;
@@ -10,6 +10,7 @@ using GymX.Application.Tests.Modules.Members;
 using GymX.Application.Tests.Modules.POS;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
+using GymX.Domain.Constants.Contracts;
 using GymX.Domain.Constants.Finance;
 using GymX.Domain.Entities.Members;
 using GymX.Domain.Entities.Packages;
@@ -50,6 +51,7 @@ public class PaymentSandboxTests
             invoiceRepo,
             new FakePaymentService(),
             currentUserService,
+            new FakeNotificationService(),
             unitOfWork);
 
         var startDate = DateOnly.FromDateTime(DateTime.UtcNow);
@@ -78,6 +80,7 @@ public class PaymentSandboxTests
             dayTicketRepo,
             unitOfWork,
             notifier,
+            new FakeNotificationService(),
             NullLogger<HandlePaymentWebhookCommandHandler>.Instance);
 
         var webhookResult = await webhookHandler.Handle(
@@ -122,6 +125,7 @@ public class PaymentSandboxTests
             invoiceRepo,
             new FakePaymentService(),
             currentUserService,
+            new FakeNotificationService(),
             unitOfWork);
 
         var registerResult = await registerHandler.Handle(
@@ -135,6 +139,7 @@ public class PaymentSandboxTests
             dayTicketRepo,
             unitOfWork,
             notifier,
+            new FakeNotificationService(),
             NullLogger<HandlePaymentWebhookCommandHandler>.Instance);
 
         var webhookResult = await webhookHandler.Handle(
@@ -179,13 +184,16 @@ public class PaymentSandboxTests
         typeof(MemberPackage).GetProperty("Id")?.SetValue(existingPackage, memberPackageId);
         memberPackageRepo.SavedMemberPackages.Add(existingPackage);
 
+        var renewalRepo = new FakeRenewalHistoryRepo();
         var renewHandler = new RenewMemberPackageCommandHandler(
             memberRepo,
             memberPackageRepo,
             packageRepo,
             invoiceRepo,
+            renewalRepo,
             new FakePaymentService(),
             currentUserService,
+            new FakeNotificationService(),
             unitOfWork);
 
         var renewResult = await renewHandler.Handle(
@@ -204,6 +212,7 @@ public class PaymentSandboxTests
             dayTicketRepo,
             unitOfWork,
             notifier,
+            new FakeNotificationService(),
             NullLogger<HandlePaymentWebhookCommandHandler>.Instance);
 
         var firstCall = await webhookHandler.Handle(new HandlePaymentWebhookCommand(orderCode, true), CancellationToken.None);
@@ -249,13 +258,16 @@ public class PaymentSandboxTests
         typeof(MemberPackage).GetProperty("Id")?.SetValue(existingPackage, memberPackageId);
         memberPackageRepo.SavedMemberPackages.Add(existingPackage);
 
+        var renewalRepo = new FakeRenewalHistoryRepo();
         var renewHandler = new RenewMemberPackageCommandHandler(
             memberRepo,
             memberPackageRepo,
             packageRepo,
             invoiceRepo,
+            renewalRepo,
             new FakePaymentService(),
             currentUserService,
+            new FakeNotificationService(),
             unitOfWork);
 
         var renewResult = await renewHandler.Handle(
@@ -271,6 +283,7 @@ public class PaymentSandboxTests
             dayTicketRepo,
             unitOfWork,
             notifier,
+            new FakeNotificationService(),
             NullLogger<HandlePaymentWebhookCommandHandler>.Instance);
 
         var cancelResult = await webhookHandler.Handle(
@@ -314,6 +327,7 @@ public class PaymentSandboxTests
             invoiceRepo,
             new FakePaymentService(),
             currentUserService,
+            new FakeNotificationService(),
             unitOfWork);
 
         var registerResult = await registerHandler.Handle(
@@ -326,13 +340,20 @@ public class PaymentSandboxTests
         Assert.Equal(InvoiceStatus.Pending, registerResult.Value.PaymentInfo!.Status);
 
         var posCommand = new CheckoutPosCommand(
-            [new PosCheckoutItemRequest { ItemCode = "DRK-LAVIE", ItemName = "Lavie", Category = "DRINKS", Quantity = 1, UnitPrice = 15000m }],
-            "GUEST",
-            null,
-            "Khach QR",
-            "0909123456",
-            "VIETQR",
-            null);
+            Items: [new PosCheckoutItemRequest { ItemCode = "DRK-LAVIE", ItemName = "Lavie", Category = "DRINKS", Quantity = 1, UnitPrice = 15000m }],
+            CustomerType: "GUEST",
+            MemberId: null,
+            GuestName: "Khach QR",
+            GuestPhone: "0909123456",
+            TicketTypeCode: null,
+            TicketDate: null,
+            Quantity: 1,
+            IsGrouped: false,
+            ApplyVat: false,
+            VatPercent: 0m,
+            PriceIncludesVat: false,
+            PaymentMethod: "VIETQR",
+            Note: null);
 
         var validator = new CheckoutPosCommandValidator();
         Assert.True(validator.Validate(posCommand).IsValid);
@@ -344,6 +365,7 @@ public class PaymentSandboxTests
             userRepo,
             new FakePaymentService(),
             currentUserService,
+            new FakeNotificationService(),
             unitOfWork);
 
         var posResult = await checkoutHandler.Handle(posCommand, CancellationToken.None);
@@ -392,6 +414,7 @@ public class PaymentSandboxTests
             invoiceRepo,
             new FakePaymentService(),
             currentUserService,
+            new FakeNotificationService(),
             unitOfWork);
 
         var cashRegisterResult = await registerHandler.Handle(
@@ -407,8 +430,10 @@ public class PaymentSandboxTests
             memberPackageRepo,
             packageRepo,
             invoiceRepo,
+            new FakeRenewalHistoryRepo(),
             new FakePaymentService(),
             currentUserService,
+            new FakeNotificationService(),
             unitOfWork);
 
         var onlineRenewResult = await onlineRenewHandler.Handle(
@@ -426,6 +451,7 @@ public class PaymentSandboxTests
             dayTicketRepo,
             unitOfWork,
             notifier,
+            new FakeNotificationService(),
             NullLogger<HandlePaymentWebhookCommandHandler>.Instance);
 
         var webhookResult = await webhookHandler.Handle(
@@ -457,20 +483,29 @@ public class PaymentSandboxTests
             userRepo,
             new FakePaymentService(),
             currentUserService,
+            new FakeNotificationService(),
             unitOfWork);
 
         var checkoutResult = await checkoutHandler.Handle(
             new CheckoutPosCommand(
+                Items:
                 [
                     new PosCheckoutItemRequest { ItemCode = "DP-STD", ItemName = "Vé ngày", Category = "DAY_PASS", Quantity = 1, UnitPrice = 80000m },
                     new PosCheckoutItemRequest { ItemCode = "DRK-LAVIE", ItemName = "LaVie", Category = "DRINKS", Quantity = 1, UnitPrice = 10000m }
                 ],
-                "GUEST",
-                null,
-                "Khach Mix",
-                "0911111333",
-                "VIETQR",
-                null),
+                CustomerType: "GUEST",
+                MemberId: null,
+                GuestName: "Khach Mix",
+                GuestPhone: "0911111333",
+                TicketTypeCode: null,
+                TicketDate: null,
+                Quantity: 1,
+                IsGrouped: false,
+                ApplyVat: false,
+                VatPercent: 0m,
+                PriceIncludesVat: false,
+                PaymentMethod: "VIETQR",
+                Note: null),
             CancellationToken.None);
 
         Assert.True(checkoutResult.IsSuccess);
@@ -483,6 +518,7 @@ public class PaymentSandboxTests
             dayTicketRepo,
             unitOfWork,
             notifier,
+            new FakeNotificationService(),
             NullLogger<HandlePaymentWebhookCommandHandler>.Instance);
 
         var webhookResult = await webhookHandler.Handle(
@@ -512,17 +548,25 @@ public class PaymentSandboxTests
             userRepo,
             new FakePaymentService(),
             currentUserService,
+            new FakeNotificationService(),
             unitOfWork);
 
         var checkoutResult = await checkoutHandler.Handle(
             new CheckoutPosCommand(
-                [new PosCheckoutItemRequest { ItemCode = "DP-STD", ItemName = "Vé ngày", Category = "DAY_PASS", Quantity = 2, UnitPrice = 90000m }],
-                "GUEST",
-                null,
-                "Khach Online",
-                "0911111222",
-                PaymentMethodType.VietQr,
-                null),
+                Items: [new PosCheckoutItemRequest { ItemCode = "DP-STD", ItemName = "Vé ngày", Category = "DAY_PASS", Quantity = 2, UnitPrice = 90000m }],
+                CustomerType: "GUEST",
+                MemberId: null,
+                GuestName: "Khach Online",
+                GuestPhone: "0911111222",
+                TicketTypeCode: null,
+                TicketDate: null,
+                Quantity: 2,
+                IsGrouped: false,
+                ApplyVat: false,
+                VatPercent: 0m,
+                PriceIncludesVat: false,
+                PaymentMethod: PaymentMethodType.VietQr,
+                Note: null),
             CancellationToken.None);
 
         Assert.True(checkoutResult.IsSuccess);
@@ -537,6 +581,7 @@ public class PaymentSandboxTests
             dayTicketRepo,
             unitOfWork,
             notifier,
+            new FakeNotificationService(),
             NullLogger<HandlePaymentWebhookCommandHandler>.Instance);
 
         var webhookResult = await webhookHandler.Handle(
@@ -592,6 +637,7 @@ public class PaymentSandboxTests
             invoiceRepo,
             new FakePaymentService(),
             currentUserService,
+            new FakeNotificationService(),
             unitOfWork);
 
         var registerResult = await registerHandler.Handle(
@@ -606,6 +652,7 @@ public class PaymentSandboxTests
             dayTicketRepo,
             unitOfWork,
             notifier,
+            new FakeNotificationService(),
             NullLogger<HandlePaymentWebhookCommandHandler>.Instance);
 
         var sender = new StubSender(req => req is HandlePaymentWebhookCommand cmd

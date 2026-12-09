@@ -7,6 +7,7 @@ namespace GymX.Application.Modules.PenaltyRules.Commands.DeletePenaltyRule;
 
 public class DeletePenaltyRuleCommandHandler(
     IPenaltyRuleRepository penaltyRuleRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<DeletePenaltyRuleCommand, Result>
 {
@@ -21,6 +22,12 @@ public class DeletePenaltyRuleCommandHandler(
         penaltyRule.SoftDelete();
         penaltyRuleRepository.Update(penaltyRule);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await notificationService.NotifyActivityAsync(
+            "Xóa quy định phạt",
+            $"Đã xóa quy định phạt '{penaltyRule.Name}'.",
+            GymX.Domain.Constants.NotificationType.Payroll,
+            cancellationToken: cancellationToken);
 
         return Result.Success();
     }

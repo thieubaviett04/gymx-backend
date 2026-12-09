@@ -9,6 +9,7 @@ namespace GymX.Application.Modules.PackageCategories.Commands.UpdatePackageCateg
 
 public class UpdatePackageCategoryCommandHandler(
     IPackageCategoryRepository packageCategoryRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<UpdatePackageCategoryCommand, Result<PackageCategorySummaryDto>>
 {
@@ -32,6 +33,12 @@ public class UpdatePackageCategoryCommandHandler(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var dto = await packageCategoryRepository.GetSummaryByIdAsync(category.Id, cancellationToken);
+        await notificationService.NotifyActivityAsync(
+            "Cập nhật loại hình gói tập",
+            $"Đã cập nhật loại hình {category.Name} ({category.Code}).",
+            GymX.Domain.Constants.NotificationType.System,
+            cancellationToken: cancellationToken);
+
         return Result.Success(dto!);
     }
 }

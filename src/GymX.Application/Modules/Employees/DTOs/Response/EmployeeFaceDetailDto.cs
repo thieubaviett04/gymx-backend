@@ -13,4 +13,6 @@ public class EmployeeFaceDetailDto
     public string? ExternalFaceId { get; set; }
     public DateTime? EnrolledAt { get; set; }
     public Guid? EnrolledBy { get; set; }
+    public string? EnrolledByName { get; set; }
+    public DateTime? UpdatedAt { get; set; }
 }

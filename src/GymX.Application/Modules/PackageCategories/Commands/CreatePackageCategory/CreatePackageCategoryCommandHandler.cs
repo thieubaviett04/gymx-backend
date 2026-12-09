@@ -11,6 +11,7 @@ namespace GymX.Application.Modules.PackageCategories.Commands.CreatePackageCateg
 
 public class CreatePackageCategoryCommandHandler(
     IPackageCategoryRepository packageCategoryRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<CreatePackageCategoryCommand, Result<PackageCategorySummaryDto>>
 {
@@ -42,6 +43,12 @@ public class CreatePackageCategoryCommandHandler(
         }
 
         var dto = await packageCategoryRepository.GetSummaryByIdAsync(category.Id, cancellationToken);
+        await notificationService.NotifyActivityAsync(
+            "Thêm loại hình gói tập",
+            $"Đã tạo loại hình gói tập {category.Name} ({category.Code}).",
+            GymX.Domain.Constants.NotificationType.System,
+            cancellationToken: cancellationToken);
+
         return Result.Success(dto!);
     }
 }

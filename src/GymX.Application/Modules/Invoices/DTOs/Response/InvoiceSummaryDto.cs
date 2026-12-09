@@ -15,5 +15,7 @@ public sealed record InvoiceSummaryDto(
     DateTime IssuedAt,
     DateTime? PaidAt,
     string? PaymentMethod,
-    string? CreatorName);
+    string? CreatorName,
+    string? PaymentOrderCode = null,
+    string? Description = null);
 

@@ -10,5 +10,13 @@ public class ScheduleRegistrationDto
     public string Position { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
     public string? RegisteredAt { get; set; }
+    public string? ApprovedAt { get; set; }
+    public string? RejectedAt { get; set; }
+    public string? RejectionReason { get; set; }
+    public bool HasAttendance { get; set; }
+    public string? CheckInAt { get; set; }
+    public string? CheckOutAt { get; set; }
+    public int LateMinutes { get; set; }
+    public int EarlyLeaveMinutes { get; set; }
     public string? Note { get; set; }
 }

@@ -13,7 +13,8 @@ public record UpdatePackageCommand(
     DateOnly EffectiveStartDate,
     string? Status,
     string? Description,
-    Guid? CategoryId = null) : IRequest<Result<PackageDetailDto>>
+    Guid? CategoryId = null,
+    int? TotalSessions = null) : IRequest<Result<PackageDetailDto>>
 {
     public static UpdatePackageCommand FromRequest(Guid packageId, UpdatePackageRequest req) => new(
         packageId,
@@ -23,5 +24,6 @@ public record UpdatePackageCommand(
         req.EffectiveStartDate,
         string.IsNullOrWhiteSpace(req.Status) ? GymX.Domain.Constants.PackageStatus.Active : req.Status.Trim().ToUpperInvariant(),
         string.IsNullOrWhiteSpace(req.Description) ? null : req.Description.Trim(),
-        req.CategoryId);
+        req.CategoryId,
+        req.TotalSessions);
 }

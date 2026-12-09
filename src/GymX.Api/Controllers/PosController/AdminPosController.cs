@@ -1,91 +1,93 @@
+using GymX.Api.Common.Controllers;
+using GymX.Application.Modules.POS.Commands.CancelDayTicket;
 using GymX.Application.Modules.POS.Commands.CheckoutPos;
+using GymX.Application.Modules.POS.Commands.DeleteDayTicket;
 using GymX.Application.Modules.POS.Commands.MarkDayTicketUsed;
+using GymX.Application.Modules.POS.Commands.PayDayTicket;
 using GymX.Application.Modules.POS.DTOs;
+using GymX.Application.Modules.POS.Queries.GetDayTicketDetail;
 using GymX.Application.Modules.POS.Queries.GetDayTickets;
 using GymX.Application.Modules.POS.Queries.GetPosCatalog;
 using GymX.Domain.Constants;
-using GymX.Domain.Constants.Identity;
-using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace GymX.Api.Controllers.PosController;
 
-[ApiController]
 [Route("api/v1/admin/pos")]
 [Authorize(Roles = $"{RoleCode.Admin},{RoleCode.Receptionist}")]
-public class AdminPosController(ISender sender) : ControllerBase
+public class AdminPosController : ApiControllerBase
 {
     [HttpPost("checkout")]
     public async Task<IActionResult> Checkout(
         [FromBody] PosCheckoutRequest request,
         CancellationToken cancellationToken = default)
-    {
-        var result = await sender.Send(new CheckoutPosCommand(
+        => HandleResult(await Sender.Send(new CheckoutPosCommand(
             request.Items,
             request.CustomerType,
             request.MemberId,
             request.GuestName,
             request.GuestPhone,
+            request.TicketTypeCode,
+            request.TicketDate,
+            request.Quantity,
+            request.IsGrouped,
+            request.ApplyVat,
+            request.VatPercent,
+            request.PriceIncludesVat,
             request.PaymentMethod,
-            request.Note), cancellationToken);
-
-        if (result.IsSuccess)
-        {
-            return Ok(new { success = true, data = result.Value });
-        }
-
-        return result.Error.Code switch
-        {
-            "Auth.Unauthorized" => Unauthorized(new { error = result.Error }),
-            _ => BadRequest(new { error = result.Error })
-        };
-    }
+            request.Note), cancellationToken));
 
     [HttpGet("catalog")]
     public async Task<IActionResult> GetCatalog(CancellationToken cancellationToken = default)
-    {
-        var result = await sender.Send(new GetPosCatalogQuery(), cancellationToken);
-        if (result.IsSuccess)
-        {
-            return Ok(new { success = true, data = result.Value });
-        }
-
-        return BadRequest(new { error = result.Error });
-    }
+        => HandleResult(await Sender.Send(new GetPosCatalogQuery(), cancellationToken));
 
     [HttpGet("tickets")]
     public async Task<IActionResult> GetTickets(
         [FromQuery] DateOnly? date,
+        [FromQuery] DateOnly? fromDate,
+        [FromQuery] DateOnly? toDate,
         [FromQuery] string? search,
         [FromQuery] string? status,
+        [FromQuery] string? customerType,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
         CancellationToken cancellationToken = default)
-    {
-        var result = await sender.Send(new GetDayTicketsQuery(date, search, status), cancellationToken);
-        if (result.IsSuccess)
-        {
-            return Ok(new { success = true, data = result.Value });
-        }
+        => HandleResult(await Sender.Send(
+            new GetDayTicketsQuery(date, fromDate, toDate, search, status, customerType, page, pageSize),
+            cancellationToken));
 
-        return BadRequest(new { error = result.Error });
-    }
+    [HttpGet("tickets/{id:guid}")]
+    public async Task<IActionResult> GetTicketDetail(
+        [FromRoute] Guid id,
+        CancellationToken cancellationToken = default)
+        => HandleResult(await Sender.Send(new GetDayTicketDetailQuery(id), cancellationToken));
 
     [HttpPatch("tickets/{id:guid}/use")]
     public async Task<IActionResult> MarkTicketUsed(
         [FromRoute] Guid id,
         CancellationToken cancellationToken = default)
-    {
-        var result = await sender.Send(new MarkDayTicketUsedCommand(id), cancellationToken);
-        if (result.IsSuccess)
-        {
-            return Ok(new { success = true, data = result.Value });
-        }
+        => HandleResult(await Sender.Send(new MarkDayTicketUsedCommand(id), cancellationToken));
 
-        return result.Error.Code switch
-        {
-            "DayTicket.NotFound" => NotFound(new { error = result.Error }),
-            "DayTicket.AlreadyUsed" => Conflict(new { error = result.Error }),
-            _ => BadRequest(new { error = result.Error })
-        };
-    }
+    [HttpPatch("tickets/{id:guid}/cancel")]
+    public async Task<IActionResult> CancelTicket(
+        [FromRoute] Guid id,
+        [FromBody] CancelDayTicketRequest? request,
+        CancellationToken cancellationToken = default)
+        => HandleResult(await Sender.Send(new CancelDayTicketCommand(id, request?.Reason), cancellationToken));
+
+    [HttpPost("tickets/{id:guid}/pay")]
+    public async Task<IActionResult> PayTicket(
+        [FromRoute] Guid id,
+        [FromBody] PayDayTicketRequest? request,
+        CancellationToken cancellationToken = default)
+        => HandleResult(await Sender.Send(
+            new PayDayTicketCommand(id, request?.PaymentMethod ?? PaymentMethodType.VietQr),
+            cancellationToken));
+
+    [HttpDelete("tickets/{id:guid}")]
+    public async Task<IActionResult> DeleteTicket(
+        [FromRoute] Guid id,
+        CancellationToken cancellationToken = default)
+        => HandleResult(await Sender.Send(new DeleteDayTicketCommand(id), cancellationToken));
 }

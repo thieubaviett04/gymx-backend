@@ -13,6 +13,7 @@ public class UpdateEmployeeCommandHandler(
     IUserRepository userRepository,
     IRoleRepository roleRepository,
     ITrainerRepository trainerRepository,
+    INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<UpdateEmployeeCommand, Result<EmployeeDetailDto>>
 {
@@ -74,11 +75,11 @@ public class UpdateEmployeeCommandHandler(
             }
         }
 
-        employee.UpdateInfo(command.Position, command.BaseSalaryRate, command.EmploymentStatus);
+        employee.UpdateInfo(command.Position, command.BaseSalaryRate, command.EmploymentStatus, command.Nickname, command.InternalNote, command.Province, command.Ward);
 
         if (!string.IsNullOrWhiteSpace(command.EmploymentStatus))
         {
-            if (command.EmploymentStatus == EmployeeStatus.Inactive)
+            if (command.EmploymentStatus == EmployeeStatus.Inactive || command.EmploymentStatus == EmployeeStatus.OnLeave)
             {
                 user.SetAccountStatus(AccountStatus.Inactive);
             }
@@ -117,6 +118,12 @@ public class UpdateEmployeeCommandHandler(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var detail = await employeeRepository.GetEmployeeDetailByIdAsync(employee.Id, cancellationToken);
+        await notificationService.NotifyActivityAsync(
+            "Cập nhật hồ sơ nhân viên",
+            $"Đã cập nhật thông tin nhân viên {detail?.FullName ?? user.FullName} ({employee.EmployeeCode}).",
+            NotificationType.System,
+            cancellationToken: cancellationToken);
+
         return Result.Success(detail!);
     }
 }

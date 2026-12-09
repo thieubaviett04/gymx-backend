@@ -20,7 +20,11 @@ public record UpdateEmployeeCommand(
     Guid? SpecializationId = null,
     short? ExperienceYears = null,
     decimal? PricePerSession = null,
-    string? Description = null) : IRequest<Result<EmployeeDetailDto>>
+    string? Description = null,
+    string? Nickname = null,
+    string? InternalNote = null,
+    string? Province = null,
+    string? Ward = null) : IRequest<Result<EmployeeDetailDto>>
 {
     public static UpdateEmployeeCommand FromRequest(Guid id, UpdateEmployeeRequest req) => new(
         id,
@@ -36,5 +40,9 @@ public record UpdateEmployeeCommand(
         req.SpecializationId,
         req.ExperienceYears,
         req.PricePerSession,
-        string.IsNullOrWhiteSpace(req.Description) ? null : req.Description.Trim());
+        string.IsNullOrWhiteSpace(req.Description) ? null : req.Description.Trim(),
+        req.Nickname,
+        req.InternalNote,
+        req.Province,
+        req.Ward);
 }

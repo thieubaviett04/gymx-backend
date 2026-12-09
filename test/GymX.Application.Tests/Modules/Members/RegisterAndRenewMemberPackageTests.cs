@@ -1,12 +1,16 @@
+using System.Linq.Expressions;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
+using GymX.Application.Modules.Contracts.Commands.RegisterMemberPackage;
+using GymX.Application.Modules.Contracts.DTOs.Response;
+using GymX.Application.Modules.ContractRenewals.Commands.RenewMemberPackage;
+using GymX.Application.Modules.ContractTransfers.DTOs.Response;
 using GymX.Application.Modules.Invoices.DTOs.Response;
-using GymX.Application.Modules.Members.Commands.RegisterMemberPackage;
-using GymX.Application.Modules.Members.Commands.RenewMemberPackage;
 using GymX.Application.Modules.Members.DTOs.Response;
 using GymX.Application.Modules.Packages.DTOs.Response;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
+using GymX.Domain.Constants.Contracts;
 using GymX.Domain.Constants.Finance;
 using GymX.Domain.Entities.Finance;
 using GymX.Domain.Entities.Members;
@@ -33,6 +37,7 @@ public class RegisterAndRenewMemberPackageTests
             invoiceRepo,
             new FakePaymentService(),
             currentUserService,
+            new FakeNotificationService(),
             unitOfWork);
 
         var command = new RegisterMemberPackageCommand(
@@ -68,6 +73,7 @@ public class RegisterAndRenewMemberPackageTests
             invoiceRepo,
             new FakePaymentService(),
             currentUserService,
+            new FakeNotificationService(),
             unitOfWork);
 
         var command = new RegisterMemberPackageCommand(
@@ -108,6 +114,7 @@ public class RegisterAndRenewMemberPackageTests
             invoiceRepo,
             new FakePaymentService(),
             currentUserService,
+            new FakeNotificationService(),
             unitOfWork);
 
         var pastDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-10));
@@ -150,6 +157,7 @@ public class RegisterAndRenewMemberPackageTests
             invoiceRepo,
             new FakePaymentService(),
             currentUserService,
+            new FakeNotificationService(),
             unitOfWork);
 
         var startDate = DateOnly.FromDateTime(DateTime.UtcNow);
@@ -224,8 +232,10 @@ public class RegisterAndRenewMemberPackageTests
             memberPackageRepo,
             packageRepo,
             invoiceRepo,
+            new FakeRenewalHistoryRepo(),
             new FakePaymentService(),
             currentUserService,
+            new FakeNotificationService(),
             unitOfWork);
 
         var command = new RenewMemberPackageCommand(
@@ -320,7 +330,8 @@ public class FakeMemberRepo : IMemberRepository
     public Task<string> GenerateNextMemberCodeAsync(CancellationToken cancellationToken = default) => Task.FromResult("HV0001");
     public Task<bool> HasActiveMemberPackageAsync(Guid memberId, CancellationToken cancellationToken = default) => Task.FromResult(false);
     public Task<Member?> GetByMemberCodeAsync(string memberCode, CancellationToken cancellationToken = default) => Task.FromResult<Member?>(null);
-    public Task<PagedResult<MemberSummaryDto>> GetMembersPagedAsync(string? search, string? status, int pageIndex, int pageSize, CancellationToken cancellationToken = default) => Task.FromResult(new PagedResult<MemberSummaryDto>([], 0, 1, 10));
+    public Task<PagedResult<MemberSummaryDto>> GetMembersPagedAsync(string? search, string? status, int pageIndex, int pageSize, string? customerSource = null, string? attendanceLevel = null, string? debtStatus = null, CancellationToken cancellationToken = default) => Task.FromResult(new PagedResult<MemberSummaryDto>([], 0, 1, 10));
+    public Task<MemberFaceDetailDto?> GetMemberFaceDetailAsync(Guid memberId, CancellationToken cancellationToken = default) => Task.FromResult<MemberFaceDetailDto?>(null);
     public Task<PagedResult<MemberCheckinDto>> GetCheckinHistoryPagedAsync(Guid memberId, int pageIndex, int pageSize, CancellationToken cancellationToken = default) => Task.FromResult(new PagedResult<MemberCheckinDto>([], 0, 1, 10));
     public Task<PagedResult<MemberTransactionDto>> GetTransactionsPagedAsync(Guid memberId, int pageIndex, int pageSize, CancellationToken cancellationToken = default) => Task.FromResult(new PagedResult<MemberTransactionDto>([], 0, 1, 10));
     public Task<IReadOnlyList<Member>> GetAllAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<Member>>(Members.Values.ToList());
@@ -328,6 +339,14 @@ public class FakeMemberRepo : IMemberRepository
     public Task AddRangeAsync(IEnumerable<Member> entities, CancellationToken cancellationToken = default) { foreach (var e in entities) Members[e.Id] = e; return Task.CompletedTask; }
     public void Update(Member entity) => Members[entity.Id] = entity;
     public void Delete(Member entity) => Members.Remove(entity.Id);
+    public Task<IReadOnlyList<Member>> FindAsync(Expression<Func<Member, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<Member>>(Members.Values.Where(predicate.Compile()).ToList());
+    public Task<Member?> FirstOrDefaultAsync(Expression<Func<Member, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(Members.Values.FirstOrDefault(predicate.Compile()));
+    public Task<int> CountAsync(Expression<Func<Member, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(Members.Values.Count(predicate.Compile()));
+    public Task<bool> AnyAsync(Expression<Func<Member, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(Members.Values.Any(predicate.Compile()));
 }
 
 public class FakeMemberPackageRepo : IMemberPackageRepository
@@ -371,6 +390,46 @@ public class FakeMemberPackageRepo : IMemberPackageRepository
     public Task<AdminMemberPackageDetailDto?> GetAdminMemberPackageDetailAsync(Guid id, CancellationToken cancellationToken = default)
         => Task.FromResult<AdminMemberPackageDetailDto?>(null);
 
+    public Task<MemberPackageDetailDto?> GetMemberPackageDetailDtoAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var pkg = SavedMemberPackages.FirstOrDefault(p => p.Id == id);
+        if (pkg is null) return Task.FromResult<MemberPackageDetailDto?>(null);
+        return Task.FromResult<MemberPackageDetailDto?>(new MemberPackageDetailDto
+        {
+            Id = pkg.Id,
+            PackageId = pkg.PackageId,
+            Status = pkg.Status,
+            StartDate = pkg.StartDate.ToString("yyyy-MM-dd"),
+            EndDate = pkg.EndDate.ToString("yyyy-MM-dd"),
+            TotalSessions = pkg.TotalSessions,
+            UsedSessions = pkg.UsedSessions,
+            RemainingSessions = pkg.RemainingCheckins,
+            Price = pkg.PriceAtPurchase,
+            CreatedDate = pkg.CreatedDate
+        });
+    }
+
+    public Task<List<SequentialPackageOptionDto>> GetSequentialPackageOptionsAsync(
+        Guid targetMemberId,
+        Guid packageId,
+        DateOnly todayVn,
+        Guid? effectiveTrainerId,
+        bool isPtPackage,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult<List<SequentialPackageOptionDto>>([]);
+
+    public Task<string> GenerateNextContractNumberAsync(DateOnly date, CancellationToken cancellationToken = default)
+        => Task.FromResult($"HD-{date:yyyyMMdd}-{SavedMemberPackages.Count + 1:D4}");
+
+    public Task<MemberPackage?> FindOverlappingTargetPackageAsync(
+        Guid targetMemberId,
+        Guid packageId,
+        DateOnly startDate,
+        Guid? targetTrainerId,
+        bool isPtPackage,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult<MemberPackage?>(null);
+
     public Task<MemberPackage?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var pkg = SavedMemberPackages.FirstOrDefault(p => p.Id == id);
@@ -387,6 +446,14 @@ public class FakeMemberPackageRepo : IMemberPackageRepository
     public Task AddRangeAsync(IEnumerable<MemberPackage> entities, CancellationToken cancellationToken = default) { SavedMemberPackages.AddRange(entities); return Task.CompletedTask; }
     public void Update(MemberPackage entity) { }
     public void Delete(MemberPackage entity) => SavedMemberPackages.Remove(entity);
+    public Task<IReadOnlyList<MemberPackage>> FindAsync(Expression<Func<MemberPackage, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<MemberPackage>>(SavedMemberPackages.Where(predicate.Compile()).ToList());
+    public Task<MemberPackage?> FirstOrDefaultAsync(Expression<Func<MemberPackage, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(SavedMemberPackages.FirstOrDefault(predicate.Compile()));
+    public Task<int> CountAsync(Expression<Func<MemberPackage, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(SavedMemberPackages.Count(predicate.Compile()));
+    public Task<bool> AnyAsync(Expression<Func<MemberPackage, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(SavedMemberPackages.Any(predicate.Compile()));
 }
 
 public class FakePackageRepo : IPackageRepository
@@ -451,6 +518,14 @@ public class FakePackageRepo : IPackageRepository
     public Task AddRangeAsync(IEnumerable<Package> entities, CancellationToken cancellationToken = default) { foreach (var e in entities) Packages[e.Id] = e; return Task.CompletedTask; }
     public void Update(Package entity) => Packages[entity.Id] = entity;
     public void Delete(Package entity) => Packages.Remove(entity.Id);
+    public Task<IReadOnlyList<Package>> FindAsync(Expression<Func<Package, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<Package>>(Packages.Values.Where(predicate.Compile()).ToList());
+    public Task<Package?> FirstOrDefaultAsync(Expression<Func<Package, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(Packages.Values.FirstOrDefault(predicate.Compile()));
+    public Task<int> CountAsync(Expression<Func<Package, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(Packages.Values.Count(predicate.Compile()));
+    public Task<bool> AnyAsync(Expression<Func<Package, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(Packages.Values.Any(predicate.Compile()));
 }
 
 public class FakeInvoiceRepo : IInvoiceRepository
@@ -476,6 +551,9 @@ public class FakeInvoiceRepo : IInvoiceRepository
     public Task<Payment?> GetPaymentByInvoiceIdAsync(Guid invoiceId, CancellationToken cancellationToken = default)
         => Task.FromResult(SavedPayments.FirstOrDefault(p => p.InvoiceId == invoiceId));
 
+    public Task<IReadOnlyList<Payment>> GetPaymentsByInvoiceIdAsync(Guid invoiceId, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<Payment>>(SavedPayments.Where(p => p.InvoiceId == invoiceId).ToList());
+
     public Task<IReadOnlyList<Payment>> GetExpiredPendingPaymentsAsync(DateTime utcNow, CancellationToken cancellationToken = default)
     {
         IReadOnlyList<Payment> expired = SavedPayments
@@ -492,6 +570,8 @@ public class FakeInvoiceRepo : IInvoiceRepository
     }
 
     public Task<Invoice?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) => Task.FromResult(SavedInvoices.FirstOrDefault(x => x.Id == id));
+    public Task<IReadOnlyList<Invoice>> GetByReferenceIdAsync(Guid referenceId, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<Invoice>>(SavedInvoices.Where(x => x.ReferenceId == referenceId).ToList());
     public Task<Invoice?> GetByInvoiceNumberAsync(string invoiceNumber, CancellationToken cancellationToken = default) => Task.FromResult(SavedInvoices.FirstOrDefault(x => x.InvoiceNumber == invoiceNumber));
     public Task UpdateAsync(Invoice invoice, CancellationToken cancellationToken = default) => Task.CompletedTask;
     public Task<InvoiceSummaryDto?> GetInvoiceSummaryByIdAsync(Guid id, CancellationToken cancellationToken = default) => Task.FromResult<InvoiceSummaryDto?>(null);
