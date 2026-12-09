@@ -203,7 +203,7 @@ public class EmployeesController(ISender sender) : ControllerBase
     }
 
     [HttpPost("attendance/face-scan")]
-    [Authorize(Policy = PolicyNames.RequireAdmin)]
+    [Authorize(Roles = $"{RoleCode.Admin},{RoleCode.Receptionist}")]
     [RequestSizeLimit(5 * 1024 * 1024)]
     public async Task<IActionResult> FaceScanAttendance(
         IFormFile? file,

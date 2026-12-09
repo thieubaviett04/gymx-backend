@@ -19,6 +19,10 @@ public class MemberSummaryDto
     public decimal RemainingDebt { get; set; }
     public int? DaysSinceLastCheckin { get; set; }
     public bool HasFaceEnrolled { get; set; }
+    public int ViolationCount { get; set; }
+    public string CurrentViolationPolicy { get; set; } = string.Empty;
+    public int NextViolationCount { get; set; }
+    public string SuggestedViolationPolicy { get; set; } = string.Empty;
     public string JoinedAt { get; set; } = string.Empty;
     public DateTime CreatedDate { get; set; }
 }

@@ -1139,6 +1139,13 @@ namespace GymX.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedDate")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("CurrentViolationPolicy")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasDefaultValue("NONE");
+
                     b.Property<string>("CustomerSource")
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
@@ -1196,6 +1203,11 @@ namespace GymX.Infrastructure.Migrations
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
+
+                    b.Property<int>("ViolationCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
 
                     b.Property<string>("Ward")
                         .HasMaxLength(100)
@@ -2011,6 +2023,92 @@ namespace GymX.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("member_package_transfer_histories", (string)null);
+                });
+
+            modelBuilder.Entity("GymX.Domain.Entities.Members.MemberViolation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AppliedPolicy")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EvidenceUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<decimal>("FineAmount")
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<string>("LastModifiedBy")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("LastModifiedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("PenaltyRuleId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RecordedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ReviewNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ReviewedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<int?>("SuspensionDays")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ViolationCode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MemberId");
+
+                    b.HasIndex("OccurredAt");
+
+                    b.HasIndex("PenaltyRuleId");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("ViolationCode")
+                        .IsUnique();
+
+                    b.HasIndex("MemberId", "Status");
+
+                    b.ToTable("member_violations", (string)null);
                 });
 
             modelBuilder.Entity("GymX.Domain.Entities.Notifications.Notification", b =>
@@ -3050,6 +3148,25 @@ namespace GymX.Infrastructure.Migrations
                     b.Navigation("Member");
 
                     b.Navigation("Package");
+                });
+
+            modelBuilder.Entity("GymX.Domain.Entities.Members.MemberViolation", b =>
+                {
+                    b.HasOne("GymX.Domain.Entities.Members.Member", "Member")
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GymX.Domain.Entities.Payroll.PenaltyRule", "PenaltyRule")
+                        .WithMany()
+                        .HasForeignKey("PenaltyRuleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Member");
+
+                    b.Navigation("PenaltyRule");
                 });
 
             modelBuilder.Entity("GymX.Domain.Entities.Packages.Package", b =>

@@ -71,6 +71,13 @@ public class MemberRepository(ApplicationDbContext context) : GenericRepository<
         return DbSet.FirstOrDefaultAsync(m => m.MemberCode == memberCode && !m.IsDeleted, cancellationToken);
     }
 
+    public Task<List<Member>> GetViolationSuspendedMembersAsync(CancellationToken cancellationToken = default)
+    {
+        return DbSet
+            .Where(member => !member.IsDeleted && member.MemberStatus == MemberStatus.Suspended)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<PagedResult<MemberSummaryDto>> GetMembersPagedAsync(
         string? search,
         string? status,
@@ -172,6 +179,8 @@ public class MemberRepository(ApplicationDbContext context) : GenericRepository<
                 x.User.PhoneNumber,
                 x.User.AvatarUrl,
                 x.Member.MemberStatus,
+                x.Member.ViolationCount,
+                x.Member.CurrentViolationPolicy,
                 x.Member.NationalId,
                 x.Member.CustomerSource,
                 x.Member.AssignedEmployeeId,
@@ -234,6 +243,10 @@ public class MemberRepository(ApplicationDbContext context) : GenericRepository<
                 RemainingDebt = Math.Max(0m, x.RemainingDebt),
                 DaysSinceLastCheckin = daysSinceLastCheckin,
                 HasFaceEnrolled = x.HasFaceEnrolled,
+                ViolationCount = x.ViolationCount,
+                CurrentViolationPolicy = x.CurrentViolationPolicy,
+                NextViolationCount = x.ViolationCount + 1,
+                SuggestedViolationPolicy = MemberViolationPolicy.ResolveEscalatedPolicy(x.ViolationCount),
                 JoinedAt = x.JoinDate.ToString("yyyy-MM-dd"),
                 CreatedDate = x.CreatedDate
             };
@@ -318,6 +331,57 @@ public class MemberRepository(ApplicationDbContext context) : GenericRepository<
             .AsNoTracking()
             .AnyAsync(f => f.UserId == raw.User.Id && f.Status == "ACTIVE" && f.ExternalFaceId != null, cancellationToken);
 
+        DateOnly? suspendedFrom = null;
+        DateOnly? suspendedUntil = null;
+        if (raw.Member.MemberStatus == MemberStatus.Suspended)
+        {
+            var suspendedRanges = await Context.MemberPackages
+                .AsNoTracking()
+                .Where(mp => mp.MemberId == memberId &&
+                             mp.Status == MemberPackageStatus.Suspended &&
+                             mp.SuspendedReason != null &&
+                             EF.Functions.ILike(mp.SuspendedReason, $"{MemberViolationPolicy.ViolationSuspendReasonPrefix}%"))
+                .Select(mp => new { mp.FreezeStartDate, mp.SuspendedUntil })
+                .ToListAsync(cancellationToken);
+
+            if (suspendedRanges.Count > 0)
+            {
+                suspendedFrom = suspendedRanges
+                    .Where(item => item.FreezeStartDate.HasValue)
+                    .Select(item => item.FreezeStartDate!.Value)
+                    .DefaultIfEmpty()
+                    .Min();
+                if (suspendedFrom == default) suspendedFrom = null;
+
+                suspendedUntil = suspendedRanges
+                    .Where(item => item.SuspendedUntil.HasValue)
+                    .Select(item => item.SuspendedUntil!.Value)
+                    .DefaultIfEmpty()
+                    .Max();
+                if (suspendedUntil == default) suspendedUntil = null;
+            }
+
+            if (!suspendedFrom.HasValue || !suspendedUntil.HasValue)
+            {
+                var latestSuspension = await Context.MemberViolations
+                    .AsNoTracking()
+                    .Where(mv => mv.MemberId == memberId &&
+                                 mv.Status == MemberViolationStatus.Approved &&
+                                 mv.AppliedPolicy == MemberViolationPolicy.Suspend)
+                    .OrderByDescending(mv => mv.ReviewedAt ?? mv.CreatedDate)
+                    .Select(mv => new { mv.ReviewedAt, mv.CreatedDate, mv.SuspensionDays })
+                    .FirstOrDefaultAsync(cancellationToken);
+
+                if (latestSuspension is not null)
+                {
+                    var baseUtc = latestSuspension.ReviewedAt ?? latestSuspension.CreatedDate;
+                    var fromDate = DateOnly.FromDateTime(baseUtc.AddHours(7));
+                    suspendedFrom ??= fromDate;
+                    suspendedUntil ??= fromDate.AddDays(Math.Max(1, latestSuspension.SuspensionDays ?? 7));
+                }
+            }
+        }
+
         var totalPaid = invoiceTotals?.TotalPaid ?? 0m;
         var remainingDebt = Math.Max(0m, (invoiceTotals?.TotalAmount ?? 0m) - totalPaid);
         int? daysSinceLastCheckin = lastCheckin.HasValue
@@ -357,7 +421,13 @@ public class MemberRepository(ApplicationDbContext context) : GenericRepository<
             TotalCheckins = totalCheckins,
             LastCheckinAt = lastCheckin.HasValue ? lastCheckin.Value.ToString("yyyy-MM-ddTHH:mm:ssZ") : null,
             DaysSinceLastCheckin = daysSinceLastCheckin,
-            HasFaceEnrolled = hasFaceEnrolled
+            HasFaceEnrolled = hasFaceEnrolled,
+            ViolationCount = raw.Member.ViolationCount,
+            CurrentViolationPolicy = raw.Member.CurrentViolationPolicy,
+            NextViolationCount = raw.Member.GetNextViolationCount(),
+            SuggestedViolationPolicy = raw.Member.ResolveNextSuggestedPolicy(),
+            ViolationSuspendedFrom = suspendedFrom?.ToString("yyyy-MM-dd"),
+            ViolationSuspendedUntil = suspendedUntil?.ToString("yyyy-MM-dd")
         };
     }
 

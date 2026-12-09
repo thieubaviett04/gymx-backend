@@ -37,6 +37,11 @@ public sealed class RenewMemberPackageCommandHandler(
             return Result.Failure<MemberPackageDetailDto>(MemberErrors.NotFound);
         }
 
+        if (member.MemberStatus != MemberStatus.Active)
+        {
+            return Result.Failure<MemberPackageDetailDto>(MemberErrors.StatusRestricted);
+        }
+
         MemberPackage? memberPackage = null;
         if (command.PackageId.HasValue)
         {
@@ -61,6 +66,11 @@ public sealed class RenewMemberPackageCommandHandler(
         if (memberPackage is null)
         {
             return Result.Failure<MemberPackageDetailDto>(MemberPackageErrors.NotFound);
+        }
+
+        if (memberPackage.Status == MemberPackageStatus.Locked)
+        {
+            return Result.Failure<MemberPackageDetailDto>(MemberPackageErrors.LockedByViolation);
         }
 
         var package = await packageRepository.GetByIdAsync(memberPackage.PackageId, cancellationToken);

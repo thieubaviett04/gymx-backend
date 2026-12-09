@@ -35,6 +35,11 @@ public sealed class ReinstateMemberPackageCommandHandler(
             return Result.Failure<MemberPackageDetailDto>(MemberPackageErrors.NotSuspended);
         }
 
+        if (memberPackage.IsSuspendedForViolation())
+        {
+            return Result.Failure<MemberPackageDetailDto>(MemberPackageErrors.CannotReinstateViolationSuspended);
+        }
+
         var vnToday = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         var effectiveDate = command.ResumeDate ?? vnToday;
         var activeFreeze = await contractFreezeRepository.GetLatestActiveByPackageIdAsync(

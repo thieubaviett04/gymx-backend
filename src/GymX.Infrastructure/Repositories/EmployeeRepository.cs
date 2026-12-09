@@ -427,9 +427,11 @@ public class EmployeeRepository(ApplicationDbContext context) : GenericRepositor
         DateOnly? fromDate = null,
         DateOnly? toDate = null,
         string? status = null,
+        string? search = null,
         CancellationToken cancellationToken = default)
     {
         var query = BuildAttendanceHistoryQuery(
+            search: search,
             employeeId: employeeId,
             status: status,
             fromDate: fromDate,

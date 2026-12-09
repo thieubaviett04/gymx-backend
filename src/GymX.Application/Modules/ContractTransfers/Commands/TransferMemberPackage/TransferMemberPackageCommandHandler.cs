@@ -59,6 +59,11 @@ public sealed class TransferMemberPackageCommandHandler(
             return Result.Failure<MemberPackageDetailDto>(MemberErrors.TargetNotFound);
         }
 
+        if (targetMember.MemberStatus != MemberStatus.Active)
+        {
+            return Result.Failure<MemberPackageDetailDto>(MemberErrors.TargetStatusRestricted);
+        }
+
         var vnToday = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         var transferDate = command.TransferDate ?? vnToday;
         if (transferDate > vnToday)

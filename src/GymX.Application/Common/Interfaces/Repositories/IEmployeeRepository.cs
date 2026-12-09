@@ -32,6 +32,7 @@ public interface IEmployeeRepository : IGenericRepository<Employee>
         DateOnly? fromDate = null,
         DateOnly? toDate = null,
         string? status = null,
+        string? search = null,
         CancellationToken cancellationToken = default);
     Task<PagedResult<EmployeeCheckinItemDto>> GetAllEmployeeCheckinsPagedAsync(
         string? search,

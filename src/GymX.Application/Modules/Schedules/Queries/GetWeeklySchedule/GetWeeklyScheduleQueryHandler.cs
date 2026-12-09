@@ -12,7 +12,7 @@ public class GetWeeklyScheduleQueryHandler(IWorkScheduleRepository workScheduleR
         GetWeeklyScheduleQuery request,
         CancellationToken cancellationToken)
     {
-        var grid = await workScheduleRepository.GetWeeklyGridAsync(request.WeekStart, request.IncludeCancelled, cancellationToken);
+        var grid = await workScheduleRepository.GetWeeklyGridAsync(request.WeekStart, request.IncludeCancelled, employeeId: null, cancellationToken);
         return Result.Success(grid);
     }
 }

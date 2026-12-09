@@ -21,4 +21,5 @@ public interface IPenaltyRuleRepository : IGenericRepository<PenaltyRule>
         CancellationToken cancellationToken = default);
     Task<PenaltyRuleDetailDto?> GetPenaltyRuleDetailByIdAsync(Guid ruleId, CancellationToken cancellationToken = default);
     Task<List<PenaltyRuleLookupDto>> GetLookupAsync(string? targetAudience = null, CancellationToken cancellationToken = default);
+    Task<List<PenaltyRuleLookupDto>> GetLookupAsync(string? targetAudience, bool includeGeneral, CancellationToken cancellationToken = default);
 }
