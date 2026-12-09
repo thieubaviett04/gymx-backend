@@ -3,6 +3,7 @@ using GymX.Domain.Constants.Finance;
 using GymX.Domain.Constants.Payroll;
 using GymX.Domain.Entities.Attendance;
 using GymX.Domain.Entities.Finance;
+using GymX.Domain.Entities.Identity;
 using GymX.Domain.Entities.Payroll;
 using GymX.Domain.Entities.Training;
 using GymX.Domain.Entities.Employees;
@@ -14,6 +15,18 @@ public static class FinanceSeeder
 {
     public static async Task SeedAsync(ApplicationDbContext context)
     {
+        var deskRole = await context.Roles.FirstOrDefaultAsync(r => r.Code == RoleCode.Receptionist);
+        var deskUser = await context.Users.FirstOrDefaultAsync(u => u.Email == "quay@gymx.vn");
+        if (deskUser is null && deskRole is not null)
+        {
+            var deskPasswordHash = BCrypt.Net.BCrypt.HashPassword("GymX@123456", workFactor: 12);
+            deskUser = User.CreateWithPassword("quay@gymx.vn", "Quầy Lễ Tân GymX", deskPasswordHash);
+            deskUser.VerifyEmail();
+            deskUser.AssignRole(deskRole.Id);
+            await context.Users.AddAsync(deskUser);
+            await context.SaveChangesAsync();
+        }
+
         var adminUser = await context.Users.FirstOrDefaultAsync(u => u.Email == "admin@gymx.vn");
         var adminId = adminUser?.Id ?? Guid.NewGuid();
 

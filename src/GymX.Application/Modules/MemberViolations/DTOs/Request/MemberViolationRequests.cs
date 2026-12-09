@@ -6,7 +6,8 @@ public sealed record CreateMemberViolationRequest(
     DateTime OccurredAt,
     string? EvidenceUrl = null,
     string? Note = null,
-    int? SuspensionDays = null);
+    int? SuspensionDays = null,
+    Guid? RecordedBy = null);
 
 public sealed record ReviewMemberViolationRequest(
     bool Approve,

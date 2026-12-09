@@ -24,7 +24,8 @@ public sealed class SuspendMemberPackageCommandHandler(
     IPaymentService paymentService,
     ICurrentUserService currentUserService,
     INotificationService notificationService,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    IEmployeeRepository? employeeRepository = null)
     : IRequestHandler<SuspendMemberPackageCommand, Result<MemberPackageDetailDto>>
 {
     public async Task<Result<MemberPackageDetailDto>> Handle(
@@ -72,6 +73,26 @@ public sealed class SuspendMemberPackageCommandHandler(
 
         var package = await packageRepository.GetByIdAsync(memberPackage.PackageId, cancellationToken);
         var currentUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : (Guid?)null;
+        var effectiveSalesUserId = command.SalesEmployeeId ?? currentUserId;
+        var createdByName = currentUserService.Email;
+        if (command.SalesEmployeeId.HasValue && employeeRepository is not null)
+        {
+            var performer = await employeeRepository.ResolvePerformerAsync(command.SalesEmployeeId.Value, cancellationToken);
+            if (performer is null)
+            {
+                return Result.Failure<MemberPackageDetailDto>(EmployeeErrors.PerformerNotFound);
+            }
+            effectiveSalesUserId = performer.Value.UserId;
+            createdByName = performer.Value.FullName;
+        }
+        else if (currentUserId.HasValue && employeeRepository is not null)
+        {
+            var currentPerformer = await employeeRepository.ResolvePerformerAsync(currentUserId.Value, cancellationToken);
+            if (currentPerformer is not null)
+            {
+                createdByName = currentPerformer.Value.FullName;
+            }
+        }
         var memberDetail = await memberRepository.GetMemberDetailByIdAsync(command.MemberId, cancellationToken);
         var customerName = memberDetail?.FullName ?? command.MemberId.ToString()[..8];
         var customerPhone = memberDetail?.PhoneNumber;
@@ -123,14 +144,14 @@ public sealed class SuspendMemberPackageCommandHandler(
                     pendingFreezeTicketId!.Value,
                     command.ActivateImmediately));
 
-                invoice = Invoice.Create(invoiceNumber, referenceType, memberPackage.Id, totalAmount, totalAmount, command.MemberId, customerName, customerPhone, command.SalesEmployeeId ?? currentUserId, description: $"Phí bảo lưu hợp đồng - Phiếu {ticketCode}");
-                payment = Payment.Create(invoice.Id, PaymentMethodType.VietQr, totalAmount, orderCode.ToString(), currentUserId, freezePayload, gatewayResult.Value.ExpiresAt);
+                invoice = Invoice.Create(invoiceNumber, referenceType, memberPackage.Id, totalAmount, totalAmount, command.MemberId, customerName, customerPhone, effectiveSalesUserId, description: $"Phí bảo lưu hợp đồng - Phiếu {ticketCode}");
+                payment = Payment.Create(invoice.Id, PaymentMethodType.VietQr, totalAmount, orderCode.ToString(), effectiveSalesUserId, freezePayload, gatewayResult.Value.ExpiresAt);
                 paymentInfo = PaymentGatewayHelper.ToInfoDto(gatewayResult.Value, invoice, totalAmount);
             }
             else
             {
-                invoice = Invoice.CreatePaid(invoiceNumber, referenceType, memberPackage.Id, totalAmount, totalAmount, nowUtc, command.MemberId, customerName, customerPhone, command.SalesEmployeeId ?? currentUserId, description: $"Phí bảo lưu hợp đồng - Phiếu {ticketCode}");
-                payment = Payment.CreateSuccess(invoice.Id, PaymentMethodType.Cash, totalAmount, nowUtc, $"PAY-{invoiceNumber}", currentUserId);
+                invoice = Invoice.CreatePaid(invoiceNumber, referenceType, memberPackage.Id, totalAmount, totalAmount, nowUtc, command.MemberId, customerName, customerPhone, effectiveSalesUserId, description: $"Phí bảo lưu hợp đồng - Phiếu {ticketCode}");
+                payment = Payment.CreateSuccess(invoice.Id, PaymentMethodType.Cash, totalAmount, nowUtc, $"PAY-{invoiceNumber}", effectiveSalesUserId);
             }
         }
 
@@ -159,12 +180,12 @@ public sealed class SuspendMemberPackageCommandHandler(
             isOnlineGateway ? 0m : (command.PaidAmount ?? totalAmount),
             command.PaymentMethod ?? PaymentMethodType.Cash,
             invoice?.Id,
-            command.SalesEmployeeId ?? currentUserId,
+            effectiveSalesUserId,
             invoice?.InvoiceNumber,
             command.Reason,
             command.Note,
             ticketStatus,
-            currentUserService.Email);
+            createdByName);
 
         if (pendingFreezeTicketId.HasValue)
         {

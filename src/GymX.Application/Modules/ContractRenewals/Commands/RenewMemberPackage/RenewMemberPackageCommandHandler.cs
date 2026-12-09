@@ -24,7 +24,8 @@ public sealed class RenewMemberPackageCommandHandler(
     IPaymentService paymentService,
     ICurrentUserService currentUserService,
     INotificationService notificationService,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    IEmployeeRepository? employeeRepository = null)
     : IRequestHandler<RenewMemberPackageCommand, Result<MemberPackageDetailDto>>
 {
     public async Task<Result<MemberPackageDetailDto>> Handle(
@@ -118,6 +119,26 @@ public sealed class RenewMemberPackageCommandHandler(
         }
 
         var currentUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : (Guid?)null;
+        var effectiveSalesUserId = command.SalesEmployeeId ?? currentUserId;
+        var createdByName = currentUserService.Email;
+        if (command.SalesEmployeeId.HasValue && employeeRepository is not null)
+        {
+            var performer = await employeeRepository.ResolvePerformerAsync(command.SalesEmployeeId.Value, cancellationToken);
+            if (performer is null)
+            {
+                return Result.Failure<MemberPackageDetailDto>(EmployeeErrors.PerformerNotFound);
+            }
+            effectiveSalesUserId = performer.Value.UserId;
+            createdByName = performer.Value.FullName;
+        }
+        else if (currentUserId.HasValue && employeeRepository is not null)
+        {
+            var currentPerformer = await employeeRepository.ResolvePerformerAsync(currentUserId.Value, cancellationToken);
+            if (currentPerformer is not null)
+            {
+                createdByName = currentPerformer.Value.FullName;
+            }
+        }
         var memberDetail = await memberRepository.GetMemberDetailByIdAsync(member.Id, cancellationToken);
         var customerName = memberDetail?.FullName ?? member.MemberCode;
         var customerPhone = memberDetail?.PhoneNumber ?? member.EmergencyContactPhone;
@@ -164,7 +185,7 @@ public sealed class RenewMemberPackageCommandHandler(
                     member.Id,
                     customerName,
                     customerPhone,
-                    command.SalesEmployeeId ?? currentUserId,
+                    effectiveSalesUserId,
                     description: $"Gia hạn gói {package?.Name ?? "hội viên"} - Phiếu {ticketCode}");
 
                 var payloadJson = JsonSerializer.Serialize(
@@ -175,7 +196,7 @@ public sealed class RenewMemberPackageCommandHandler(
                     PaymentMethodType.VietQr,
                     effectivePrice,
                     orderCode.ToString(),
-                    currentUserId,
+                    effectiveSalesUserId,
                     payloadJson,
                     gatewayResult.Value.ExpiresAt);
 
@@ -193,7 +214,7 @@ public sealed class RenewMemberPackageCommandHandler(
                     member.Id,
                     customerName,
                     customerPhone,
-                    command.SalesEmployeeId ?? currentUserId,
+                    effectiveSalesUserId,
                     description: $"Gia hạn gói {package?.Name ?? "hội viên"} - Phiếu {ticketCode}");
 
                 payment = Payment.CreateSuccess(
@@ -202,7 +223,7 @@ public sealed class RenewMemberPackageCommandHandler(
                     effectivePrice,
                     nowUtc,
                     $"PAY-{invoiceNumber}",
-                    currentUserId);
+                    effectiveSalesUserId);
             }
         }
 
@@ -244,12 +265,12 @@ public sealed class RenewMemberPackageCommandHandler(
             isOnlineGateway ? 0m : (command.PaidAmount ?? effectivePrice),
             command.PaymentMethod ?? PaymentMethodType.Cash,
             invoice?.Id,
-            command.SalesEmployeeId ?? currentUserId,
+            effectiveSalesUserId,
             invoiceNumber,
             command.Note,
             previousStatus,
             ticketStatus,
-            currentUserService.Email);
+            createdByName);
 
         await unitOfWork.ExecuteInTransactionAsync(async () =>
         {

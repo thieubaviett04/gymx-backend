@@ -28,6 +28,8 @@ public sealed class ContractCancellationRepository(ApplicationDbContext context)
                     join m in Context.Members.AsNoTracking() on c.MemberId equals m.Id
                     join u in Context.Users.AsNoTracking() on m.UserId equals u.Id
                     join p in Context.Packages.AsNoTracking() on mp.PackageId equals p.Id
+                    join su in Context.Users.AsNoTracking() on c.SalesEmployeeId equals su.Id into salesUsers
+                    from salesUser in salesUsers.DefaultIfEmpty()
                     select new
                     {
                         c.Id,
@@ -47,6 +49,8 @@ public sealed class ContractCancellationRepository(ApplicationDbContext context)
                         c.RefundDate,
                         c.Reason,
                         c.Status,
+                        c.SalesEmployeeId,
+                        SalesEmployeeName = salesUser != null ? salesUser.FullName : null,
                         c.CreatedByName,
                         c.CreatedDate
                     };
@@ -99,6 +103,8 @@ public sealed class ContractCancellationRepository(ApplicationDbContext context)
             RefundDate = x.RefundDate?.ToString("yyyy-MM-dd"),
             Reason = x.Reason,
             Status = x.Status,
+            SalesEmployeeId = x.SalesEmployeeId,
+            SalesEmployeeName = x.SalesEmployeeName,
             CreatedByName = x.CreatedByName,
             CreatedDate = x.CreatedDate
         }).ToList();
@@ -114,6 +120,8 @@ public sealed class ContractCancellationRepository(ApplicationDbContext context)
                          join m in Context.Members.AsNoTracking() on c.MemberId equals m.Id
                          join u in Context.Users.AsNoTracking() on m.UserId equals u.Id
                          join p in Context.Packages.AsNoTracking() on mp.PackageId equals p.Id
+                         join su in Context.Users.AsNoTracking() on c.SalesEmployeeId equals su.Id into salesUsers
+                         from salesUser in salesUsers.DefaultIfEmpty()
                          select new
                          {
                              c,
@@ -122,7 +130,8 @@ public sealed class ContractCancellationRepository(ApplicationDbContext context)
                              MemberName = u.FullName,
                              MemberPhone = u.PhoneNumber,
                              PackageName = p.Name,
-                             PackageTotalSessions = p.TotalSessions
+                             PackageTotalSessions = p.TotalSessions,
+                             SalesEmployeeName = salesUser != null ? salesUser.FullName : null
                          }).FirstOrDefaultAsync(cancellationToken);
 
         if (row == null) return null;
@@ -150,6 +159,8 @@ public sealed class ContractCancellationRepository(ApplicationDbContext context)
             Note = row.c.Note,
             PreviousPackageStatus = row.c.PreviousPackageStatus,
             Status = row.c.Status,
+            SalesEmployeeId = row.c.SalesEmployeeId,
+            SalesEmployeeName = row.SalesEmployeeName,
             CreatedByName = row.c.CreatedByName,
             CreatedDate = row.c.CreatedDate,
             RevokedAt = row.c.RevokedAt,

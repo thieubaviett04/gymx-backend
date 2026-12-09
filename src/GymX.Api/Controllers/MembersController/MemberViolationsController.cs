@@ -51,12 +51,13 @@ public class MemberViolationsController : ApiControllerBase
         CancellationToken cancellationToken = default)
     {
         var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (!Guid.TryParse(userIdStr, out var recordedBy))
+        if (!Guid.TryParse(userIdStr, out var currentUserId))
         {
             return Unauthorized();
         }
 
         var isAdmin = User.IsInRole(RoleCode.Admin);
+        var recordedBy = request.RecordedBy ?? currentUserId;
 
         var result = await Sender.Send(new CreateMemberViolationCommand(
             request.MemberId,
@@ -66,7 +67,8 @@ public class MemberViolationsController : ApiControllerBase
             request.EvidenceUrl,
             request.Note,
             AutoApprove: isAdmin,
-            SuspensionDays: isAdmin ? request.SuspensionDays : null), cancellationToken);
+            SuspensionDays: isAdmin ? request.SuspensionDays : null,
+            ReviewedBy: isAdmin ? currentUserId : null), cancellationToken);
 
         return HandleCreatedResult(
             nameof(GetMemberViolationById),

@@ -23,7 +23,8 @@ public sealed class CheckoutPosCommandHandler(
     IPaymentService paymentService,
     ICurrentUserService currentUserService,
     INotificationService notificationService,
-    IUnitOfWork unitOfWork) : IRequestHandler<CheckoutPosCommand, Result<PosCheckoutResponse>>
+    IUnitOfWork unitOfWork,
+    IEmployeeRepository? employeeRepository = null) : IRequestHandler<CheckoutPosCommand, Result<PosCheckoutResponse>>
 {
     public async Task<Result<PosCheckoutResponse>> Handle(CheckoutPosCommand request, CancellationToken cancellationToken)
     {
@@ -117,8 +118,31 @@ public sealed class CheckoutPosCommandHandler(
             return Result.Failure<PosCheckoutResponse>(DayTicketErrors.InvalidAmount);
         }
 
-        var staff = await userRepository.GetByIdAsync(currentUserId.Value, cancellationToken);
-        var staffName = staff != null ? (!string.IsNullOrWhiteSpace(staff.FullName) ? staff.FullName : staff.Email) : null;
+        var effectiveStaffUserId = currentUserId.Value;
+        string? staffName = null;
+        if (request.SalesEmployeeId.HasValue)
+        {
+            if (employeeRepository is not null)
+            {
+                var performer = await employeeRepository.ResolvePerformerAsync(request.SalesEmployeeId.Value, cancellationToken);
+                if (performer is null)
+                {
+                    return Result.Failure<PosCheckoutResponse>(EmployeeErrors.PerformerNotFound);
+                }
+                effectiveStaffUserId = performer.Value.UserId;
+                staffName = performer.Value.FullName;
+            }
+            else
+            {
+                effectiveStaffUserId = request.SalesEmployeeId.Value;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(staffName))
+        {
+            var staff = await userRepository.GetByIdAsync(effectiveStaffUserId, cancellationToken);
+            staffName = staff != null ? (!string.IsNullOrWhiteSpace(staff.FullName) ? staff.FullName : staff.Email) : null;
+        }
 
         var isOnlineGateway = totalAmount > 0 && PaymentGatewayHelper.IsOnlineGateway(request.PaymentMethod);
         var paymentMethod = totalAmount <= 0
@@ -142,7 +166,7 @@ public sealed class CheckoutPosCommandHandler(
         {
             var ticket = isOnlineGateway
                 ? DayTicket.CreatePendingPayment(
-                    soldBy: currentUserId.Value,
+                    soldBy: effectiveStaffUserId,
                     priceAtPurchase: totalAmount,
                     ticketDate: effectiveTicketDate,
                     memberId: resolvedMemberId,
@@ -163,7 +187,7 @@ public sealed class CheckoutPosCommandHandler(
                     soldByName: staffName,
                     note: request.Note)
                 : DayTicket.Create(
-                    soldBy: currentUserId.Value,
+                    soldBy: effectiveStaffUserId,
                     priceAtPurchase: totalAmount,
                     ticketDate: effectiveTicketDate,
                     memberId: resolvedMemberId,
@@ -200,7 +224,7 @@ public sealed class CheckoutPosCommandHandler(
 
                 var ticket = isOnlineGateway
                     ? DayTicket.CreatePendingPayment(
-                        soldBy: currentUserId.Value,
+                        soldBy: effectiveStaffUserId,
                         priceAtPurchase: lineTotal,
                         ticketDate: effectiveTicketDate,
                         memberId: resolvedMemberId,
@@ -221,7 +245,7 @@ public sealed class CheckoutPosCommandHandler(
                         soldByName: staffName,
                         note: request.Note)
                     : DayTicket.Create(
-                        soldBy: currentUserId.Value,
+                        soldBy: effectiveStaffUserId,
                         priceAtPurchase: lineTotal,
                         ticketDate: effectiveTicketDate,
                         memberId: resolvedMemberId,
@@ -281,7 +305,7 @@ public sealed class CheckoutPosCommandHandler(
                 resolvedMemberId,
                 customerName,
                 customerPhone,
-                currentUserId.Value,
+                effectiveStaffUserId,
                 invoiceDescription);
 
             var ticketIds = dayTicketsToCreate.Select(ticket => ticket.Id).ToList();
@@ -292,7 +316,7 @@ public sealed class CheckoutPosCommandHandler(
                 paymentMethod,
                 totalAmount,
                 orderCode.ToString(),
-                currentUserId.Value,
+                effectiveStaffUserId,
                 payloadJson,
                 gatewayResult.Value.ExpiresAt);
 
@@ -310,7 +334,7 @@ public sealed class CheckoutPosCommandHandler(
                 resolvedMemberId,
                 customerName,
                 customerPhone,
-                currentUserId.Value,
+                effectiveStaffUserId,
                 invoiceDescription);
 
             payment = Payment.CreateSuccess(
@@ -319,7 +343,7 @@ public sealed class CheckoutPosCommandHandler(
                 totalAmount,
                 nowUtc,
                 $"PAY-{invoiceNumber}",
-                currentUserId.Value);
+                effectiveStaffUserId);
         }
 
         foreach (var ticket in dayTicketsToCreate)

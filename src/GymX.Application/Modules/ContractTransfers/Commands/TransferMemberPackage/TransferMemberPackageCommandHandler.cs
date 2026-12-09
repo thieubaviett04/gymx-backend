@@ -26,7 +26,8 @@ public sealed class TransferMemberPackageCommandHandler(
     IPaymentService paymentService,
     ICurrentUserService currentUserService,
     INotificationService notificationService,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    IEmployeeRepository? employeeRepository = null)
     : IRequestHandler<TransferMemberPackageCommand, Result<MemberPackageDetailDto>>
 {
     public async Task<Result<MemberPackageDetailDto>> Handle(
@@ -221,6 +222,26 @@ public sealed class TransferMemberPackageCommandHandler(
                 : $"Phí sang nhượng hợp đồng - Phiếu {ticketCode}");
 
         var currentUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : (Guid?)null;
+        var effectiveSalesUserId = command.SalesEmployeeId ?? currentUserId;
+        var createdByName = currentUserService.Email;
+        if (command.SalesEmployeeId.HasValue && employeeRepository is not null)
+        {
+            var performer = await employeeRepository.ResolvePerformerAsync(command.SalesEmployeeId.Value, cancellationToken);
+            if (performer is null)
+            {
+                return Result.Failure<MemberPackageDetailDto>(EmployeeErrors.PerformerNotFound);
+            }
+            effectiveSalesUserId = performer.Value.UserId;
+            createdByName = performer.Value.FullName;
+        }
+        else if (currentUserId.HasValue && employeeRepository is not null)
+        {
+            var currentPerformer = await employeeRepository.ResolvePerformerAsync(currentUserId.Value, cancellationToken);
+            if (currentPerformer is not null)
+            {
+                createdByName = currentPerformer.Value.FullName;
+            }
+        }
         var isOnlineGateway = totalAmount > 0 && PaymentGatewayHelper.IsOnlineGateway(command.PaymentMethod);
         PaymentGatewayInfoDto? paymentInfo = null;
         Invoice? invoice = null;
@@ -252,14 +273,14 @@ public sealed class TransferMemberPackageCommandHandler(
                 if (!gatewayResult.IsSuccess)
                     return Result.Failure<MemberPackageDetailDto>(gatewayResult.Error);
 
-                invoice = Invoice.Create(invoiceNumber, referenceType, sourcePackage.Id, totalAmount, totalAmount, payerMemberId, customerName, customerPhone, command.SalesEmployeeId ?? currentUserId, description: invoiceDescription);
-                payment = Payment.Create(invoice.Id, PaymentMethodType.VietQr, totalAmount, orderCode.ToString(), currentUserId, null, gatewayResult.Value.ExpiresAt);
+                invoice = Invoice.Create(invoiceNumber, referenceType, sourcePackage.Id, totalAmount, totalAmount, payerMemberId, customerName, customerPhone, effectiveSalesUserId, description: invoiceDescription);
+                payment = Payment.Create(invoice.Id, PaymentMethodType.VietQr, totalAmount, orderCode.ToString(), effectiveSalesUserId, null, gatewayResult.Value.ExpiresAt);
                 paymentInfo = PaymentGatewayHelper.ToInfoDto(gatewayResult.Value, invoice, totalAmount);
             }
             else
             {
-                invoice = Invoice.CreatePaid(invoiceNumber, referenceType, sourcePackage.Id, totalAmount, totalAmount, nowUtc, payerMemberId, customerName, customerPhone, command.SalesEmployeeId ?? currentUserId, description: invoiceDescription);
-                payment = Payment.CreateSuccess(invoice.Id, PaymentMethodType.Cash, totalAmount, nowUtc, $"PAY-{invoiceNumber}", currentUserId);
+                invoice = Invoice.CreatePaid(invoiceNumber, referenceType, sourcePackage.Id, totalAmount, totalAmount, nowUtc, payerMemberId, customerName, customerPhone, effectiveSalesUserId, description: invoiceDescription);
+                payment = Payment.CreateSuccess(invoice.Id, PaymentMethodType.Cash, totalAmount, nowUtc, $"PAY-{invoiceNumber}", effectiveSalesUserId);
             }
         }
 
@@ -290,12 +311,12 @@ public sealed class TransferMemberPackageCommandHandler(
             isOnlineGateway ? 0m : (command.PaidAmount ?? totalAmount),
             command.PaymentMethod ?? PaymentMethodType.Cash,
             invoice?.Id,
-            command.SalesEmployeeId ?? currentUserId,
+            effectiveSalesUserId,
             activateImmediately,
             null,
             null,
             isOnlineGateway ? TransferTicketStatus.PendingPayment : TransferTicketStatus.AutoApproved,
-            currentUserService.Email,
+            createdByName,
             targetTrainerId,
             trainerUpgradeFee);
 
@@ -309,8 +330,8 @@ public sealed class TransferMemberPackageCommandHandler(
                     transferHistory,
                     sourcePackage,
                     command.PaidAmount ?? totalAmount,
-                    currentUserId,
-                    currentUserService.Email ?? "System",
+                    effectiveSalesUserId,
+                    createdByName ?? "System",
                     cancellationToken);
             }
             await transferHistoryRepository.AddAsync(transferHistory, cancellationToken);

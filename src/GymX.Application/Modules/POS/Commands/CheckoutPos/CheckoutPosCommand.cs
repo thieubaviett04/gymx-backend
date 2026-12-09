@@ -18,4 +18,5 @@ public record CheckoutPosCommand(
     decimal VatPercent,
     bool PriceIncludesVat,
     string PaymentMethod,
-    string? Note) : IRequest<Result<PosCheckoutResponse>>;
+    string? Note,
+    Guid? SalesEmployeeId = null) : IRequest<Result<PosCheckoutResponse>>;
