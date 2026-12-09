@@ -16,4 +16,8 @@ public interface IFinancialAnalyticsRepository
         DateOnly? fromDate,
         DateOnly? toDate,
         CancellationToken cancellationToken = default);
+
+    Task<DashboardOverviewDto> GetDashboardOverviewAsync(
+        string chartPeriod,
+        CancellationToken cancellationToken = default);
 }

@@ -1,4 +1,5 @@
 using GymX.Application.Modules.Analytics.Queries.ExportRevenueReport;
+using GymX.Application.Modules.Analytics.Queries.GetDashboardOverview;
 using GymX.Application.Modules.Analytics.Queries.GetRevenueAnalytics;
 using GymX.Domain.Constants.Identity;
 using MediatR;
@@ -25,6 +26,21 @@ public class AnalyticsController(ISender sender) : ControllerBase
             fromDate,
             toDate,
             metric), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value });
+        }
+
+        return BadRequest(new { error = result.Error });
+    }
+
+    [HttpGet("dashboard")]
+    public async Task<IActionResult> GetDashboardOverview(
+        [FromQuery] string chartPeriod = "year",
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(new GetDashboardOverviewQuery(chartPeriod), cancellationToken);
 
         if (result.IsSuccess)
         {
