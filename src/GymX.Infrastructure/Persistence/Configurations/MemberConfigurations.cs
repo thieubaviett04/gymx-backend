@@ -1,3 +1,4 @@
+using GymX.Domain.Constants;
 using GymX.Domain.Entities.Members;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -27,6 +28,11 @@ public class MemberConfiguration : IEntityTypeConfiguration<Member>
         builder.Property(m => m.Ward).HasMaxLength(100);
         builder.Property(m => m.CustomerSource).HasMaxLength(30);
         builder.Property(m => m.MemberStatus).IsRequired().HasMaxLength(20);
+        builder.Property(m => m.ViolationCount).HasDefaultValue(0);
+        builder.Property(m => m.CurrentViolationPolicy)
+            .IsRequired()
+            .HasMaxLength(30)
+            .HasDefaultValue(MemberViolationPolicy.None);
 
         builder.HasOne<GymX.Domain.Entities.Identity.User>()
             .WithOne()
@@ -236,5 +242,40 @@ public class MemberPackageCancellationHistoryConfiguration : IEntityTypeConfigur
         builder.HasIndex(c => c.MemberId);
         builder.HasIndex(c => c.Status);
         builder.HasIndex(c => c.CreatedDate);
+    }
+}
+
+public class MemberViolationConfiguration : IEntityTypeConfiguration<MemberViolation>
+{
+    public void Configure(EntityTypeBuilder<MemberViolation> builder)
+    {
+        builder.ToTable("member_violations");
+        builder.HasKey(v => v.Id);
+
+        builder.Property(v => v.ViolationCode).IsRequired().HasMaxLength(50);
+        builder.HasIndex(v => v.ViolationCode).IsUnique();
+
+        builder.Property(v => v.FineAmount).HasColumnType("numeric(12,2)");
+        builder.Property(v => v.EvidenceUrl).HasMaxLength(1000);
+        builder.Property(v => v.Note).HasMaxLength(500);
+        builder.Property(v => v.Status).IsRequired().HasMaxLength(30);
+        builder.Property(v => v.AppliedPolicy).HasMaxLength(30);
+        builder.Property(v => v.ReviewNote).HasMaxLength(500);
+
+        builder.HasOne(v => v.Member)
+            .WithMany()
+            .HasForeignKey(v => v.MemberId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne(v => v.PenaltyRule)
+            .WithMany()
+            .HasForeignKey(v => v.PenaltyRuleId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(v => v.MemberId);
+        builder.HasIndex(v => new { v.MemberId, v.Status });
+        builder.HasIndex(v => v.PenaltyRuleId);
+        builder.HasIndex(v => v.Status);
+        builder.HasIndex(v => v.OccurredAt);
     }
 }

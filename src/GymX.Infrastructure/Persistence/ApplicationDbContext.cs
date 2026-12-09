@@ -39,6 +39,7 @@ namespace GymX.Infrastructure.Persistence
         public DbSet<FaceData> FaceData => Set<FaceData>();
 
         public DbSet<Member> Members => Set<Member>();
+        public DbSet<MemberViolation> MemberViolations => Set<MemberViolation>();
         public DbSet<MemberPackage> MemberPackages => Set<MemberPackage>();
         public DbSet<MemberPackageFreezeHistory> MemberPackageFreezeHistories => Set<MemberPackageFreezeHistory>();
         public DbSet<MemberPackageRenewalHistory> MemberPackageRenewalHistories => Set<MemberPackageRenewalHistory>();

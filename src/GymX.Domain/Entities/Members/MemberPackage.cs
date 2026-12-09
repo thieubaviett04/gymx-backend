@@ -250,7 +250,7 @@ public class MemberPackage : EntityAuditBase
 
     public void Activate()
     {
-        if (Status != MemberPackageStatus.Suspended)
+        if (Status != MemberPackageStatus.Suspended && Status != MemberPackageStatus.Locked)
         {
             Status = MemberPackageStatus.Active;
         }
@@ -317,9 +317,45 @@ public class MemberPackage : EntityAuditBase
         if (!string.IsNullOrWhiteSpace(note)) NoteForAdmin = note;
     }
 
+    public void SuspendForViolation(DateOnly freezeStartDate, DateOnly suspendedUntil, string reason)
+    {
+        Status = MemberPackageStatus.Suspended;
+        FreezeStartDate = freezeStartDate;
+        SuspendedUntil = suspendedUntil;
+        SuspendedReason = reason;
+        NoteForAdmin = reason;
+    }
+
+    public bool IsSuspendedForViolation() =>
+        Status == MemberPackageStatus.Suspended &&
+        SuspendedReason is not null &&
+        SuspendedReason.StartsWith(MemberViolationPolicy.ViolationSuspendReasonPrefix, StringComparison.OrdinalIgnoreCase);
+
+    public void UpdateViolationSuspensionUntil(DateOnly suspendedUntil)
+    {
+        if (IsSuspendedForViolation())
+        {
+            SuspendedUntil = suspendedUntil;
+        }
+    }
+
+    public void LockForViolation(string reason)
+    {
+        Status = MemberPackageStatus.Locked;
+        SuspendedUntil = null;
+        SuspendedReason = reason;
+        CancelReason = reason;
+        CancelledAt ??= DateTime.UtcNow;
+        NoteForAdmin = reason;
+    }
+
     public void Reinstate(int extensionDays = 0)
     {
-        if (Status != MemberPackageStatus.Suspended)
+        if (Status != MemberPackageStatus.Suspended && Status != MemberPackageStatus.Locked)
+        {
+            Status = MemberPackageStatus.Active;
+        }
+        else if (Status == MemberPackageStatus.Suspended)
         {
             Status = MemberPackageStatus.Active;
         }
@@ -344,7 +380,7 @@ public class MemberPackage : EntityAuditBase
 
     public void RevokeTransfer()
     {
-        if (Status != MemberPackageStatus.Suspended)
+        if (Status != MemberPackageStatus.Suspended && Status != MemberPackageStatus.Locked)
         {
             Status = MemberPackageStatus.Active;
         }
