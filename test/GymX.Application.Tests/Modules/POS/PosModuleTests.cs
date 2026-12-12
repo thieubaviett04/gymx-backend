@@ -579,6 +579,7 @@ public class FakeUserRepo : IUserRepository
     public Task<User?> GetUserWithRolesByIdAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult<User?>(null);
     public Task<IReadOnlyList<Guid>> GetActiveUserIdsByRoleAsync(string roleCode, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<Guid>>([]);
     public Task<(string FullName, List<string> Roles)?> GetActorSummaryAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult<(string FullName, List<string> Roles)?>(null);
+    public Task<bool> HasEmployeeProfileAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(false);
     public Task<IReadOnlyList<User>> FindAsync(Expression<Func<User, bool>> predicate, CancellationToken cancellationToken = default)
         => Task.FromResult<IReadOnlyList<User>>(Users.Values.Where(predicate.Compile()).ToList());
     public Task<User?> FirstOrDefaultAsync(Expression<Func<User, bool>> predicate, CancellationToken cancellationToken = default)

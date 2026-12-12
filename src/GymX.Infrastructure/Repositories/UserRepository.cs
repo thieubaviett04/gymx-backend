@@ -71,6 +71,11 @@ public class UserRepository(ApplicationDbContext context) : GenericRepository<Us
         return result is null ? null : (result.FullName, result.Roles);
     }
 
+    public Task<bool> HasEmployeeProfileAsync(Guid userId, CancellationToken cancellationToken = default)
+        => Context.Employees
+            .AsNoTracking()
+            .AnyAsync(e => e.UserId == userId && !e.IsDeleted, cancellationToken);
+
     public async Task<UserProfileDto?> GetFullProfileAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         var user = await Context.Users

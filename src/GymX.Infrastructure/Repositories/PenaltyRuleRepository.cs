@@ -2,6 +2,7 @@ using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.PenaltyRules.DTOs.Response;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
+using GymX.Domain.Constants.Payroll;
 using GymX.Domain.Entities.Payroll;
 using GymX.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -19,16 +20,26 @@ public class PenaltyRuleRepository(ApplicationDbContext context)
 
     public async Task<bool> IsRuleAppliedAsync(Guid ruleId, CancellationToken cancellationToken = default)
     {
-        return await Context.Violations.AnyAsync(violation =>
-            violation.PenaltyRuleId == ruleId,
-            cancellationToken);
+        return await Context.Violations.AnyAsync(
+                   violation => violation.PenaltyRuleId == ruleId && violation.Status != "CANCELLED",
+                   cancellationToken) ||
+               await Context.MemberViolations.AnyAsync(
+                   memberViolation => memberViolation.PenaltyRuleId == ruleId &&
+                                      memberViolation.Status != MemberViolationStatus.Rejected,
+                   cancellationToken);
     }
 
     public async Task<int> CountViolationsAsync(Guid ruleId, CancellationToken cancellationToken = default)
     {
-        return await Context.Violations.CountAsync(violation =>
-            violation.PenaltyRuleId == ruleId,
+        var employeeViolationsCount = await Context.Violations.CountAsync(
+            violation => violation.PenaltyRuleId == ruleId && violation.Status != "CANCELLED",
             cancellationToken);
+        var memberViolationsCount = await Context.MemberViolations.CountAsync(
+            memberViolation => memberViolation.PenaltyRuleId == ruleId &&
+                               memberViolation.Status == MemberViolationStatus.Approved,
+            cancellationToken);
+
+        return employeeViolationsCount + memberViolationsCount;
     }
 
     public async Task<PagedResult<PenaltyRuleSummaryDto>> GetPenaltyRulesPagedAsync(
@@ -99,7 +110,13 @@ public class PenaltyRuleRepository(ApplicationDbContext context)
                 EffectiveDate = penaltyRule.EffectiveDate,
                 EffectiveFrom = penaltyRule.EffectiveFrom,
                 Description = penaltyRule.Description,
-                ViolationsCount = Context.Violations.Count(violation => violation.PenaltyRuleId == penaltyRule.Id),
+                ViolationsCount =
+                    Context.Violations.Count(violation =>
+                        violation.PenaltyRuleId == penaltyRule.Id &&
+                        violation.Status != "CANCELLED") +
+                    Context.MemberViolations.Count(memberViolation =>
+                        memberViolation.PenaltyRuleId == penaltyRule.Id &&
+                        memberViolation.Status == MemberViolationStatus.Approved),
                 CreatedDate = penaltyRule.CreatedDate
             })
             .ToListAsync(cancellationToken);
@@ -119,7 +136,14 @@ public class PenaltyRuleRepository(ApplicationDbContext context)
         }
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
-        var appliedViolationsCount = await Context.Violations.CountAsync(violation => violation.PenaltyRuleId == penaltyRule.Id, cancellationToken);
+        var employeeViolationsCount = await Context.Violations.CountAsync(
+            violation => violation.PenaltyRuleId == penaltyRule.Id && violation.Status != "CANCELLED",
+            cancellationToken);
+        var memberViolationsCount = await Context.MemberViolations.CountAsync(
+            memberViolation => memberViolation.PenaltyRuleId == penaltyRule.Id &&
+                               memberViolation.Status == MemberViolationStatus.Approved,
+            cancellationToken);
+        var appliedViolationsCount = employeeViolationsCount + memberViolationsCount;
 
         return new PenaltyRuleDetailDto
         {
@@ -143,7 +167,13 @@ public class PenaltyRuleRepository(ApplicationDbContext context)
         };
     }
 
-    public async Task<List<PenaltyRuleLookupDto>> GetLookupAsync(string? targetAudience = null, CancellationToken cancellationToken = default)
+    public Task<List<PenaltyRuleLookupDto>> GetLookupAsync(string? targetAudience = null, CancellationToken cancellationToken = default)
+        => GetLookupAsync(targetAudience, includeGeneral: true, cancellationToken);
+
+    public async Task<List<PenaltyRuleLookupDto>> GetLookupAsync(
+        string? targetAudience,
+        bool includeGeneral,
+        CancellationToken cancellationToken = default)
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
 
@@ -151,12 +181,15 @@ public class PenaltyRuleRepository(ApplicationDbContext context)
             .AsNoTracking()
             .Where(rule => !rule.IsDeleted &&
                 (rule.Status == PenaltyRuleStatus.Active ||
+                rule.Status == PenaltyRuleStatus.Applied ||
                 (rule.Status == PenaltyRuleStatus.Pending && rule.EffectiveDate <= today)));
 
         if (!string.IsNullOrWhiteSpace(targetAudience) && targetAudience.Trim().ToUpperInvariant() != "ALL")
         {
             var filterAudience = targetAudience.Trim().ToUpperInvariant();
-            query = query.Where(rule => rule.ViolationType == filterAudience || rule.ViolationType == RuleTargetAudience.General);
+            query = query.Where(rule =>
+                rule.ViolationType == filterAudience ||
+                (includeGeneral && rule.ViolationType == RuleTargetAudience.General));
         }
 
         return await query
@@ -172,5 +205,70 @@ public class PenaltyRuleRepository(ApplicationDbContext context)
                 rule.Description
             ))
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<PagedResult<PenaltyRuleViolatorDto>> GetRuleViolatorsPagedAsync(
+        Guid ruleId,
+        int pageIndex,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var employeeQuery =
+            from violation in Context.Violations.AsNoTracking()
+            join employee in Context.Employees.AsNoTracking() on violation.EmployeeId equals employee.Id
+            join user in Context.Users.AsNoTracking() on employee.UserId equals user.Id
+            where violation.PenaltyRuleId == ruleId && violation.Status != ViolationStatus.Cancelled
+            orderby violation.OccurredAt descending, violation.CreatedDate descending
+            select new PenaltyRuleViolatorDto(
+                violation.Id,
+                violation.ViolationCode,
+                RuleTargetAudience.Staff,
+                employee.Id,
+                employee.EmployeeCode,
+                user.FullName,
+                violation.FineAmount,
+                violation.OccurredAt,
+                violation.Status);
+
+        var memberQuery =
+            from memberViolation in Context.MemberViolations.AsNoTracking()
+            join member in Context.Members.AsNoTracking() on memberViolation.MemberId equals member.Id
+            join user in Context.Users.AsNoTracking() on member.UserId equals user.Id
+            where memberViolation.PenaltyRuleId == ruleId && memberViolation.Status == MemberViolationStatus.Approved
+            orderby memberViolation.OccurredAt descending, memberViolation.CreatedDate descending
+            select new PenaltyRuleViolatorDto(
+                memberViolation.Id,
+                memberViolation.ViolationCode,
+                RuleTargetAudience.Member,
+                member.Id,
+                member.MemberCode,
+                user.FullName,
+                memberViolation.FineAmount,
+                memberViolation.OccurredAt,
+                memberViolation.Status);
+
+        var empCount = await employeeQuery.LongCountAsync(cancellationToken);
+        var memCount = await memberQuery.LongCountAsync(cancellationToken);
+        var totalCount = empCount + memCount;
+
+        var safePageIndex = Math.Max(1, pageIndex);
+        var safePageSize = Math.Max(1, pageSize);
+        var takeWindow = safePageIndex * safePageSize;
+
+        var empItems = empCount > 0
+            ? await employeeQuery.Take(takeWindow).ToListAsync(cancellationToken)
+            : [];
+        var memItems = memCount > 0
+            ? await memberQuery.Take(takeWindow).ToListAsync(cancellationToken)
+            : [];
+
+        var items = empItems
+            .Concat(memItems)
+            .OrderByDescending(violator => violator.OccurredAt)
+            .Skip((safePageIndex - 1) * safePageSize)
+            .Take(safePageSize)
+            .ToList();
+
+        return new PagedResult<PenaltyRuleViolatorDto>(items, totalCount, safePageIndex, safePageSize);
     }
 }

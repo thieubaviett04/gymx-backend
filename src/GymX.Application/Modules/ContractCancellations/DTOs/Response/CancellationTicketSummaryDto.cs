@@ -19,6 +19,8 @@ public class CancellationTicketSummaryDto
     public string? RefundDate { get; set; }
     public string? Reason { get; set; }
     public string Status { get; set; } = string.Empty;
+    public Guid? SalesEmployeeId { get; set; }
+    public string? SalesEmployeeName { get; set; }
     public string? CreatedByName { get; set; }
     public DateTime CreatedDate { get; set; }
 }

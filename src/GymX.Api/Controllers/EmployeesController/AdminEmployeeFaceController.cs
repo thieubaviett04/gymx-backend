@@ -2,7 +2,7 @@ using GymX.Application.Modules.Employees.Commands.RegisterEmployeeFace;
 using GymX.Application.Modules.Employees.Commands.RemoveEmployeeFace;
 using GymX.Application.Modules.Employees.Queries.GetEmployeeFaceByCode;
 using GymX.Application.Modules.Employees.Queries.GetEmployeeFaceDetail;
-using GymX.Domain.Constants;
+using GymX.Domain.Constants.Identity;
 using GymX.Domain.Errors;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -12,7 +12,7 @@ namespace GymX.Api.Controllers.EmployeesController;
 
 [ApiController]
 [Route("api/v1/admin/employees/{employeeId:guid}/face")]
-[Authorize(Roles = $"{RoleCode.Admin},{RoleCode.Receptionist}")]
+[Authorize(Policy = PolicyNames.RequireAdmin)]
 public class AdminEmployeeFaceController(ISender sender) : ControllerBase
 {
     [HttpPost]

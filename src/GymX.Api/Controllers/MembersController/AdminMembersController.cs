@@ -9,6 +9,7 @@ using GymX.Application.Modules.Members.Queries.GetMemberDetail;
 using GymX.Application.Modules.Members.Queries.GetMembersPaged;
 using GymX.Application.Modules.Members.Queries.GetMemberTransactions;
 using GymX.Domain.Constants;
+using GymX.Domain.Constants.Identity;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -44,7 +45,30 @@ public class AdminMembersController : ApiControllerBase
         [FromRoute] Guid id,
         [FromBody] ChangeStatusBody request,
         CancellationToken cancellationToken = default)
-        => HandleResult(await Sender.Send(new ChangeMemberStatusCommand(id, request.Status), cancellationToken));
+    {
+        DateOnly? effectiveDate = null;
+        if (!string.IsNullOrWhiteSpace(request.EffectiveDate))
+        {
+            if (!DateOnly.TryParse(request.EffectiveDate.Trim(), out var parsedDate))
+            {
+                return BadRequest(new
+                {
+                    success = false,
+                    error = new
+                    {
+                        code = "Member.InvalidUnlockDate",
+                        description = "Định dạng ngày mở khóa không hợp lệ."
+                    }
+                });
+            }
+
+            effectiveDate = parsedDate;
+        }
+
+        return HandleResult(await Sender.Send(
+            new ChangeMemberStatusCommand(id, request.Status, effectiveDate),
+            cancellationToken));
+    }
 
     [HttpPost]
     public async Task<IActionResult> CreateMember(
@@ -63,6 +87,7 @@ public class AdminMembersController : ApiControllerBase
         => HandleResult(await Sender.Send(UpdateMemberCommand.FromRequest(id, request), cancellationToken));
 
     [HttpDelete("{id:guid}")]
+    [Authorize(Policy = PolicyNames.RequireAdmin)]
     public async Task<IActionResult> DeleteMember(
         [FromRoute] Guid id,
         CancellationToken cancellationToken = default)
@@ -85,4 +110,4 @@ public class AdminMembersController : ApiControllerBase
         => HandleResult(await Sender.Send(new GetMemberTransactionsQuery(id, page, pageSize), cancellationToken));
 }
 
-public sealed record ChangeStatusBody(string Status);
+public sealed record ChangeStatusBody(string Status, string? EffectiveDate = null);

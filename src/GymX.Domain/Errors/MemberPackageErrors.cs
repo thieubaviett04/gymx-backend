@@ -54,4 +54,10 @@ public static class MemberPackageErrors
 
     public static readonly Error DuplicateTargetPackage =
         Error.Conflict("MemberPackage.DuplicateTargetPackage", "Hội viên nhận đang sở hữu gói tập này. Vui lòng chọn hợp đồng nối tiếp.");
+
+    public static readonly Error LockedByViolation =
+        Error.Conflict("MemberPackage.LockedByViolation", "Hợp đồng này đã bị khóa do vi phạm nội quy, không thể gia hạn.");
+
+    public static readonly Error CannotReinstateViolationSuspended =
+        Error.Conflict("MemberPackage.CannotReinstateViolationSuspended", "Gói tập đang bị tạm ngưng do vi phạm. Vui lòng mở khóa từ hồ sơ hội viên.");
 }

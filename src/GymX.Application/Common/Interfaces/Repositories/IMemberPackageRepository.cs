@@ -8,6 +8,9 @@ namespace GymX.Application.Common.Interfaces.Repositories;
 public interface IMemberPackageRepository : IGenericRepository<MemberPackage>
 {
     Task<MemberPackage?> GetActiveByMemberIdAsync(Guid memberId, CancellationToken cancellationToken = default);
+    Task<List<MemberPackage>> GetActiveEntitiesByMemberIdAsync(Guid memberId, CancellationToken cancellationToken = default);
+    Task<List<MemberPackage>> GetViolationSuspendedEntitiesByMemberIdAsync(Guid memberId, CancellationToken cancellationToken = default);
+    Task<List<MemberPackage>> GetAllNonTerminalByMemberIdAsync(Guid memberId, CancellationToken cancellationToken = default);
     Task<List<MemberPackageDetailDto>> GetPackagesByMemberIdAsync(Guid memberId, CancellationToken cancellationToken = default);
     Task<MemberPackageDetailDto?> GetMemberPackageDetailDtoAsync(Guid id, CancellationToken cancellationToken = default);
     Task<List<SequentialPackageOptionDto>> GetSequentialPackageOptionsAsync(

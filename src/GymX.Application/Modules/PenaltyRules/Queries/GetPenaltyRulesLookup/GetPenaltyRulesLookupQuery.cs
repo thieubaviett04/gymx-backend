@@ -4,6 +4,6 @@ using MediatR;
 
 namespace GymX.Application.Modules.PenaltyRules.Queries.GetPenaltyRulesLookup;
 
-public record GetPenaltyRulesLookupQuery(string? TargetAudience = null)
+public record GetPenaltyRulesLookupQuery(string? TargetAudience = null, bool IncludeGeneral = true)
     : IRequest<Result<List<PenaltyRuleLookupDto>>>;
 

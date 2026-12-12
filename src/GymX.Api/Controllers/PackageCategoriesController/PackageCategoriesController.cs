@@ -5,6 +5,7 @@ using GymX.Application.Modules.PackageCategories.DTOs;
 using GymX.Application.Modules.PackageCategories.Queries.GetPackageCategories;
 using GymX.Application.Modules.PackageCategories.Queries.GetPackageCategoryById;
 using GymX.Application.Modules.PackageCategories.Queries.GetPackageCategoryLookup;
+using GymX.Domain.Constants;
 using GymX.Domain.Constants.Identity;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -14,7 +15,7 @@ namespace GymX.Api.Controllers.PackageCategoriesController;
 
 [ApiController]
 [Route("api/v1/admin/package-categories")]
-[Authorize(Policy = PolicyNames.RequireAdmin)]
+[Authorize(Roles = $"{RoleCode.Admin},{RoleCode.Receptionist}")]
 public class PackageCategoriesController(ISender sender) : ControllerBase
 {
     [HttpGet]
@@ -61,6 +62,7 @@ public class PackageCategoriesController(ISender sender) : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Policy = PolicyNames.RequireAdmin)]
     public async Task<IActionResult> Create(
         [FromBody] CreatePackageCategoryRequest request,
         CancellationToken cancellationToken = default)
@@ -83,6 +85,7 @@ public class PackageCategoriesController(ISender sender) : ControllerBase
     }
 
     [HttpPut("{id:guid}")]
+    [Authorize(Policy = PolicyNames.RequireAdmin)]
     public async Task<IActionResult> Update(
         [FromRoute] Guid id,
         [FromBody] UpdatePackageCategoryRequest request,
@@ -106,6 +109,7 @@ public class PackageCategoriesController(ISender sender) : ControllerBase
     }
 
     [HttpDelete("{id:guid}")]
+    [Authorize(Policy = PolicyNames.RequireAdmin)]
     public async Task<IActionResult> Delete([FromRoute] Guid id, CancellationToken cancellationToken = default)
     {
         var result = await sender.Send(new DeletePackageCategoryCommand(id), cancellationToken);

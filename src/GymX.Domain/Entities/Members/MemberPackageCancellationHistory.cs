@@ -20,6 +20,7 @@ public class MemberPackageCancellationHistory : EntityAuditBase
     public string? Note { get; private set; }
     public string PreviousPackageStatus { get; private set; } = string.Empty;
     public string Status { get; private set; } = CancellationTicketStatus.Active;
+    public Guid? SalesEmployeeId { get; private set; }
     public string? CreatedByName { get; private set; }
     public DateTime? RevokedAt { get; private set; }
     public string? RevokedByName { get; private set; }
@@ -42,7 +43,8 @@ public class MemberPackageCancellationHistory : EntityAuditBase
         string? reason,
         string? note,
         string previousPackageStatus,
-        string? createdByName = null)
+        string? createdByName = null,
+        Guid? salesEmployeeId = null)
     {
         return new MemberPackageCancellationHistory
         {
@@ -61,6 +63,7 @@ public class MemberPackageCancellationHistory : EntityAuditBase
             Note = note,
             PreviousPackageStatus = previousPackageStatus,
             Status = CancellationTicketStatus.Active,
+            SalesEmployeeId = salesEmployeeId,
             CreatedByName = createdByName
         };
     }

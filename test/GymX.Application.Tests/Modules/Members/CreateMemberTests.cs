@@ -201,6 +201,9 @@ public class CreateMemberTests
         public Task<(string FullName, List<string> Roles)?> GetActorSummaryAsync(Guid userId, CancellationToken cancellationToken = default)
             => Task.FromResult<(string FullName, List<string> Roles)?>(null);
 
+        public Task<bool> HasEmployeeProfileAsync(Guid userId, CancellationToken cancellationToken = default)
+            => Task.FromResult(false);
+
         public Task<User?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
             => Task.FromResult(Users.FirstOrDefault(u => u.Id == id));
 
@@ -282,6 +285,9 @@ public class CreateMemberTests
 
         public Task<Member?> GetByMemberCodeAsync(string memberCode, CancellationToken cancellationToken = default)
             => Task.FromResult(_members.FirstOrDefault(m => m.MemberCode == memberCode));
+
+        public Task<List<Member>> GetViolationSuspendedMembersAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(_members.Where(m => m.MemberStatus == GymX.Domain.Constants.MemberStatus.Suspended).ToList());
 
         public Task<PagedResult<MemberSummaryDto>> GetMembersPagedAsync(string? search, string? status, int pageIndex, int pageSize, CancellationToken cancellationToken = default)
             => Task.FromResult(new PagedResult<MemberSummaryDto>([], 0, pageIndex, pageSize));

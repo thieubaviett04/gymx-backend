@@ -186,4 +186,64 @@ public class PackageRepository(ApplicationDbContext context)
             LastModifiedDate = package.LastModifiedDate
         };
     }
+
+    public async Task<PagedResult<PackageActiveMemberDto>> GetPackageActiveMembersPagedAsync(
+        Guid packageId,
+        int pageIndex,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+
+        var query = from memberPackage in Context.MemberPackages.AsNoTracking()
+                    join member in Context.Members.AsNoTracking() on memberPackage.MemberId equals member.Id
+                    join user in Context.Users.AsNoTracking() on member.UserId equals user.Id
+                    where memberPackage.PackageId == packageId &&
+                          memberPackage.Status == MemberPackageStatus.Active &&
+                          memberPackage.EndDate >= today
+                    orderby memberPackage.CreatedDate descending
+                    select new
+                    {
+                        memberPackage.Id,
+                        memberPackage.MemberId,
+                        member.MemberCode,
+                        MemberName = user.FullName,
+                        user.PhoneNumber,
+                        memberPackage.ContractNumber,
+                        memberPackage.StartDate,
+                        memberPackage.EndDate,
+                        memberPackage.TotalSessions,
+                        memberPackage.UsedSessions,
+                        memberPackage.RemainingCheckins,
+                        memberPackage.Status
+                    };
+
+        var totalCount = await query.LongCountAsync(cancellationToken);
+
+        var safePageIndex = Math.Max(1, pageIndex);
+        var safePageSize = Math.Max(1, pageSize);
+
+        var rawItems = await query
+            .Skip((safePageIndex - 1) * safePageSize)
+            .Take(safePageSize)
+            .ToListAsync(cancellationToken);
+
+        var items = rawItems
+            .Select(row => new PackageActiveMemberDto(
+                row.Id,
+                row.MemberId,
+                row.MemberCode,
+                row.MemberName,
+                row.PhoneNumber,
+                row.ContractNumber,
+                row.StartDate.ToString("yyyy-MM-dd"),
+                row.EndDate.ToString("yyyy-MM-dd"),
+                row.TotalSessions,
+                row.UsedSessions ?? 0,
+                row.RemainingCheckins,
+                row.Status))
+            .ToList();
+
+        return new PagedResult<PackageActiveMemberDto>(items, totalCount, safePageIndex, safePageSize);
+    }
 }

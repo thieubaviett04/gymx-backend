@@ -427,9 +427,11 @@ public class EmployeeRepository(ApplicationDbContext context) : GenericRepositor
         DateOnly? fromDate = null,
         DateOnly? toDate = null,
         string? status = null,
+        string? search = null,
         CancellationToken cancellationToken = default)
     {
         var query = BuildAttendanceHistoryQuery(
+            search: search,
             employeeId: employeeId,
             status: status,
             fromDate: fromDate,
@@ -612,5 +614,80 @@ public class EmployeeRepository(ApplicationDbContext context) : GenericRepositor
                 UpdatedAt = f != null ? (f.LastModifiedDate ?? f.EnrolledAt) : (DateTime?)null
             })
             .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<List<EmployeeLookupDto>> GetActiveLookupAsync(
+        string? positions = null,
+        CancellationToken cancellationToken = default)
+    {
+        var positionList = string.IsNullOrWhiteSpace(positions)
+            ? []
+            : positions
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(p => p.ToUpperInvariant())
+                .Distinct()
+                .ToList();
+
+        var query = from e in Context.Employees.AsNoTracking()
+                    join u in Context.Users.AsNoTracking() on e.UserId equals u.Id
+                    join t in Context.Trainers.AsNoTracking() on e.Id equals t.EmployeeId into trainers
+                    from t in trainers.DefaultIfEmpty()
+                    where !e.IsDeleted
+                        && !u.IsDeleted
+                        && e.Position != "ADMIN"
+                        && e.EmploymentStatus == EmployeeStatus.Active
+                        && u.Status == AccountStatus.Active
+                    select new
+                    {
+                        Employee = e,
+                        User = u,
+                        Trainer = t
+                    };
+
+        if (positionList.Count > 0)
+        {
+            query = query.Where(x => positionList.Contains(x.Employee.Position));
+        }
+
+        return await query
+            .OrderBy(x => x.User.FullName)
+            .Select(x => new EmployeeLookupDto
+            {
+                Id = x.Employee.Id,
+                UserId = x.User.Id,
+                EmployeeCode = x.Employee.EmployeeCode,
+                FullName = x.User.FullName,
+                Nickname = x.Employee.Nickname,
+                Position = x.Employee.Position,
+                EmploymentStatus = x.Employee.EmploymentStatus,
+                TrainerId = x.Trainer != null ? x.Trainer.Id : null,
+                TrainerPricePerSession = x.Trainer != null ? x.Trainer.PricePerSession : null
+            })
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<(Guid UserId, string FullName)?> ResolvePerformerAsync(
+        Guid idOrUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var userInfo = await Context.Users
+            .AsNoTracking()
+            .Where(u => u.Id == idOrUserId && !u.IsDeleted)
+            .Select(u => new { u.Id, u.FullName })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (userInfo is not null)
+        {
+            return (userInfo.Id, userInfo.FullName);
+        }
+
+        var employeeUserInfo = await (
+            from e in Context.Employees.AsNoTracking()
+            join u in Context.Users.AsNoTracking() on e.UserId equals u.Id
+            where e.Id == idOrUserId && !e.IsDeleted && !u.IsDeleted
+            select new { u.Id, u.FullName })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return employeeUserInfo is null ? null : (employeeUserInfo.Id, employeeUserInfo.FullName);
     }
 }

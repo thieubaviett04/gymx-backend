@@ -36,7 +36,8 @@ public class AdminPosController : ApiControllerBase
             request.VatPercent,
             request.PriceIncludesVat,
             request.PaymentMethod,
-            request.Note), cancellationToken));
+            request.Note,
+            request.SalesEmployeeId), cancellationToken));
 
     [HttpGet("catalog")]
     public async Task<IActionResult> GetCatalog(CancellationToken cancellationToken = default)

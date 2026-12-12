@@ -506,11 +506,13 @@ public class PayrollRepository(ApplicationDbContext context)
         CancellationToken cancellationToken = default)
     {
         var payslipQuery = from ps in Context.Payslips.AsNoTracking()
+                           join period in Context.PayrollPeriods.AsNoTracking() on ps.PayrollPeriodId equals period.Id
                            join emp in Context.Employees.AsNoTracking() on ps.EmployeeId equals emp.Id
                            join user in Context.Users.AsNoTracking() on emp.UserId equals user.Id
                            select new
                            {
                                Payslip = ps,
+                               Period = period,
                                Employee = emp,
                                User = user
                            };
@@ -542,12 +544,16 @@ public class PayrollRepository(ApplicationDbContext context)
             {
                 Id = item.Payslip.Id,
                 PayrollPeriodId = item.Payslip.PayrollPeriodId,
+                PeriodMonth = item.Period.PeriodStart.Month,
+                PeriodYear = item.Period.PeriodStart.Year,
                 EmployeeId = item.Payslip.EmployeeId,
                 EmployeeCode = item.Employee.EmployeeCode,
                 EmployeeName = item.User.FullName,
                 Position = item.Employee.Position,
                 BaseSalary = item.Payslip.BaseSalary,
                 WorkedShifts = item.Payslip.WorkedShifts,
+                LateCount = item.Payslip.LateCount,
+                EarlyLeaveCount = item.Payslip.EarlyLeaveCount,
                 BonusAmount = item.Payslip.BonusAmount,
                 PenaltyAmount = item.Payslip.PenaltyAmount,
                 TotalSalary = item.Payslip.TotalSalary,
@@ -615,17 +621,21 @@ public class PayrollRepository(ApplicationDbContext context)
                               where ps.EmployeeId == employee.Id
                               join period in Context.PayrollPeriods.AsNoTracking() on ps.PayrollPeriodId equals period.Id
                               join user in Context.Users.AsNoTracking() on employee.UserId equals user.Id
-                              orderby period.PeriodStart descending
+                              orderby period.PeriodStart descending, ps.GeneratedAt descending
                               select new PayslipSummaryDto
                               {
                                   Id = ps.Id,
                                   PayrollPeriodId = ps.PayrollPeriodId,
+                                  PeriodMonth = period.PeriodStart.Month,
+                                  PeriodYear = period.PeriodStart.Year,
                                   EmployeeId = ps.EmployeeId,
                                   EmployeeCode = employee.EmployeeCode,
                                   EmployeeName = user.FullName,
                                   Position = employee.Position,
                                   BaseSalary = ps.BaseSalary,
                                   WorkedShifts = ps.WorkedShifts,
+                                  LateCount = ps.LateCount,
+                                  EarlyLeaveCount = ps.EarlyLeaveCount,
                                   BonusAmount = ps.BonusAmount,
                                   PenaltyAmount = ps.PenaltyAmount,
                                   TotalSalary = ps.TotalSalary,

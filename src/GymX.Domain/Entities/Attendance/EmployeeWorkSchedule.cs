@@ -58,6 +58,18 @@ public class EmployeeWorkSchedule : EntityAuditBase
         RejectionReason = null;
     }
 
+    public void ReopenAsRegistered(string? note = null)
+    {
+        Status = ScheduleStatus.Registered;
+        RegisteredAt = DateTime.UtcNow;
+        ApprovedBy = null;
+        ApprovedAt = null;
+        RejectedBy = null;
+        RejectedAt = null;
+        RejectionReason = null;
+        Note = note;
+    }
+
     public void ReopenAsApproved(Guid approvedBy, string? note = null)
     {
         var nowUtc = DateTime.UtcNow;

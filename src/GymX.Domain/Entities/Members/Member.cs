@@ -20,6 +20,8 @@ public class Member : EntityAuditBase, ISoftDelete
     public Guid? AssignedEmployeeId { get; private set; }
     public Guid? ReferredByMemberId { get; private set; }
     public string MemberStatus { get; private set; } = Constants.MemberStatus.Active;
+    public int ViolationCount { get; private set; }
+    public string CurrentViolationPolicy { get; private set; } = MemberViolationPolicy.None;
 
     public bool IsDeleted { get; set; }
     public DateTime? DeletedDate { get; set; }
@@ -153,4 +155,21 @@ public class Member : EntityAuditBase, ISoftDelete
     {
         MemberStatus = Constants.MemberStatus.Active;
     }
+
+    public int RecordApprovedViolation(string appliedPolicy)
+    {
+        ViolationCount++;
+        CurrentViolationPolicy = appliedPolicy.Trim().ToUpperInvariant();
+        return ViolationCount;
+    }
+
+    public void ClearViolationPenalty()
+    {
+        CurrentViolationPolicy = MemberViolationPolicy.None;
+    }
+
+    public int GetNextViolationCount() => ViolationCount + 1;
+
+    public string ResolveNextSuggestedPolicy() =>
+        MemberViolationPolicy.ResolveEscalatedPolicy(ViolationCount);
 }

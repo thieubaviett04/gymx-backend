@@ -1,5 +1,5 @@
+using GymX.Application.Modules.Payroll.Queries.GetMyPayslipById;
 using GymX.Application.Modules.Payroll.Queries.GetMyPayslips;
-using GymX.Application.Modules.Payroll.Queries.GetPayslipById;
 using GymX.Domain.Errors;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -28,7 +28,7 @@ public class StaffPayrollController(ISender sender) : ControllerBase
     [HttpGet("my-payslips/{id:guid}")]
     public async Task<IActionResult> GetMyPayslipById([FromRoute] Guid id, CancellationToken cancellationToken = default)
     {
-        var result = await sender.Send(new GetPayslipByIdQuery(id), cancellationToken);
+        var result = await sender.Send(new GetMyPayslipByIdQuery(id), cancellationToken);
 
         if (result.IsSuccess)
         {

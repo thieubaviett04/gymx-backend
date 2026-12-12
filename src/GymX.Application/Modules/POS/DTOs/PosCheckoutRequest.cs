@@ -25,6 +25,7 @@ public class PosCheckoutRequest
     public bool PriceIncludesVat { get; set; }
     public string PaymentMethod { get; set; } = "CASH";
     public string? Note { get; set; }
+    public Guid? SalesEmployeeId { get; set; }
 }
 
 public class CancelDayTicketRequest

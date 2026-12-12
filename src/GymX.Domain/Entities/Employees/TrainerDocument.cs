@@ -45,6 +45,7 @@ public class TrainerDocument : EntityAuditBase, ISoftDelete
         VerificationStatus = Constants.VerificationStatus.Verified;
         VerifiedBy = verifiedBy;
         VerifiedAt = DateTime.UtcNow;
+        RejectionReason = null;
     }
 
     public void Reject(Guid verifiedBy, string reason)
@@ -53,5 +54,11 @@ public class TrainerDocument : EntityAuditBase, ISoftDelete
         VerifiedBy = verifiedBy;
         VerifiedAt = DateTime.UtcNow;
         RejectionReason = reason;
+    }
+
+    public void MarkDeleted()
+    {
+        IsDeleted = true;
+        DeletedDate = DateTime.UtcNow;
     }
 }

@@ -11,6 +11,7 @@ public interface IMemberRepository : IGenericRepository<Member>
     Task<string> GenerateNextMemberCodeAsync(CancellationToken cancellationToken = default);
     Task<bool> HasActiveMemberPackageAsync(Guid memberId, CancellationToken cancellationToken = default);
     Task<Member?> GetByMemberCodeAsync(string memberCode, CancellationToken cancellationToken = default);
+    Task<List<Member>> GetViolationSuspendedMembersAsync(CancellationToken cancellationToken = default);
     Task<PagedResult<MemberSummaryDto>> GetMembersPagedAsync(
         string? search,
         string? status,

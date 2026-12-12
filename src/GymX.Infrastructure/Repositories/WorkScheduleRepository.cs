@@ -36,7 +36,7 @@ public class WorkScheduleRepository(ApplicationDbContext context) : GenericRepos
         return DbSet.Where(s => idList.Contains(s.Id)).ToListAsync(cancellationToken);
     }
 
-    public async Task<WeeklyScheduleGridDto> GetWeeklyGridAsync(DateOnly weekStart, bool includeCancelled = false, CancellationToken cancellationToken = default)
+    public async Task<WeeklyScheduleGridDto> GetWeeklyGridAsync(DateOnly weekStart, bool includeCancelled = false, Guid? employeeId = null, CancellationToken cancellationToken = default)
     {
         var weekEnd = weekStart.AddDays(6);
 
@@ -47,7 +47,10 @@ public class WorkScheduleRepository(ApplicationDbContext context) : GenericRepos
             .ToListAsync(cancellationToken);
 
         var schedules = await (from s in DbSet.AsNoTracking()
-                               where s.WorkDate >= weekStart && s.WorkDate <= weekEnd && (includeCancelled || s.Status != ScheduleStatus.Cancelled)
+                               where s.WorkDate >= weekStart
+                                  && s.WorkDate <= weekEnd
+                                  && (includeCancelled || s.Status != ScheduleStatus.Cancelled)
+                                  && (!employeeId.HasValue || s.EmployeeId == employeeId.Value)
                                join e in Context.Employees.AsNoTracking() on s.EmployeeId equals e.Id
                                join u in Context.Users.AsNoTracking() on e.UserId equals u.Id
                                join att in Context.EmployeeAttendanceRecords.AsNoTracking() on s.Id equals att.WorkScheduleId into attGroup

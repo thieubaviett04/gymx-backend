@@ -87,7 +87,8 @@ public class VerifyEmailCommandHandler(
             UserId = user.Id,
             Email = user.Email ?? string.Empty,
             FullName = user.FullName,
-            AvatarUrl = user.AvatarUrl
+            AvatarUrl = user.AvatarUrl,
+            HasEmployeeProfile = false
         });
     }
 }

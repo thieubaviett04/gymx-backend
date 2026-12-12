@@ -12,7 +12,7 @@ public class GetPenaltyRulesLookupQueryHandler(IPenaltyRuleRepository penaltyRul
         GetPenaltyRulesLookupQuery request,
         CancellationToken cancellationToken)
     {
-        var lookup = await penaltyRuleRepository.GetLookupAsync(request.TargetAudience, cancellationToken);
+        var lookup = await penaltyRuleRepository.GetLookupAsync(request.TargetAudience, request.IncludeGeneral, cancellationToken);
         return Result.Success(lookup);
     }
 }

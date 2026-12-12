@@ -147,8 +147,8 @@ public class PaymentSandboxTests
             CancellationToken.None);
 
         Assert.True(webhookResult.IsSuccess);
-        Assert.Equal(MemberPackageStatus.Cancelled, memberPackageRepo.SavedMemberPackages[0].Status);
-        Assert.Equal(InvoiceStatus.Cancelled, invoiceRepo.SavedInvoices[0].Status);
+        Assert.Equal(MemberPackageStatus.PendingPayment, memberPackageRepo.SavedMemberPackages[0].Status);
+        Assert.Equal(InvoiceStatus.Pending, invoiceRepo.SavedInvoices[0].Status);
         Assert.Equal(PaymentTransactionStatus.Cancelled, invoiceRepo.SavedPayments[0].Status);
         Assert.Single(notifier.CancelledNotifications);
     }
@@ -220,7 +220,7 @@ public class PaymentSandboxTests
 
         Assert.True(firstCall.IsSuccess);
         Assert.True(secondCall.IsSuccess);
-        Assert.Equal(InvoiceReferenceType.Package, invoiceRepo.SavedInvoices[0].ReferenceType);
+        Assert.Equal(InvoiceReferenceType.PackageRenewal, invoiceRepo.SavedInvoices[0].ReferenceType);
         Assert.Equal(originalEndDate.AddDays(30), existingPackage.EndDate);
         Assert.Equal(1400000m, existingPackage.PriceAtPurchase);
         Assert.Equal(10, existingPackage.RemainingCheckins);
@@ -293,7 +293,8 @@ public class PaymentSandboxTests
         Assert.True(cancelResult.IsSuccess);
         Assert.Equal(MemberPackageStatus.Active, existingPackage.Status);
         Assert.Equal(originalEndDate, existingPackage.EndDate);
-        Assert.Equal(InvoiceStatus.Cancelled, invoiceRepo.SavedInvoices[0].Status);
+        Assert.Equal(InvoiceStatus.Pending, invoiceRepo.SavedInvoices[0].Status);
+        Assert.Equal(PaymentTransactionStatus.Cancelled, invoiceRepo.SavedPayments[0].Status);
         Assert.Single(notifier.CancelledNotifications);
     }
 
@@ -340,12 +341,12 @@ public class PaymentSandboxTests
         Assert.Equal(InvoiceStatus.Pending, registerResult.Value.PaymentInfo!.Status);
 
         var posCommand = new CheckoutPosCommand(
-            Items: [new PosCheckoutItemRequest { ItemCode = "DRK-LAVIE", ItemName = "Lavie", Category = "DRINKS", Quantity = 1, UnitPrice = 15000m }],
+            Items: [new PosCheckoutItemRequest { ItemCode = "DP-STD", ItemName = "Vé ngày", Category = "DAY_PASS", Quantity = 1, UnitPrice = 40000m }],
             CustomerType: "GUEST",
             MemberId: null,
             GuestName: "Khach QR",
             GuestPhone: "0909123456",
-            TicketTypeCode: null,
+            TicketTypeCode: "DP-STD",
             TicketDate: null,
             Quantity: 1,
             IsGrouped: false,
@@ -373,7 +374,7 @@ public class PaymentSandboxTests
         Assert.Equal(InvoiceStatus.Pending, posResult.Value.InvoiceStatus);
         Assert.Equal(PaymentMethodType.VietQr, posResult.Value.PaymentMethod);
         Assert.NotNull(posResult.Value.PaymentInfo);
-        Assert.Equal(InvoiceReferenceType.General, invoiceRepo.SavedInvoices[1].ReferenceType);
+        Assert.Equal(InvoiceReferenceType.DayTicket, invoiceRepo.SavedInvoices[1].ReferenceType);
     }
 
     [Fact]
@@ -442,7 +443,7 @@ public class PaymentSandboxTests
 
         Assert.True(onlineRenewResult.IsSuccess);
         Assert.NotNull(onlineRenewResult.Value.PaymentInfo);
-        Assert.Equal(InvoiceReferenceType.PtSession, invoiceRepo.SavedInvoices[1].ReferenceType);
+        Assert.Equal(InvoiceReferenceType.PackageRenewal, invoiceRepo.SavedInvoices[1].ReferenceType);
         Assert.Equal(InvoiceStatus.Pending, invoiceRepo.SavedInvoices[1].Status);
 
         var webhookHandler = new HandlePaymentWebhookCommandHandler(
@@ -509,7 +510,7 @@ public class PaymentSandboxTests
             CancellationToken.None);
 
         Assert.True(checkoutResult.IsSuccess);
-        Assert.Equal(InvoiceReferenceType.General, invoiceRepo.SavedInvoices[0].ReferenceType);
+        Assert.Equal(InvoiceReferenceType.DayTicket, invoiceRepo.SavedInvoices[0].ReferenceType);
         Assert.Equal(TicketStatus.PendingPayment, dayTicketRepo.SavedTickets[0].Status);
 
         var webhookHandler = new HandlePaymentWebhookCommandHandler(
@@ -663,9 +664,9 @@ public class PaymentSandboxTests
         var statusResult = await statusHandler.Handle(new GetPaymentStatusQuery(orderCode), CancellationToken.None);
 
         Assert.True(statusResult.IsSuccess);
-        Assert.Equal(InvoiceStatus.Cancelled, statusResult.Value.InvoiceStatus);
+        Assert.Equal(InvoiceStatus.Pending, statusResult.Value.InvoiceStatus);
         Assert.Equal(PaymentTransactionStatus.Cancelled, statusResult.Value.PaymentStatus);
-        Assert.Equal(MemberPackageStatus.Cancelled, memberPackageRepo.SavedMemberPackages[0].Status);
+        Assert.Equal(MemberPackageStatus.PendingPayment, memberPackageRepo.SavedMemberPackages[0].Status);
         Assert.Single(notifier.CancelledNotifications);
     }
 

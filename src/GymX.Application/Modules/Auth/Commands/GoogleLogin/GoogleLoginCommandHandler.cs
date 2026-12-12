@@ -77,6 +77,7 @@ public class GoogleLoginCommandHandler(
         user.RefreshTokens.Add(refreshTokenEntity);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        var hasEmployeeProfile = await userRepository.HasEmployeeProfileAsync(user.Id, cancellationToken);
 
         return Result.Success(new AuthTokenDto
         {
@@ -87,7 +88,8 @@ public class GoogleLoginCommandHandler(
             UserId = user.Id,
             Email = user.Email ?? string.Empty,
             FullName = user.FullName,
-            AvatarUrl = user.AvatarUrl
+            AvatarUrl = user.AvatarUrl,
+            HasEmployeeProfile = hasEmployeeProfile
         });
     }
 }

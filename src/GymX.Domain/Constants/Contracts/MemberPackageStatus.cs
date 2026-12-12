@@ -9,4 +9,5 @@ public static class MemberPackageStatus
     public const string Cancelled = "CANCELLED";
     public const string Suspended = "SUSPENDED";
     public const string TransferredOut = "TRANSFERRED_OUT";
+    public const string Locked = "LOCKED";
 }

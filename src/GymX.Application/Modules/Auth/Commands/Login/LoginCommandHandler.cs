@@ -51,6 +51,7 @@ namespace GymX.Application.Modules.Auth.Commands.Login
             }
 
             var roles = await userRepository.GetUserRolesAsync(user.Id, cancellationToken);
+            var hasEmployeeProfile = await userRepository.HasEmployeeProfileAsync(user.Id, cancellationToken);
             var jwtResult = jwtService.GenerateTokens(user, roles);
             var refreshTokenEntity = RefreshToken.Create(
                 user.Id,
@@ -70,7 +71,8 @@ namespace GymX.Application.Modules.Auth.Commands.Login
                 UserId = user.Id,
                 Email = user.Email ?? string.Empty,
                 FullName = user.FullName,
-                AvatarUrl = user.AvatarUrl
+                AvatarUrl = user.AvatarUrl,
+                HasEmployeeProfile = hasEmployeeProfile
             });
         }
     }

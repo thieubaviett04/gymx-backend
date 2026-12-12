@@ -208,6 +208,135 @@ public class EmployeeKpiRepository(ApplicationDbContext context)
         return new PagedResult<EmployeeKpiProgressSummaryDto>(resultList, totalRecords, pageIndex, pageSize);
     }
 
+    public async Task<PagedResult<EmployeeKpiProgressSummaryDto>> GetMyKpisPagedAsync(
+        Guid employeeId,
+        int? month,
+        int? year,
+        string? search,
+        string? status,
+        int pageIndex,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var query = from kpi in DbSet.AsNoTracking()
+                    join emp in Context.Employees.AsNoTracking() on kpi.EmployeeId equals emp.Id
+                    join usr in Context.Users.AsNoTracking() on emp.UserId equals usr.Id
+                    join tmpl in Context.KpiTemplates.AsNoTracking() on kpi.KpiTemplateId equals tmpl.Id
+                    where kpi.EmployeeId == employeeId && !emp.IsDeleted
+                    select new
+                    {
+                        Kpi = kpi,
+                        Employee = emp,
+                        User = usr,
+                        Template = tmpl
+                    };
+
+        if (year.HasValue && year.Value > 2000)
+        {
+            query = query.Where(x => x.Kpi.Year == year.Value);
+        }
+
+        if (month.HasValue && month.Value is >= 1 and <= 12)
+        {
+            query = query.Where(x => x.Kpi.Month == month.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var kw = search.Trim();
+            query = query.Where(x =>
+                EF.Functions.ILike(x.Template.Name, $"%{kw}%") ||
+                (x.Kpi.Note != null && EF.Functions.ILike(x.Kpi.Note, $"%{kw}%")));
+        }
+
+        var ordered = query
+            .OrderByDescending(x => x.Kpi.Year)
+            .ThenByDescending(x => x.Kpi.Month)
+            .ThenByDescending(x => x.Kpi.AssignedAt);
+
+        var allRows = await ordered.ToListAsync(cancellationToken);
+
+        Guid? trainerId = null;
+        if (allRows.Count > 0)
+        {
+            trainerId = await Context.Trainers
+                .AsNoTracking()
+                .Where(t => t.EmployeeId == employeeId)
+                .Select(t => (Guid?)t.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
+        var computed = new List<EmployeeKpiProgressSummaryDto>(allRows.Count);
+        foreach (var item in allRows)
+        {
+            var periodStart = new DateTime(item.Kpi.Year, item.Kpi.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+            var periodEnd = periodStart.AddMonths(1).AddTicks(-1);
+
+            var actualSessions = 0;
+            if (trainerId.HasValue)
+            {
+                actualSessions = await Context.TrainingSessions.AsNoTracking()
+                    .CountAsync(
+                        s => s.TrainerId == trainerId.Value &&
+                             s.StartAt >= periodStart &&
+                             s.StartAt <= periodEnd &&
+                             s.Status == TrainingSessionStatus.Completed,
+                        cancellationToken);
+            }
+
+            var (actualRevenue, actualNewMembers) = await GetEmployeeKpiActualsAsync(
+                item.User.Id, trainerId, periodStart, periodEnd, cancellationToken);
+
+            var (sessionProgress, revenueProgress, memberProgress, overallProgress) = CalculateProgress(
+                item.Kpi.TargetPtSessions, actualSessions,
+                item.Kpi.TargetRevenue, actualRevenue,
+                item.Kpi.TargetNewMembers, actualNewMembers,
+                item.Employee.Position);
+
+            var calculatedStatus = overallProgress >= 100m ? KpiStatus.Achieved : KpiStatus.InProgress;
+
+            if (!string.IsNullOrWhiteSpace(status) && !status.Trim().Equals("ALL", StringComparison.OrdinalIgnoreCase))
+            {
+                var filterStatus = status.Trim().ToUpperInvariant();
+                if (!string.Equals(calculatedStatus, filterStatus, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+            }
+
+            computed.Add(new EmployeeKpiProgressSummaryDto(
+                item.Kpi.Id,
+                item.Employee.Id,
+                item.Employee.EmployeeCode,
+                item.User.FullName,
+                item.Employee.Position,
+                item.Template.Name,
+                item.Kpi.Month,
+                item.Kpi.Year,
+                item.Kpi.TargetPtSessions,
+                actualSessions,
+                sessionProgress,
+                item.Kpi.TargetRevenue,
+                actualRevenue,
+                revenueProgress,
+                item.Kpi.TargetNewMembers,
+                actualNewMembers,
+                overallProgress,
+                item.Kpi.TargetBonusAmount,
+                calculatedStatus,
+                item.Kpi.Note,
+                item.Kpi.AssignedAt));
+        }
+
+        var totalRecords = computed.Count;
+        var paged = computed
+            .Skip((pageIndex - 1) * pageSize)
+            .Take(pageSize)
+            .ToList();
+
+        return new PagedResult<EmployeeKpiProgressSummaryDto>(paged, totalRecords, pageIndex, pageSize);
+    }
+
     public async Task<EmployeeKpiDetailDto?> GetKpiDetailByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var item = await (from kpi in DbSet.AsNoTracking()
