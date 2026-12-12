@@ -1,6 +1,8 @@
 using GymX.Api.Common.Controllers;
 using GymX.Application.Modules.PenaltyRules.Queries.GetPenaltyRuleById;
 using GymX.Application.Modules.PenaltyRules.Queries.GetPenaltyRules;
+using GymX.Application.Modules.PenaltyRules.Queries.GetPenaltyRuleViolators;
+using GymX.Domain.Constants;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -28,4 +30,13 @@ public class StaffPenaltyRulesController : ApiControllerBase
         [FromRoute] Guid id,
         CancellationToken cancellationToken = default)
         => HandleResult(await Sender.Send(new GetPenaltyRuleByIdQuery(id), cancellationToken));
+
+    [HttpGet("{id:guid}/violators")]
+    [Authorize(Roles = $"{RoleCode.Admin},{RoleCode.Receptionist}")]
+    public async Task<IActionResult> GetPenaltyRuleViolators(
+        [FromRoute] Guid id,
+        [FromQuery] int pageIndex = 1,
+        [FromQuery] int pageSize = 10,
+        CancellationToken cancellationToken = default)
+        => HandleResult(await Sender.Send(new GetPenaltyRuleViolatorsQuery(id, pageIndex, pageSize), cancellationToken));
 }

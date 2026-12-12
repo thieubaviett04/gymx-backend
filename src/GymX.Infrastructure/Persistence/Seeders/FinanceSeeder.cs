@@ -1,12 +1,14 @@
 using GymX.Domain.Constants;
+using GymX.Domain.Constants.Contracts;
 using GymX.Domain.Constants.Finance;
 using GymX.Domain.Constants.Payroll;
 using GymX.Domain.Entities.Attendance;
+using GymX.Domain.Entities.Employees;
 using GymX.Domain.Entities.Finance;
 using GymX.Domain.Entities.Identity;
+using GymX.Domain.Entities.Members;
 using GymX.Domain.Entities.Payroll;
 using GymX.Domain.Entities.Training;
-using GymX.Domain.Entities.Employees;
 using Microsoft.EntityFrameworkCore;
 
 namespace GymX.Infrastructure.Persistence.Seeders;
@@ -30,14 +32,43 @@ public static class FinanceSeeder
         var adminUser = await context.Users.FirstOrDefaultAsync(u => u.Email == "admin@gymx.vn");
         var adminId = adminUser?.Id ?? Guid.NewGuid();
 
-        var trainerUser = await context.Users.FirstOrDefaultAsync(u => u.Email == "trainer@gymx.vn");
+        var nowVn = DateTime.UtcNow.AddHours(7);
+        var todayVn = DateOnly.FromDateTime(nowVn);
+
+        var trainerRole = await context.Roles.FirstOrDefaultAsync(r => r.Code == RoleCode.Trainer);
+        var trainerUser = await context.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Email == "pt@gymx.vn");
+        if (trainerUser is null && trainerRole is not null)
+        {
+            var trainerPasswordHash = BCrypt.Net.BCrypt.HashPassword("GymX@123456", workFactor: 12);
+            trainerUser = User.CreateWithPassword("pt@gymx.vn", "HLV GymX Demo", trainerPasswordHash);
+            trainerUser.UpdateProfile("0987654329", "MALE", new DateOnly(1994, 5, 15), "Hà Nội, Việt Nam");
+            trainerUser.VerifyEmail();
+            trainerUser.AssignRole(trainerRole.Id);
+            await context.Users.AddAsync(trainerUser);
+            await context.SaveChangesAsync();
+        }
+        else if (trainerUser is not null && trainerUser.IsDeleted)
+        {
+            trainerUser = null;
+        }
+
+        if (trainerUser is not null && !await context.Employees.IgnoreQueryFilters().AnyAsync(e => e.UserId == trainerUser.Id))
+        {
+            var trainerEmp = Employee.Create(
+                trainerUser.Id,
+                "NVPT01",
+                RoleCode.Trainer,
+                5000000m,
+                todayVn.AddMonths(-2),
+                "036094009999");
+            await context.Employees.AddAsync(trainerEmp);
+            await context.SaveChangesAsync();
+        }
+
         var trainerId = trainerUser?.Id ?? adminId;
 
         var recUser = await context.Users.FirstOrDefaultAsync(u => u.Email == "receptionist@gymx.vn");
         var recId = recUser?.Id ?? adminId;
-
-        var nowVn = DateTime.UtcNow.AddHours(7);
-        var todayVn = DateOnly.FromDateTime(nowVn);
 
         if (!await context.SalaryFormulas.AnyAsync())
         {
@@ -159,6 +190,16 @@ public static class FinanceSeeder
             .OrderBy(e => e.EmployeeCode)
             .Take(10)
             .ToListAsync();
+
+        if (trainerUser is not null)
+        {
+            var trainerEmployee = await context.Employees
+                .FirstOrDefaultAsync(e => !e.IsDeleted && e.UserId == trainerUser.Id);
+            if (trainerEmployee is not null && employees.All(e => e.Id != trainerEmployee.Id))
+            {
+                employees.Add(trainerEmployee);
+            }
+        }
 
         var monthStart = new DateOnly(todayVn.Year, todayVn.Month, 1);
         var monthEnd = monthStart.AddMonths(1).AddDays(-1);
@@ -442,6 +483,91 @@ public static class FinanceSeeder
                 }
                 await context.TrainingSessions.AddRangeAsync(sessionsToAdd);
                 await context.SaveChangesAsync();
+            }
+
+            if (trainerUser != null && emp.UserId == trainerUser.Id)
+            {
+                var hasAssignedPtContract = await context.MemberPackages
+                    .AnyAsync(mp => mp.TrainerId == trainerEntity.Id && mp.Status == MemberPackageStatus.Active);
+
+                if (!hasAssignedPtContract)
+                {
+                    var activeMembers = await context.Members
+                        .Where(m => !m.IsDeleted && m.MemberStatus == MemberStatus.Active)
+                        .OrderBy(m => m.MemberCode)
+                        .Take(2)
+                        .ToListAsync();
+
+                    var ptPackage = await context.Packages
+                        .Where(p => !p.IsDeleted && p.Status == PackageStatus.Active && p.TotalSessions > 0)
+                        .OrderByDescending(p => p.TotalSessions)
+                        .FirstOrDefaultAsync();
+
+                    if (activeMembers.Count > 0 && ptPackage != null)
+                    {
+                        var totalSessions = ptPackage.TotalSessions ?? 12;
+                        var seededContracts = new List<MemberPackage>();
+                        var seededPtSessions = new List<TrainingSession>();
+
+                        for (var idx = 0; idx < activeMembers.Count; idx++)
+                        {
+                            var memberItem = activeMembers[idx];
+                            var startDate = todayVn.AddDays(-12);
+                            var endDate = todayVn.AddDays(idx == 0 ? 45 : 6);
+                            var contractNo = $"HD-PT-{todayVn:yyyyMMdd}-{91 + idx:D2}";
+                            var memberPkg = MemberPackage.Create(
+                                memberItem.Id,
+                                ptPackage.Id,
+                                ptPackage.Price,
+                                startDate,
+                                endDate,
+                                totalSessions,
+                                adminId,
+                                totalSessions: totalSessions,
+                                trainerId: trainerEntity.Id);
+                            memberPkg.SetContractMetadata(
+                                contractNo,
+                                startDate,
+                                0m,
+                                0m,
+                                0,
+                                0,
+                                emp.UserId,
+                                startDate,
+                                null,
+                                idx == 0 ? "Tập tăng cơ và cải thiện thể lực" : "Học viên ưu tiên nhắc lịch tập");
+                            memberPkg.Activate();
+
+                            var usedSeedCount = idx == 0 ? Math.Min(3, Math.Max(1, totalSessions - 4)) : Math.Max(0, totalSessions - 2);
+                            for (var doneIdx = 0; doneIdx < usedSeedCount; doneIdx++)
+                            {
+                                memberPkg.CompletePtSession();
+                                var sessionDate = todayVn.AddDays(-(usedSeedCount - doneIdx));
+                                if (sessionDate < startDate)
+                                {
+                                    sessionDate = startDate;
+                                }
+                                seededPtSessions.Add(TrainingSession.CreateCompletedPtSession(
+                                    memberItem.Id,
+                                    trainerEntity.Id,
+                                    memberPkg.Id,
+                                    trainerEntity.Id,
+                                    sessionDate,
+                                    trainerEntity.PricePerSession,
+                                    $"Buổi tập PT số {doneIdx + 1}"));
+                            }
+
+                            seededContracts.Add(memberPkg);
+                        }
+
+                        await context.MemberPackages.AddRangeAsync(seededContracts);
+                        if (seededPtSessions.Count > 0)
+                        {
+                            await context.TrainingSessions.AddRangeAsync(seededPtSessions);
+                        }
+                        await context.SaveChangesAsync();
+                    }
+                }
             }
         }
 
@@ -778,6 +904,68 @@ public static class FinanceSeeder
         if (hasChanges)
         {
             await context.SaveChangesAsync();
+        }
+
+        if (trainerUser is not null)
+        {
+            var demoTrainerEmp = await context.Employees
+                .AsNoTracking()
+                .FirstOrDefaultAsync(employee => !employee.IsDeleted && employee.UserId == trainerUser.Id);
+
+            if (demoTrainerEmp is not null)
+            {
+                var demoTrainer = await context.Trainers
+                    .FirstOrDefaultAsync(trainer => trainer.EmployeeId == demoTrainerEmp.Id);
+
+                if (demoTrainer is null)
+                {
+                    var defaultSpec = await context.Specializations.FirstOrDefaultAsync();
+                    if (defaultSpec is not null)
+                    {
+                        demoTrainer = Trainer.Create(demoTrainerEmp.Id, defaultSpec.Id, 5, 350000m, "HLV cá nhân chuyên môn thể hình & dinh dưỡng.");
+                        await context.Trainers.AddAsync(demoTrainer);
+                        await context.SaveChangesAsync();
+                    }
+                }
+
+                if (demoTrainer is not null && !await context.TrainerDocuments.AnyAsync(document => document.TrainerId == demoTrainer.Id && !document.IsDeleted))
+                {
+                    var verifiedCertOne = TrainerDocument.Create(
+                        demoTrainer.Id,
+                        TrainerDocumentTypes.PtCertificate,
+                        "NASM Certified Personal Trainer (NASM-CPT)",
+                        "/uploads/trainer-documents/sample-nasm-cpt.png",
+                        "National Academy of Sports Medicine",
+                        "NASM-CPT-2025-8841",
+                        todayVn.AddYears(-1),
+                        todayVn.AddYears(2));
+                    verifiedCertOne.Verify(adminId);
+
+                    var verifiedCertTwo = TrainerDocument.Create(
+                        demoTrainer.Id,
+                        TrainerDocumentTypes.Nutrition,
+                        "Chứng chỉ Dinh dưỡng Thể thao Quốc tế (ISSN-SNS)",
+                        "/uploads/trainer-documents/sample-issn-sns.png",
+                        "International Society of Sports Nutrition",
+                        "ISSN-SNS-2025-4412",
+                        todayVn.AddMonths(-8),
+                        null);
+                    verifiedCertTwo.Verify(adminId);
+
+                    var pendingCertThree = TrainerDocument.Create(
+                        demoTrainer.Id,
+                        TrainerDocumentTypes.FirstAid,
+                        "Chứng chỉ Sơ cấp cứu & Hồi sức Tim phổi (CPR/AED)",
+                        "/uploads/trainer-documents/sample-nasm-cpt.png",
+                        "Hội Chữ Thập Đỏ Việt Nam",
+                        "RCVN-CPR-2026-109",
+                        todayVn.AddMonths(-1),
+                        todayVn.AddYears(2));
+
+                    await context.TrainerDocuments.AddRangeAsync(verifiedCertOne, verifiedCertTwo, pendingCertThree);
+                    await context.SaveChangesAsync();
+                }
+            }
         }
     }
 }

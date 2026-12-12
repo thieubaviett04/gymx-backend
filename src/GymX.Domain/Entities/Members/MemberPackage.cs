@@ -426,6 +426,33 @@ public class MemberPackage : EntityAuditBase
         }
     }
 
+    public int GetRemainingPtSessions()
+    {
+        if (RemainingCheckins.HasValue)
+        {
+            return Math.Max(0, RemainingCheckins.Value);
+        }
+
+        if (TotalSessions.HasValue)
+        {
+            return Math.Max(0, TotalSessions.Value - (UsedSessions ?? 0));
+        }
+
+        return 0;
+    }
+
+    public void CompletePtSession()
+    {
+        var remaining = GetRemainingPtSessions();
+        if (remaining <= 0)
+        {
+            return;
+        }
+
+        RemainingCheckins = remaining - 1;
+        UsedSessions = (UsedSessions ?? 0) + 1;
+    }
+
     public decimal CalculateUsedValue(DateOnly asOfDate)
     {
         if (TotalSessions.HasValue && TotalSessions.Value > 0)

@@ -542,6 +542,11 @@ public class FakePackageRepo : IPackageRepository
             CreatedDate = package.CreatedDate
         });
     }
+    public Task<PagedResult<PackageActiveMemberDto>> GetPackageActiveMembersPagedAsync(
+        Guid packageId,
+        int pageIndex,
+        int pageSize,
+        CancellationToken cancellationToken = default) => Task.FromResult(new PagedResult<PackageActiveMemberDto>([], 0, 1, 10));
     public Task<IReadOnlyList<Package>> GetAllAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<Package>>(Packages.Values.ToList());
     public Task AddAsync(Package entity, CancellationToken cancellationToken = default) { Packages[entity.Id] = entity; return Task.CompletedTask; }
     public Task AddRangeAsync(IEnumerable<Package> entities, CancellationToken cancellationToken = default) { foreach (var e in entities) Packages[e.Id] = e; return Task.CompletedTask; }

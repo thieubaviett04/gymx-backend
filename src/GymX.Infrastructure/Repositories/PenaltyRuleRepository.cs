@@ -2,6 +2,7 @@ using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.PenaltyRules.DTOs.Response;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
+using GymX.Domain.Constants.Payroll;
 using GymX.Domain.Entities.Payroll;
 using GymX.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -204,5 +205,70 @@ public class PenaltyRuleRepository(ApplicationDbContext context)
                 rule.Description
             ))
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<PagedResult<PenaltyRuleViolatorDto>> GetRuleViolatorsPagedAsync(
+        Guid ruleId,
+        int pageIndex,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var employeeQuery =
+            from violation in Context.Violations.AsNoTracking()
+            join employee in Context.Employees.AsNoTracking() on violation.EmployeeId equals employee.Id
+            join user in Context.Users.AsNoTracking() on employee.UserId equals user.Id
+            where violation.PenaltyRuleId == ruleId && violation.Status != ViolationStatus.Cancelled
+            orderby violation.OccurredAt descending, violation.CreatedDate descending
+            select new PenaltyRuleViolatorDto(
+                violation.Id,
+                violation.ViolationCode,
+                RuleTargetAudience.Staff,
+                employee.Id,
+                employee.EmployeeCode,
+                user.FullName,
+                violation.FineAmount,
+                violation.OccurredAt,
+                violation.Status);
+
+        var memberQuery =
+            from memberViolation in Context.MemberViolations.AsNoTracking()
+            join member in Context.Members.AsNoTracking() on memberViolation.MemberId equals member.Id
+            join user in Context.Users.AsNoTracking() on member.UserId equals user.Id
+            where memberViolation.PenaltyRuleId == ruleId && memberViolation.Status == MemberViolationStatus.Approved
+            orderby memberViolation.OccurredAt descending, memberViolation.CreatedDate descending
+            select new PenaltyRuleViolatorDto(
+                memberViolation.Id,
+                memberViolation.ViolationCode,
+                RuleTargetAudience.Member,
+                member.Id,
+                member.MemberCode,
+                user.FullName,
+                memberViolation.FineAmount,
+                memberViolation.OccurredAt,
+                memberViolation.Status);
+
+        var empCount = await employeeQuery.LongCountAsync(cancellationToken);
+        var memCount = await memberQuery.LongCountAsync(cancellationToken);
+        var totalCount = empCount + memCount;
+
+        var safePageIndex = Math.Max(1, pageIndex);
+        var safePageSize = Math.Max(1, pageSize);
+        var takeWindow = safePageIndex * safePageSize;
+
+        var empItems = empCount > 0
+            ? await employeeQuery.Take(takeWindow).ToListAsync(cancellationToken)
+            : [];
+        var memItems = memCount > 0
+            ? await memberQuery.Take(takeWindow).ToListAsync(cancellationToken)
+            : [];
+
+        var items = empItems
+            .Concat(memItems)
+            .OrderByDescending(violator => violator.OccurredAt)
+            .Skip((safePageIndex - 1) * safePageSize)
+            .Take(safePageSize)
+            .ToList();
+
+        return new PagedResult<PenaltyRuleViolatorDto>(items, totalCount, safePageIndex, safePageSize);
     }
 }

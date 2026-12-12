@@ -10,11 +10,13 @@ public class TrainingSessionConfiguration : IEntityTypeConfiguration<TrainingSes
     {
         builder.ToTable("training_sessions");
         
-        builder.HasIndex(s => new { s.TrainerId, s.StartAt });
-        builder.HasIndex(s => new { s.MemberId, s.StartAt });
+        builder.HasIndex(session => new { session.TrainerId, session.StartAt });
+        builder.HasIndex(session => new { session.MemberId, session.StartAt });
+        builder.HasIndex(session => session.MemberPackageId);
 
-        builder.Property(s => s.Status).IsRequired().HasMaxLength(20);
-        builder.Property(s => s.PriceAtBooking).HasColumnType("numeric(12,2)");
+        builder.Property(session => session.Status).IsRequired().HasMaxLength(20);
+        builder.Property(session => session.PriceAtBooking).HasColumnType("numeric(12,2)");
+        builder.Property(session => session.Notes).HasMaxLength(500);
     }
 }
 

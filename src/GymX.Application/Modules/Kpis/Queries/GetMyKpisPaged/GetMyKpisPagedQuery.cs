@@ -11,4 +11,5 @@ public sealed record GetMyKpisPagedQuery(
     string? Search,
     string? Status,
     int PageIndex = 1,
-    int PageSize = 10) : IRequest<Result<PagedResult<EmployeeKpiProgressSummaryDto>>>;
+    int PageSize = 10,
+    bool IncludeAllPeriods = false) : IRequest<Result<PagedResult<EmployeeKpiProgressSummaryDto>>>;

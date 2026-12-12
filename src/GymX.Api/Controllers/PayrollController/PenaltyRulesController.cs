@@ -4,6 +4,7 @@ using GymX.Application.Modules.PenaltyRules.Commands.DiscontinuePenaltyRule;
 using GymX.Application.Modules.PenaltyRules.Commands.UpdatePenaltyRule;
 using GymX.Application.Modules.PenaltyRules.DTOs.Request;
 using GymX.Application.Modules.PenaltyRules.Queries.GetPenaltyRuleById;
+using GymX.Application.Modules.PenaltyRules.Queries.GetPenaltyRuleViolators;
 using GymX.Application.Modules.PenaltyRules.Queries.GetPenaltyRules;
 using GymX.Application.Modules.PenaltyRules.Queries.GetPenaltyRulesLookup;
 using GymX.Domain.Constants.Identity;
@@ -54,6 +55,27 @@ public class PenaltyRulesController(ISender sender) : ControllerBase
     public async Task<IActionResult> GetPenaltyRuleById([FromRoute] Guid id, CancellationToken cancellationToken = default)
     {
         var result = await sender.Send(new GetPenaltyRuleByIdQuery(id), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value });
+        }
+
+        return result.Error.Code switch
+        {
+            "PenaltyRule.NotFound" => NotFound(new { error = result.Error }),
+            _ => BadRequest(new { error = result.Error })
+        };
+    }
+
+    [HttpGet("{id:guid}/violators")]
+    public async Task<IActionResult> GetPenaltyRuleViolators(
+        [FromRoute] Guid id,
+        [FromQuery] int pageIndex = 1,
+        [FromQuery] int pageSize = 10,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(new GetPenaltyRuleViolatorsQuery(id, pageIndex, pageSize), cancellationToken);
 
         if (result.IsSuccess)
         {
