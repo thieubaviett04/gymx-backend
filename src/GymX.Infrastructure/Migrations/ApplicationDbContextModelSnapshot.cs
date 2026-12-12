@@ -3001,6 +3001,13 @@ namespace GymX.Infrastructure.Migrations
                     b.Property<Guid>("MemberId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("MemberPackageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<decimal>("PriceAtBooking")
                         .HasColumnType("numeric(12,2)");
 
@@ -3019,6 +3026,8 @@ namespace GymX.Infrastructure.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("MemberPackageId");
 
                     b.HasIndex("MemberId", "StartAt");
 

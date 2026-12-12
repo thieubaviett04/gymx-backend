@@ -45,6 +45,7 @@ public class MyKpiController(ISender sender) : ControllerBase
         [FromQuery] string? status,
         [FromQuery] int pageIndex = 1,
         [FromQuery] int pageSize = 10,
+        [FromQuery] bool all = false,
         CancellationToken cancellationToken = default)
     {
         var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
@@ -54,7 +55,7 @@ public class MyKpiController(ISender sender) : ControllerBase
         }
 
         var result = await sender.Send(
-            new GetMyKpisPagedQuery(currentUserId, month, year, search, status, pageIndex, pageSize),
+            new GetMyKpisPagedQuery(currentUserId, month, year, search, status, pageIndex, pageSize, all),
             cancellationToken);
 
         return result.IsSuccess

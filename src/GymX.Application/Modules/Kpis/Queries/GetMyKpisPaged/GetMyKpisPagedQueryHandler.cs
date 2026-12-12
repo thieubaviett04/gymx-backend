@@ -23,11 +23,14 @@ public sealed class GetMyKpisPagedQueryHandler(
 
         var pageIndex = request.PageIndex < 1 ? 1 : request.PageIndex;
         var pageSize = request.PageSize < 1 ? 10 : Math.Min(request.PageSize, 100);
+        var todayVn = DateTime.UtcNow.AddHours(7);
+        int? filterMonth = request.IncludeAllPeriods ? null : (request.Month ?? todayVn.Month);
+        int? filterYear = request.IncludeAllPeriods ? null : (request.Year ?? todayVn.Year);
 
         var paged = await employeeKpiRepository.GetMyKpisPagedAsync(
             employee.Id,
-            request.Month,
-            request.Year,
+            filterMonth,
+            filterYear,
             request.Search,
             request.Status,
             pageIndex,

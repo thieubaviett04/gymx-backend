@@ -3,6 +3,7 @@ using GymX.Application.Modules.Packages.Commands.DeletePackage;
 using GymX.Application.Modules.Packages.Commands.DiscontinuePackage;
 using GymX.Application.Modules.Packages.Commands.UpdatePackage;
 using GymX.Application.Modules.Packages.DTOs.Request;
+using GymX.Application.Modules.Packages.Queries.GetPackageActiveMembers;
 using GymX.Application.Modules.Packages.Queries.GetPackageById;
 using GymX.Application.Modules.Packages.Queries.GetPackages;
 using GymX.Domain.Constants;
@@ -45,6 +46,27 @@ public class PackagesController(ISender sender) : ControllerBase
     public async Task<IActionResult> GetPackageById([FromRoute] Guid id, CancellationToken cancellationToken = default)
     {
         var result = await sender.Send(new GetPackageByIdQuery(id), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value });
+        }
+
+        return result.Error.Code switch
+        {
+            "Package.NotFound" => NotFound(new { error = result.Error }),
+            _ => BadRequest(new { error = result.Error })
+        };
+    }
+
+    [HttpGet("{id:guid}/members")]
+    public async Task<IActionResult> GetPackageActiveMembers(
+        [FromRoute] Guid id,
+        [FromQuery] int pageIndex = 1,
+        [FromQuery] int pageSize = 10,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(new GetPackageActiveMembersQuery(id, pageIndex, pageSize), cancellationToken);
 
         if (result.IsSuccess)
         {
