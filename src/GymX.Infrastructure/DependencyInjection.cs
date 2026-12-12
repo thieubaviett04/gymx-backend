@@ -53,6 +53,7 @@ namespace GymX.Infrastructure
             services.AddScoped<IUserRepository, UserRepository>();
             services.AddScoped<IRoleRepository, RoleRepository>();
             services.AddScoped<IMemberRepository, MemberRepository>();
+            services.AddScoped<IConsultationRequestRepository, ConsultationRequestRepository>();
             services.AddScoped<IMemberViolationRepository, MemberViolationRepository>();
             services.AddScoped<IMemberPackageRepository, MemberPackageRepository>();
             services.AddScoped<IContractRenewalRepository, ContractRenewalRepository>();
