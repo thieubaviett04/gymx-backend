@@ -13,7 +13,7 @@ namespace GymX.Application.Tests.Modules.ConsultationRequests;
 public class ConsultationRequestTests
 {
     [Fact]
-    public async Task CreateConsultation_ShouldSucceed_AndNotifyAdminAndReceptionist()
+    public async Task CreateConsultation_ShouldSucceed_AndNotifyReceptionistOnlyWhenPresent()
     {
         var packageId = Guid.NewGuid();
         var trainerId = Guid.NewGuid();
@@ -22,7 +22,10 @@ public class ConsultationRequestTests
             PackageName = "Gói PT 12 Buổi",
             TrainerName = "Nguyễn Hoàng Nam"
         };
-        var notificationService = new FakeNotificationService();
+        var notificationService = new FakeNotificationService
+        {
+            ReturnCount = 1
+        };
         var unitOfWork = new FakeUnitOfWork();
         var handler = new CreateConsultationRequestCommandHandler(repository, notificationService, unitOfWork);
 
@@ -44,8 +47,35 @@ public class ConsultationRequestTests
         Assert.Equal(ConsultationStatus.New, result.Value.Status);
         Assert.Equal(ConsultationTimeSlot.Evening, result.Value.PreferredTimeSlot);
         Assert.Equal(1, unitOfWork.SaveCount);
-        Assert.Contains(RoleCode.Admin, notificationService.SentRoles);
         Assert.Contains(RoleCode.Receptionist, notificationService.SentRoles);
+        Assert.DoesNotContain(RoleCode.Admin, notificationService.SentRoles);
+    }
+
+    [Fact]
+    public async Task CreateConsultation_ShouldFallbackToAdmin_WhenNoActiveReceptionistExists()
+    {
+        var repository = new FakeConsultationRequestRepository();
+        var notificationService = new FakeNotificationService
+        {
+            ReturnCount = 0
+        };
+        var unitOfWork = new FakeUnitOfWork();
+        var handler = new CreateConsultationRequestCommandHandler(repository, notificationService, unitOfWork);
+
+        var result = await handler.Handle(
+            new CreateConsultationRequestCommand(
+                "Phạm Gia Bảo",
+                "0912345678",
+                null,
+                null,
+                null,
+                "FLEXIBLE",
+                "[Trợ lý AI] Quan tâm gói 3 tháng"),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Contains(RoleCode.Receptionist, notificationService.SentRoles);
+        Assert.Contains(RoleCode.Admin, notificationService.SentRoles);
     }
 
     [Fact]
@@ -129,6 +159,7 @@ public class ConsultationRequestTests
     private sealed class FakeNotificationService : INotificationService
     {
         public List<string> SentRoles { get; } = [];
+        public int ReturnCount { get; set; } = 1;
 
         public Task<NotificationDto> SendNotificationAsync(
             Guid userId,
@@ -154,7 +185,15 @@ public class ConsultationRequestTests
             CancellationToken cancellationToken = default)
         {
             SentRoles.Add(roleCode);
-            return Task.FromResult<IReadOnlyList<NotificationDto>>([]);
+            if (ReturnCount <= 0)
+            {
+                return Task.FromResult<IReadOnlyList<NotificationDto>>([]);
+            }
+
+            var list = Enumerable.Range(0, ReturnCount)
+                .Select(_ => new NotificationDto())
+                .ToList();
+            return Task.FromResult<IReadOnlyList<NotificationDto>>(list);
         }
 
         public Task<IReadOnlyList<NotificationDto>> SendToAdminsAsync(

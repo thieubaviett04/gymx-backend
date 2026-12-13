@@ -1,8 +1,10 @@
 using GymX.Application.Common.Interfaces;
+using GymX.Application.Common.Interfaces.Ai;
 using GymX.Infrastructure.Options;
 using GymX.Infrastructure.Persistence;
 using GymX.Infrastructure.Persistence.Interceptors;
 using GymX.Infrastructure.Services;
+using GymX.Infrastructure.Services.Ai;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,6 +14,7 @@ using GymX.Infrastructure.Repositories;
 using GymX.Infrastructure.Services.Authentication;
 using Microsoft.Extensions.Options;
 using PayOS;
+using StackExchange.Redis;
 
 namespace GymX.Infrastructure
 {
@@ -108,6 +111,39 @@ namespace GymX.Infrastructure
 
             services.AddHostedService<ExpiredPaymentCleanupService>();
             services.AddHostedService<ViolationSuspensionExpiryService>();
+
+            services.Configure<GeminiOptions>(configuration.GetSection(GeminiOptions.SectionName));
+            var redisConnStr = configuration.GetSection(RedisOptions.SectionName).GetValue<string>("ConnectionString");
+            if (!string.IsNullOrWhiteSpace(redisConnStr))
+            {
+                services.AddSingleton<IConnectionMultiplexer>(_ =>
+                {
+                    var configOptions = ConfigurationOptions.Parse(redisConnStr);
+                    configOptions.AbortOnConnectFail = false;
+                    configOptions.ConnectTimeout = 1500;
+                    configOptions.SyncTimeout = 1500;
+                    return ConnectionMultiplexer.Connect(configOptions);
+                });
+            }
+
+            services.AddSingleton<IAiCacheStore, ResilientRedisCacheStore>();
+            services.AddSingleton<IAiTraceRecorder, FileAndRedisTraceRecorder>();
+            services.AddSingleton<IAiRateLimiter, AiRateLimiter>();
+            services.AddSingleton<IPromptInjectionGuard, PromptInjectionGuard>();
+            services.AddSingleton<IAiModelRouter, AiModelRouter>();
+            services.AddSingleton<IAiSystemPromptBuilder, AiSystemPromptBuilder>();
+            services.AddSingleton<IAiResponseBuilder, AiResponseBuilder>();
+            services.AddScoped<IAiKnowledgeIndexBuilder, AiKnowledgeIndexBuilder>();
+            services.AddScoped<IAiKnowledgeRetriever, AiKnowledgeRetriever>();
+            services.AddScoped<IAiToolExecutor, AiConsultationToolExecutor>();
+            services.AddScoped<AiConsultationContextCoordinator>();
+            services.AddScoped<AiConsultationStreamRunner>();
+            services.AddScoped<IAiConsultationOrchestrator, AiConsultationOrchestrator>();
+            services.AddHttpClient<IGeminiClient, GeminiClient>((serviceProvider, client) =>
+            {
+                var geminiOptions = serviceProvider.GetRequiredService<IOptions<GeminiOptions>>().Value;
+                client.Timeout = TimeSpan.FromSeconds(Math.Clamp(geminiOptions.TimeoutSeconds, 5, 60));
+            });
 
             return services;
         }
