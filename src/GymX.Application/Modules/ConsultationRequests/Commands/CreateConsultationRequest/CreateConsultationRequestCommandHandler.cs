@@ -136,21 +136,24 @@ public partial class CreateConsultationRequestCommandHandler(
             ? $" quan tâm HLV {detail.InterestedTrainerName}"
             : string.Empty;
 
-        var notifyContent = $"Khách {detail.FullName} ({detail.PhoneNumber}){interestSuffix} vừa gửi yêu cầu tư vấn tại quầy ({detail.RequestCode}).";
+        var notifyContent = $"Khách {detail.FullName} ({detail.PhoneNumber}){interestSuffix} vừa đặt lịch hẹn tư vấn ({detail.RequestCode}).";
 
-        await notificationService.SendToRoleAsync(
-            RoleCode.Admin,
-            "Yêu cầu tư vấn mới",
-            notifyContent,
-            NotificationType.Consultation,
-            cancellationToken);
-
-        await notificationService.SendToRoleAsync(
+        var receptionistNotifications = await notificationService.SendToRoleAsync(
             RoleCode.Receptionist,
-            "Yêu cầu tư vấn mới",
+            "Lịch hẹn tư vấn mới",
             notifyContent,
             NotificationType.Consultation,
             cancellationToken);
+
+        if (receptionistNotifications.Count == 0)
+        {
+            await notificationService.SendToRoleAsync(
+                RoleCode.Admin,
+                "Lịch hẹn tư vấn mới",
+                notifyContent,
+                NotificationType.Consultation,
+                cancellationToken);
+        }
 
         return Result.Success(detail);
     }
