@@ -24,7 +24,8 @@ public sealed record UpdateMemberPackageCommand(
     string? CouponCode,
     string? PromotionName,
     string? Note,
-    string? Terms) : IRequest<Result<MemberPackageDetailDto>>
+    string? Terms,
+    Guid? NewPackageId = null) : IRequest<Result<MemberPackageDetailDto>>
 {
     public static UpdateMemberPackageCommand FromRequest(Guid memberId, Guid packageId, UpdateMemberPackageRequest request)
     {
@@ -47,6 +48,7 @@ public sealed record UpdateMemberPackageCommand(
             request.CouponCode,
             request.PromotionName,
             request.Note,
-            request.Terms);
+            request.Terms,
+            request.NewPackageId);
     }
 }

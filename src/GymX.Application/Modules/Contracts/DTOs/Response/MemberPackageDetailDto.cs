@@ -1,3 +1,4 @@
+using GymX.Application.Modules.ElectronicContracts.DTOs.Response;
 using GymX.Application.Modules.Payments.DTOs;
 
 namespace GymX.Application.Modules.Contracts.DTOs.Response;
@@ -42,4 +43,5 @@ public class MemberPackageDetailDto
     public string? Note { get; set; }
     public DateTime CreatedDate { get; set; }
     public PaymentGatewayInfoDto? PaymentInfo { get; set; }
+    public ElectronicContractSummaryDto? ElectronicContract { get; set; }
 }

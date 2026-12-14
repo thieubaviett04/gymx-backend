@@ -1,5 +1,6 @@
 using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
+using GymX.Application.Common.Interfaces.ElectronicContracts;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Contracts.DTOs.Response;
 using GymX.Application.Modules.Payments.DTOs;
@@ -24,7 +25,8 @@ public sealed class RegisterMemberPackageCommandHandler(
     INotificationService notificationService,
     IUnitOfWork unitOfWork,
     ITrainerRepository? trainerRepository = null,
-    IEmployeeRepository? employeeRepository = null)
+    IEmployeeRepository? employeeRepository = null,
+    IElectronicContractWorkflowService? electronicContractWorkflowService = null)
     : IRequestHandler<RegisterMemberPackageCommand, Result<MemberPackageDetailDto>>
 {
     public async Task<Result<MemberPackageDetailDto>> Handle(
@@ -147,7 +149,7 @@ public sealed class RegisterMemberPackageCommandHandler(
             Math.Max(0, command.BonusMonths),
             Math.Max(0, command.BonusDays),
             salesId,
-            command.CustomerSignedDate,
+            command.RequireElectronicSignature ? null : command.CustomerSignedDate,
             command.Terms,
             command.Note);
 
@@ -162,6 +164,48 @@ public sealed class RegisterMemberPackageCommandHandler(
         var memberDetail = await memberRepository.GetMemberDetailByIdAsync(member.Id, cancellationToken);
         var customerName = memberDetail?.FullName ?? member.MemberCode;
         var customerPhone = memberDetail?.PhoneNumber ?? member.EmergencyContactPhone;
+
+        if (command.RequireElectronicSignature && electronicContractWorkflowService is not null)
+        {
+            if (string.IsNullOrWhiteSpace(memberDetail?.Email))
+            {
+                return Result.Failure<MemberPackageDetailDto>(ElectronicContractErrors.MemberEmailRequired);
+            }
+
+            memberPackage.MarkPendingSignature();
+
+            await unitOfWork.ExecuteInTransactionAsync(async () =>
+            {
+                await memberPackageRepository.AddAsync(memberPackage, cancellationToken);
+                await unitOfWork.SaveChangesAsync(cancellationToken);
+            }, cancellationToken);
+
+            var contractResult = await electronicContractWorkflowService.CreateForRegistrationAsync(
+                memberPackage.Id,
+                saveChangesAndNotify: true,
+                cancellationToken);
+
+            if (!contractResult.IsSuccess)
+            {
+                return Result.Failure<MemberPackageDetailDto>(contractResult.Error);
+            }
+
+            await notificationService.NotifyActivityAsync(
+                "Khởi tạo hợp đồng chờ ký điện tử",
+                $"đã tạo hợp đồng {memberPackage.ContractNumber ?? package.PackageCode} ({NotificationFormatter.PackageLabel(package.Name)}) và gửi Email mời hội viên ký điện tử.",
+                NotificationType.Document,
+                additionalRecipientUserIds: [member.UserId],
+                cancellationToken: cancellationToken);
+
+            var pendingSignatureDto = await memberPackageRepository.GetMemberPackageDetailDtoAsync(memberPackage.Id, cancellationToken);
+            if (pendingSignatureDto is null)
+            {
+                return Result.Failure<MemberPackageDetailDto>(MemberPackageErrors.NotFound);
+            }
+
+            pendingSignatureDto.ElectronicContract = contractResult.Value;
+            return Result.Success(pendingSignatureDto);
+        }
 
         var nowUtc = DateTime.UtcNow;
         var invoiceDate = DateOnly.FromDateTime(nowUtc.AddHours(7));

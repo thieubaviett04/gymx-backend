@@ -9,6 +9,27 @@ namespace GymX.Api.Hubs;
 public class PaymentHub : Hub
 {
     public const string AdminPaymentsGroup = "admin-payments";
+    public const string CustomerDisplayGroup = "customer-display";
+
+    public async Task JoinContractGroup(string memberPackageId)
+    {
+        await Groups.AddToGroupAsync(Context.ConnectionId, $"contract-{memberPackageId}");
+    }
+
+    public async Task LeaveContractGroup(string memberPackageId)
+    {
+        await Groups.RemoveFromGroupAsync(Context.ConnectionId, $"contract-{memberPackageId}");
+    }
+
+    public async Task JoinCustomerDisplayGroup()
+    {
+        await Groups.AddToGroupAsync(Context.ConnectionId, CustomerDisplayGroup);
+    }
+
+    public async Task LeaveCustomerDisplayGroup()
+    {
+        await Groups.RemoveFromGroupAsync(Context.ConnectionId, CustomerDisplayGroup);
+    }
 
     /// <summary>
     /// Client gọi hàm này để đăng ký nhận sự kiện của một đơn hàng cụ thể.

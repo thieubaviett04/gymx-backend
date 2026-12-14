@@ -2,6 +2,7 @@ namespace GymX.Application.Modules.Contracts.DTOs.Request;
 
 public sealed class UpdateMemberPackageRequest
 {
+    public Guid? NewPackageId { get; set; }
     public DateOnly? StartDate { get; set; }
     public Guid? TrainerId { get; set; }
     public Guid? SalesEmployeeId { get; set; }

@@ -70,6 +70,7 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
             .Where(memberPackage => memberPackage.MemberId == memberId &&
                 (memberPackage.Status == MemberPackageStatus.Active ||
                  memberPackage.Status == MemberPackageStatus.Pending ||
+                 memberPackage.Status == MemberPackageStatus.PendingSignature ||
                  memberPackage.Status == MemberPackageStatus.PendingPayment ||
                  memberPackage.Status == MemberPackageStatus.Suspended))
             .OrderByDescending(memberPackage => memberPackage.CreatedDate)

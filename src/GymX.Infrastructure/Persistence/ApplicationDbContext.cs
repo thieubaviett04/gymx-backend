@@ -7,6 +7,7 @@ using GymX.Domain.Entities.Employees;
 using GymX.Domain.Entities.Attendance;
 using GymX.Domain.Entities.Training;
 using GymX.Domain.Entities.Payroll;
+using GymX.Domain.Entities.Contracts;
 using GymX.Domain.Entities.Notifications;
 using GymX.Infrastructure.Persistence.Interceptors;
 using Microsoft.EntityFrameworkCore;
@@ -81,5 +82,6 @@ namespace GymX.Infrastructure.Persistence
         public DbSet<EmployeeKpi> EmployeeKpis => Set<EmployeeKpi>();
 
         public DbSet<Notification> Notifications => Set<Notification>();
+        public DbSet<ElectronicContract> ElectronicContracts => Set<ElectronicContract>();
     }
  }
