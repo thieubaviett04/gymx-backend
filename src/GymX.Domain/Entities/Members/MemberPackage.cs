@@ -79,6 +79,44 @@ public class MemberPackage : EntityAuditBase
         };
     }
 
+    public void MarkPendingSignature()
+    {
+        Status = MemberPackageStatus.PendingSignature;
+        CustomerSignedDate = null;
+    }
+
+    public void MarkSignedAwaitingPayment(DateOnly signedDate)
+    {
+        CustomerSignedDate = signedDate;
+        if (Status == MemberPackageStatus.PendingSignature)
+        {
+            Status = MemberPackageStatus.PendingPayment;
+        }
+    }
+
+    public void UpdatePendingCommercialPackage(
+        Guid packageId,
+        Guid? trainerId,
+        decimal effectivePrice,
+        DateOnly startDate,
+        DateOnly endDate,
+        int? totalSessions)
+    {
+        if (Status != MemberPackageStatus.PendingSignature && Status != MemberPackageStatus.PendingPayment)
+        {
+            return;
+        }
+
+        PackageId = packageId;
+        TrainerId = trainerId;
+        PriceAtPurchase = Math.Max(0m, effectivePrice);
+        StartDate = startDate;
+        EndDate = endDate;
+        TotalSessions = totalSessions;
+        RemainingCheckins = totalSessions;
+        UsedSessions = 0;
+    }
+
     public void AssignTrainer(Guid? trainerId)
     {
         TrainerId = trainerId;
@@ -165,7 +203,7 @@ public class MemberPackage : EntityAuditBase
         bool? applyVat,
         decimal? vatPercent)
     {
-        if (Status != MemberPackageStatus.PendingPayment)
+        if (Status != MemberPackageStatus.PendingSignature && Status != MemberPackageStatus.PendingPayment)
         {
             return;
         }
@@ -190,21 +228,18 @@ public class MemberPackage : EntityAuditBase
             PromotionName = string.IsNullOrWhiteSpace(promotionName) ? null : promotionName;
         }
 
-        if (applyVat.HasValue)
+        var effectiveApplyVat = applyVat ?? ApplyVat;
+        ApplyVat = effectiveApplyVat;
+        if (effectiveApplyVat)
         {
-            ApplyVat = applyVat.Value;
-            if (applyVat.Value)
-            {
-                var effectiveVatPercent = vatPercent ?? (VatPercent > 0 ? VatPercent : 10m);
-                VatPercent = effectiveVatPercent;
-                var basePrice = Math.Max(0m, PriceAtPurchase - DiscountAmount);
-                VatAmount = Math.Round(basePrice * (effectiveVatPercent / 100m), 2);
-            }
-            else
-            {
-                VatPercent = 0m;
-                VatAmount = 0m;
-            }
+            var effectiveVatPercent = vatPercent ?? (VatPercent > 0 ? VatPercent : 10m);
+            VatPercent = effectiveVatPercent;
+            VatAmount = Math.Round(Math.Max(0m, PriceAtPurchase) * (effectiveVatPercent / 100m), 0);
+        }
+        else
+        {
+            VatPercent = 0m;
+            VatAmount = 0m;
         }
     }
 

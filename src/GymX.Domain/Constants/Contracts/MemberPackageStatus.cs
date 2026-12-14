@@ -2,6 +2,7 @@ namespace GymX.Domain.Constants;
 
 public static class MemberPackageStatus
 {
+    public const string PendingSignature = "PENDING_SIGNATURE";
     public const string PendingPayment = "PENDING_PAYMENT";
     public const string Pending = "PENDING";
     public const string Active = "ACTIVE";

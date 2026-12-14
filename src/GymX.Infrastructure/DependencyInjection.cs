@@ -1,10 +1,12 @@
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Ai;
+using GymX.Application.Common.Interfaces.ElectronicContracts;
 using GymX.Infrastructure.Options;
 using GymX.Infrastructure.Persistence;
 using GymX.Infrastructure.Persistence.Interceptors;
 using GymX.Infrastructure.Services;
 using GymX.Infrastructure.Services.Ai;
+using GymX.Infrastructure.Services.ElectronicContracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,7 +29,9 @@ namespace GymX.Infrastructure
             services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
             services.Configure<RedisOptions>(configuration.GetSection(RedisOptions.SectionName));
             services.Configure<MailOptions>(configuration.GetSection(MailOptions.SectionName));
+            services.Configure<DigitalSigningOptions>(configuration.GetSection(DigitalSigningOptions.SectionName));
             services.AddMemoryCache();
+            services.AddDistributedMemoryCache();
             services.AddHttpContextAccessor();
             services.AddScoped<ICurrentUserService, CurrentUserService>();
             services.AddSingleton<IDateTimeProvider, DateTimeProvider>();
@@ -82,6 +86,17 @@ namespace GymX.Infrastructure
             services.AddScoped<IFinancialAnalyticsRepository, FinancialAnalyticsRepository>();
             services.AddScoped<IAnalyticsRealtimeNotifier, SignalRAnalyticsRealtimeNotifier>();
             services.AddScoped<INotificationRepository, NotificationRepository>();
+            services.AddScoped<IElectronicContractRepository, ElectronicContractRepository>();
+            services.AddScoped<IPrivateContractStorage, PrivateContractStorage>();
+            services.AddScoped<IElectronicContractTokenService, ElectronicContractTokenService>();
+            services.AddScoped<IElectronicContractTemplateBuilder, ElectronicContractTemplateBuilder>();
+            services.AddScoped<IElectronicContractPdfGenerator, ElectronicContractPdfGenerator>();
+            services.AddSingleton<IPdfDigitalSigner, PdfDigitalSigner>();
+            services.AddScoped<IElectronicContractEmailComposer, ElectronicContractEmailComposer>();
+            services.AddScoped<IContractOtpService, ContractOtpService>();
+            services.AddScoped<ElectronicContractSnapshotLoader>();
+            services.AddScoped<ElectronicContractVerificationService>();
+            services.AddScoped<IElectronicContractWorkflowService, ElectronicContractWorkflowService>();
             services.AddScoped<INotificationService, NotificationService>();
             services.AddScoped<IGoogleAuthService, GoogleAuthService>();    
             services.AddScoped<IJwtService, JwtService>();
@@ -111,6 +126,7 @@ namespace GymX.Infrastructure
 
             services.AddHostedService<ExpiredPaymentCleanupService>();
             services.AddHostedService<ViolationSuspensionExpiryService>();
+            services.AddHostedService<ScheduledContractTicketService>();
 
             services.Configure<GeminiOptions>(configuration.GetSection(GeminiOptions.SectionName));
             var redisConnStr = configuration.GetSection(RedisOptions.SectionName).GetValue<string>("ConnectionString");

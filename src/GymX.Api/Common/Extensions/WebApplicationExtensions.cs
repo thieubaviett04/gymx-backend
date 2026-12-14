@@ -86,6 +86,7 @@ namespace GymX.Api.Common.Extensions
             services.AddAuthorization(options =>
             {
                 options.AddPolicy(PolicyNames.RequireAdmin, policy => policy.RequireRole(RoleCode.Admin));
+                options.AddPolicy(PolicyNames.RequireAdminOrReceptionist, policy => policy.RequireRole(RoleCode.Admin, RoleCode.Receptionist));
                 options.AddPolicy(PolicyNames.RequireStaff, policy => policy.RequireRole(RoleCode.Admin, RoleCode.Receptionist, RoleCode.Trainer));
                 options.AddPolicy(PolicyNames.RequireTrainer, policy => policy.RequireRole(RoleCode.Trainer));
                 options.AddPolicy(PolicyNames.RequireReceptionist, policy => policy.RequireRole(RoleCode.Receptionist));
@@ -95,6 +96,7 @@ namespace GymX.Api.Common.Extensions
             services.AddSignalR();
             services.AddSingleton<Microsoft.AspNetCore.SignalR.IUserIdProvider, GymX.Infrastructure.Hubs.CustomUserIdProvider>();
             services.AddScoped<GymX.Application.Common.Interfaces.IPaymentNotifier, GymX.Api.Services.SignalRPaymentNotifier>();
+            services.AddScoped<GymX.Application.Common.Interfaces.ElectronicContracts.IContractRealtimeNotifier, GymX.Api.Services.SignalRContractRealtimeNotifier>();
 
             services.AddSwaggerGen(c =>
             {

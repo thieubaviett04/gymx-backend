@@ -23,7 +23,8 @@ public sealed class CreateCancellationTicketCommandHandler(
     ICurrentUserService currentUserService,
     INotificationService notificationService,
     IUnitOfWork unitOfWork,
-    IEmployeeRepository? employeeRepository = null)
+    IEmployeeRepository? employeeRepository = null,
+    IElectronicContractRepository? electronicContractRepository = null)
     : IRequestHandler<CreateCancellationTicketCommand, Result<CancellationTicketDetailDto>>
 {
     public async Task<Result<CancellationTicketDetailDto>> Handle(
@@ -43,6 +44,15 @@ public sealed class CreateCancellationTicketCommandHandler(
         if (command.CancelFee < 0 || command.RefundAmount < 0)
             return Result.Failure<CancellationTicketDetailDto>(ContractTicketErrors.CancellationInvalidAmount);
 
+        if (memberPackage.Status == MemberPackageStatus.PendingSignature &&
+            (command.CancelFee > 0m || command.RefundAmount > 0m))
+        {
+            return Result.Failure<CancellationTicketDetailDto>(
+                Error.Validation(
+                    ContractTicketErrors.CancellationInvalidAmount.Code,
+                    "Hợp đồng đang chờ ký chưa phát sinh hiệu lực, không thể thu phí hủy hoặc hoàn tiền."));
+        }
+
         var invoices = await invoiceRepository.GetByReferenceIdAsync(memberPackage.Id, cancellationToken);
         var totalPaid = invoices
             .Where(i =>
@@ -52,8 +62,14 @@ public sealed class CreateCancellationTicketCommandHandler(
                 !string.Equals(i.ReferenceType, InvoiceReferenceType.PackageCancellation, StringComparison.OrdinalIgnoreCase))
             .Sum(i => i.TotalAmount);
 
-        if (command.RefundAmount > totalPaid)
-            return Result.Failure<CancellationTicketDetailDto>(ContractTicketErrors.CancellationRefundExceedsPaid);
+        var maxRefundable = Math.Max(0m, totalPaid - command.CancelFee);
+        if (command.RefundAmount > maxRefundable)
+        {
+            return Result.Failure<CancellationTicketDetailDto>(
+                Error.Validation(
+                    ContractTicketErrors.CancellationRefundExceedsPaid.Code,
+                    $"Số tiền hoàn trả không được vượt quá tổng đã thu sau khi trừ phí hủy ({maxRefundable:N0} đ)."));
+        }
 
         var todayVn = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         var cancelDate = command.CancelDate ?? todayVn;
@@ -62,7 +78,7 @@ public sealed class CreateCancellationTicketCommandHandler(
             return Result.Failure<CancellationTicketDetailDto>(MemberPackageErrors.PastCancelDateNotAllowed);
         }
 
-        var usedValue = memberPackage.CalculateUsedValue(todayVn);
+        var usedValue = memberPackage.CalculateUsedValue(cancelDate);
         var ticketCode = string.IsNullOrWhiteSpace(command.TicketCode)
             ? await cancellationRepository.GenerateNextCancellationTicketCodeAsync(todayVn, cancellationToken)
             : command.TicketCode.Trim();
@@ -179,6 +195,19 @@ public sealed class CreateCancellationTicketCommandHandler(
         foreach (var inv in invoices.Where(i => i.Status == InvoiceStatus.Pending))
         {
             inv.Cancel();
+        }
+
+        if (electronicContractRepository is not null)
+        {
+            var pendingContract = await electronicContractRepository.GetByReferenceAsync(
+                ElectronicContractDocumentType.Registration,
+                memberPackage.Id,
+                cancellationToken);
+            if (pendingContract is not null && !pendingContract.IsSigned() && !pendingContract.IsCancelled())
+            {
+                pendingContract.MarkCancelled();
+                electronicContractRepository.Update(pendingContract);
+            }
         }
 
         await unitOfWork.ExecuteInTransactionAsync(async () =>

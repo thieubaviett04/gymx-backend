@@ -20,7 +20,8 @@ public sealed class PayMemberPackageCommandHandler(
     IPaymentService paymentService,
     ICurrentUserService currentUserService,
     INotificationService notificationService,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    IElectronicContractRepository? electronicContractRepository = null)
     : IRequestHandler<PayMemberPackageCommand, Result<MemberPackageDetailDto>>
 {
     public async Task<Result<MemberPackageDetailDto>> Handle(PayMemberPackageCommand command, CancellationToken cancellationToken)
@@ -28,6 +29,20 @@ public sealed class PayMemberPackageCommandHandler(
         var mp = await memberPackageRepository.GetByIdAndMemberIdAsync(command.PackageId, command.MemberId, cancellationToken);
         if (mp is null)
             return Result.Failure<MemberPackageDetailDto>(MemberPackageErrors.NotFound);
+
+        if (mp.Status == MemberPackageStatus.PendingSignature)
+        {
+            return Result.Failure<MemberPackageDetailDto>(ElectronicContractErrors.SignatureRequiredBeforePayment);
+        }
+
+        if (electronicContractRepository is not null)
+        {
+            var hasUnsignedContract = await electronicContractRepository.HasUnsignedRegistrationContractAsync(mp.Id, cancellationToken);
+            if (hasUnsignedContract)
+            {
+                return Result.Failure<MemberPackageDetailDto>(ElectronicContractErrors.SignatureRequiredBeforePayment);
+            }
+        }
 
         var package = await packageRepository.GetByIdAsync(mp.PackageId, cancellationToken);
         var memberDetail = await memberRepository.GetMemberDetailByIdAsync(command.MemberId, cancellationToken);

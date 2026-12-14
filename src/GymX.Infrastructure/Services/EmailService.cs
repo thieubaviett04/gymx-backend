@@ -14,7 +14,38 @@ public class EmailService(
 {
     private readonly MailOptions _options = mailOptions.Value;
 
-    public async Task<bool> SendEmailAsync(string to, string subject, string htmlBody, CancellationToken cancellationToken = default)
+    public Task<bool> SendEmailAsync(string to, string subject, string htmlBody, CancellationToken cancellationToken = default)
+    {
+        return SendInternalAsync(to, subject, htmlBody, null, null, null, cancellationToken);
+    }
+
+    public Task<bool> SendEmailWithAttachmentAsync(
+        string to,
+        string subject,
+        string htmlBody,
+        byte[] attachmentBytes,
+        string attachmentFileName,
+        string attachmentContentType = "application/pdf",
+        CancellationToken cancellationToken = default)
+    {
+        return SendInternalAsync(
+            to,
+            subject,
+            htmlBody,
+            attachmentBytes,
+            attachmentFileName,
+            attachmentContentType,
+            cancellationToken);
+    }
+
+    private async Task<bool> SendInternalAsync(
+        string to,
+        string subject,
+        string htmlBody,
+        byte[]? attachmentBytes,
+        string? attachmentFileName,
+        string? attachmentContentType,
+        CancellationToken cancellationToken)
     {
         try
         {
@@ -24,23 +55,31 @@ public class EmailService(
             email.Subject = subject;
 
             var builder = new BodyBuilder { HtmlBody = htmlBody };
+            if (attachmentBytes is { Length: > 0 } && !string.IsNullOrWhiteSpace(attachmentFileName))
+            {
+                var contentType = ContentType.Parse(string.IsNullOrWhiteSpace(attachmentContentType)
+                    ? "application/pdf"
+                    : attachmentContentType);
+                builder.Attachments.Add(attachmentFileName, attachmentBytes, contentType);
+            }
+
             email.Body = builder.ToMessageBody();
 
             using var smtp = new SmtpClient();
-            smtp.Timeout = 10000; 
-            
+            smtp.Timeout = 15000;
+
             await smtp.ConnectAsync(_options.SmtpServer, _options.Port, SecureSocketOptions.StartTls, cancellationToken);
             await smtp.AuthenticateAsync(_options.Username, _options.Password, cancellationToken);
-            
+
             await smtp.SendAsync(email, cancellationToken);
             await smtp.DisconnectAsync(true, cancellationToken);
 
             logger.LogInformation("Đã gửi email thành công tới {To}", to);
             return true;
         }
-        catch (Exception ex)
+        catch (Exception exception)
         {
-            logger.LogError(ex, "Lỗi khi gửi email tới {To}. Chi tiết: {Message}", to, ex.Message);
+            logger.LogError(exception, "Lỗi khi gửi email tới {To}. Chi tiết: {Message}", to, exception.Message);
             return false;
         }
     }
