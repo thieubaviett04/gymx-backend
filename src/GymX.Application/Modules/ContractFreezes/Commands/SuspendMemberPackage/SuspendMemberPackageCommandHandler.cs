@@ -144,13 +144,13 @@ public sealed class SuspendMemberPackageCommandHandler(
                     pendingFreezeTicketId!.Value,
                     command.ActivateImmediately));
 
-                invoice = Invoice.Create(invoiceNumber, referenceType, memberPackage.Id, totalAmount, totalAmount, command.MemberId, customerName, customerPhone, effectiveSalesUserId, description: $"Phí bảo lưu hợp đồng - Phiếu {ticketCode}");
+                invoice = Invoice.Create(invoiceNumber, referenceType, memberPackage.Id, vatPricing.PreVatAmount, totalAmount, command.MemberId, customerName, customerPhone, effectiveSalesUserId, description: $"Phí bảo lưu hợp đồng - Phiếu {ticketCode}");
                 payment = Payment.Create(invoice.Id, PaymentMethodType.VietQr, totalAmount, orderCode.ToString(), effectiveSalesUserId, freezePayload, gatewayResult.Value.ExpiresAt);
                 paymentInfo = PaymentGatewayHelper.ToInfoDto(gatewayResult.Value, invoice, totalAmount);
             }
             else
             {
-                invoice = Invoice.CreatePaid(invoiceNumber, referenceType, memberPackage.Id, totalAmount, totalAmount, nowUtc, command.MemberId, customerName, customerPhone, effectiveSalesUserId, description: $"Phí bảo lưu hợp đồng - Phiếu {ticketCode}");
+                invoice = Invoice.CreatePaid(invoiceNumber, referenceType, memberPackage.Id, vatPricing.PreVatAmount, totalAmount, nowUtc, command.MemberId, customerName, customerPhone, effectiveSalesUserId, description: $"Phí bảo lưu hợp đồng - Phiếu {ticketCode}");
                 payment = Payment.CreateSuccess(invoice.Id, PaymentMethodType.Cash, totalAmount, nowUtc, $"PAY-{invoiceNumber}", effectiveSalesUserId);
             }
         }

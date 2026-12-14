@@ -16,7 +16,8 @@ public sealed class CancelMemberPackageCommandHandler(
     IContractTransferRepository contractTransferRepository,
     ICurrentUserService currentUserService,
     INotificationService notificationService,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    IElectronicContractRepository? electronicContractRepository = null)
     : IRequestHandler<CancelMemberPackageCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(
@@ -56,6 +57,19 @@ public sealed class CancelMemberPackageCommandHandler(
         foreach (var transferTicket in pendingTransfers)
         {
             transferTicket.Cancel("Hợp đồng đã bị hủy", currentUserService.Email ?? userName);
+        }
+
+        if (electronicContractRepository is not null)
+        {
+            var pendingContract = await electronicContractRepository.GetByReferenceAsync(
+                ElectronicContractDocumentType.Registration,
+                memberPackage.Id,
+                cancellationToken);
+            if (pendingContract is not null && !pendingContract.IsSigned() && !pendingContract.IsCancelled())
+            {
+                pendingContract.MarkCancelled();
+                electronicContractRepository.Update(pendingContract);
+            }
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);

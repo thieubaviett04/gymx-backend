@@ -23,14 +23,16 @@ public sealed class ContractTicketLifecycleService(
             return;
         }
 
-        var extDays = activateImmediately ? freezeTicket.FreezeDays : 0;
-        var targetStatus = activateImmediately
+        var vnToday = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        var shouldActivateNow = activateImmediately && freezeTicket.FreezeStartDate <= vnToday;
+        var extDays = shouldActivateNow ? freezeTicket.FreezeDays : 0;
+        var targetStatus = shouldActivateNow
             ? FreezeTicketStatus.Active
             : FreezeTicketStatus.Scheduled;
 
         freezeTicket.MarkActive(paidAmount, extDays, targetStatus);
 
-        if (activateImmediately && memberPackage.Status != MemberPackageStatus.Suspended)
+        if (shouldActivateNow && memberPackage.Status != MemberPackageStatus.Suspended)
         {
             memberPackage.Suspend(
                 freezeTicket.ResumeDate,
@@ -121,7 +123,7 @@ public sealed class ContractTicketLifecycleService(
             transferTicket.NewEndDate,
             transferTicket.RemainingSessions,
             registeredBy: actingUserId ?? transferTicket.SalesEmployeeId,
-            totalSessions: sourcePackage.TotalSessions,
+            totalSessions: transferTicket.RemainingSessions,
             trainerId: transferTicket.TargetTrainerId ?? sourcePackage.TrainerId);
 
         newPackage.SetContractMetadata(

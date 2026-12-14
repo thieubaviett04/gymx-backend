@@ -25,7 +25,8 @@ public sealed class RenewMemberPackageCommandHandler(
     ICurrentUserService currentUserService,
     INotificationService notificationService,
     IUnitOfWork unitOfWork,
-    IEmployeeRepository? employeeRepository = null)
+    IEmployeeRepository? employeeRepository = null,
+    IElectronicContractRepository? electronicContractRepository = null)
     : IRequestHandler<RenewMemberPackageCommand, Result<MemberPackageDetailDto>>
 {
     public async Task<Result<MemberPackageDetailDto>> Handle(
@@ -72,6 +73,25 @@ public sealed class RenewMemberPackageCommandHandler(
         if (memberPackage.Status == MemberPackageStatus.Locked)
         {
             return Result.Failure<MemberPackageDetailDto>(MemberPackageErrors.LockedByViolation);
+        }
+
+        if (memberPackage.Status == MemberPackageStatus.PendingSignature ||
+            memberPackage.Status == MemberPackageStatus.PendingPayment ||
+            memberPackage.Status == MemberPackageStatus.Cancelled ||
+            memberPackage.Status == MemberPackageStatus.TransferredOut)
+        {
+            return Result.Failure<MemberPackageDetailDto>(MemberPackageErrors.CannotRenewPendingOrInactive);
+        }
+
+        if (electronicContractRepository is not null)
+        {
+            var hasUnsignedContract = await electronicContractRepository.HasUnsignedRegistrationContractAsync(
+                memberPackage.Id,
+                cancellationToken);
+            if (hasUnsignedContract)
+            {
+                return Result.Failure<MemberPackageDetailDto>(MemberPackageErrors.CannotRenewPendingOrInactive);
+            }
         }
 
         var package = await packageRepository.GetByIdAsync(memberPackage.PackageId, cancellationToken);
@@ -180,7 +200,7 @@ public sealed class RenewMemberPackageCommandHandler(
                     invoiceNumber,
                     referenceType,
                     memberPackage.Id,
-                    effectivePrice,
+                    preVatRenewal,
                     effectivePrice,
                     member.Id,
                     customerName,
@@ -208,7 +228,7 @@ public sealed class RenewMemberPackageCommandHandler(
                     invoiceNumber,
                     referenceType,
                     memberPackage.Id,
-                    effectivePrice,
+                    preVatRenewal,
                     effectivePrice,
                     nowUtc,
                     member.Id,

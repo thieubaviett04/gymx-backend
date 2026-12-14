@@ -273,13 +273,13 @@ public sealed class TransferMemberPackageCommandHandler(
                 if (!gatewayResult.IsSuccess)
                     return Result.Failure<MemberPackageDetailDto>(gatewayResult.Error);
 
-                invoice = Invoice.Create(invoiceNumber, referenceType, sourcePackage.Id, totalAmount, totalAmount, payerMemberId, customerName, customerPhone, effectiveSalesUserId, description: invoiceDescription);
+                invoice = Invoice.Create(invoiceNumber, referenceType, sourcePackage.Id, vatPricing.PreVatAmount, totalAmount, payerMemberId, customerName, customerPhone, effectiveSalesUserId, description: invoiceDescription);
                 payment = Payment.Create(invoice.Id, PaymentMethodType.VietQr, totalAmount, orderCode.ToString(), effectiveSalesUserId, null, gatewayResult.Value.ExpiresAt);
                 paymentInfo = PaymentGatewayHelper.ToInfoDto(gatewayResult.Value, invoice, totalAmount);
             }
             else
             {
-                invoice = Invoice.CreatePaid(invoiceNumber, referenceType, sourcePackage.Id, totalAmount, totalAmount, nowUtc, payerMemberId, customerName, customerPhone, effectiveSalesUserId, description: invoiceDescription);
+                invoice = Invoice.CreatePaid(invoiceNumber, referenceType, sourcePackage.Id, vatPricing.PreVatAmount, totalAmount, nowUtc, payerMemberId, customerName, customerPhone, effectiveSalesUserId, description: invoiceDescription);
                 payment = Payment.CreateSuccess(invoice.Id, PaymentMethodType.Cash, totalAmount, nowUtc, $"PAY-{invoiceNumber}", effectiveSalesUserId);
             }
         }
