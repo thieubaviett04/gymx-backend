@@ -132,10 +132,10 @@ public class EmployeeFaceTests
 
         var handler = new RegisterEmployeeFaceCommandHandler(
             empRepo,
-            new FakeMemberRepo(),
             userRepo,
             faceRepo,
             faceService,
+            new FakeFaceEnrollmentService(),
             currentUserService,
             new FakeNotificationService(),
             unitOfWork);
@@ -171,10 +171,10 @@ public class EmployeeFaceTests
 
         var handler = new RegisterEmployeeFaceCommandHandler(
             empRepo,
-            new FakeMemberRepo(),
             userRepo,
             faceRepo,
             faceService,
+            new FakeFaceEnrollmentService(),
             currentUserService,
             new FakeNotificationService(),
             unitOfWork);
@@ -215,10 +215,10 @@ public class EmployeeFaceTests
 
         var handler = new RegisterEmployeeFaceCommandHandler(
             empRepo,
-            new FakeMemberRepo(),
             userRepo,
             faceRepo,
             faceService,
+            new FakeFaceEnrollmentService(),
             currentUserService,
             new FakeNotificationService(),
             unitOfWork);
@@ -259,10 +259,10 @@ public class EmployeeFaceTests
 
         var handler = new RegisterEmployeeFaceCommandHandler(
             empRepo,
-            new FakeMemberRepo(),
             userRepo,
             faceRepo,
             faceService,
+            new FakeFaceEnrollmentService(),
             currentUserService,
             new FakeNotificationService(),
             unitOfWork);
@@ -303,10 +303,10 @@ public class EmployeeFaceTests
 
         var handler = new RegisterEmployeeFaceCommandHandler(
             empRepo,
-            new FakeMemberRepo(),
             userRepo,
             faceRepo,
             faceService,
+            new FakeFaceEnrollmentService(),
             currentUserService,
             new FakeNotificationService(),
             unitOfWork);
@@ -354,10 +354,10 @@ public class EmployeeFaceTests
 
         var handler = new RegisterEmployeeFaceCommandHandler(
             empRepo,
-            new FakeMemberRepo(),
             userRepo,
             faceRepo,
             faceService,
+            new FakeFaceEnrollmentService(),
             currentUserService,
             new FakeNotificationService(),
             unitOfWork);
@@ -621,6 +621,13 @@ public class FakeEmployeeRepository(FakeUserRepository? userRepo = null, FakeFac
 
     public Task<bool> AnyAsync(Expression<Func<Employee, bool>> predicate, CancellationToken cancellationToken = default)
         => Task.FromResult(Employees.Values.Any(predicate.Compile()));
+
+    public Task<(Guid? UserId, string Name)?> ResolveActorAsync(
+        Guid? requestedEmployeeOrUserId,
+        string? currentUserId,
+        string? fallbackName,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult<(Guid? UserId, string Name)?>((null, fallbackName ?? "System"));
 }
 
 public class FakeUserRepository : IUserRepository
@@ -723,6 +730,14 @@ public class FakeFaceDataRepository : IFaceDataRepository
         return Task.FromResult(FaceDataByUserId.Values.FirstOrDefault(f => f.ExternalFaceId == externalFaceId));
     }
 
+    public Task<IReadOnlyList<FaceData>> GetActiveExcludingUserAsync(Guid excludedUserId, CancellationToken cancellationToken = default)
+    {
+        IReadOnlyList<FaceData> active = FaceDataByUserId.Values
+            .Where(f => f.Status == FaceDataStatus.Active && f.UserId != excludedUserId)
+            .ToList();
+        return Task.FromResult(active);
+    }
+
     public Task<FaceData?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         return Task.FromResult<FaceData?>(null);
@@ -797,6 +812,18 @@ public class FakeFaceRecognitionService : IFaceRecognitionService
 
     public Task<Result<double>> CompareFaceWithImageAsync(string faceToken1, byte[] imageBytes2, CancellationToken cancellationToken = default)
         => Task.FromResult(CompareResult);
+}
+
+public sealed class FakeFaceEnrollmentService : IFaceEnrollmentService
+{
+    public string EncodeFaceTemplate(byte[] imageBytes)
+        => $"{FaceRecognitionDefaults.ImageTemplatePrefix}{Convert.ToBase64String(imageBytes)}";
+
+    public Task<Result<double>> CompareWithAutoRefreshAsync(string probeFaceToken, FaceData targetFaceData, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result<double>.Success(0d));
+
+    public Task<Result> EnsureNoDuplicateFaceAsync(string newFaceToken, Guid currentUserId, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result.Success());
 }
 
 public class FakeCurrentUserService : ICurrentUserService
