@@ -1,5 +1,7 @@
 using GymX.Domain.Common.Models;
+using GymX.Domain.Constants;
 using GymX.Domain.Constants.Contracts;
+using GymX.Domain.Entities.Packages;
 
 namespace GymX.Domain.Entities.Members;
 
@@ -9,7 +11,7 @@ public class MemberPackageRenewalHistory : EntityAuditBase
     public Guid MemberPackageId { get; private set; }
     public Guid MemberId { get; private set; }
     public int RenewalNumber { get; private set; }
-    public string RenewalType { get; private set; } = "FROM_OLD_EXPIRY";
+    public string RenewalType { get; private set; } = RenewalTypeConstants.FromOldExpiry;
     public DateOnly ExtensionDate { get; private set; }
     public DateOnly PreviousStartDate { get; private set; }
     public DateOnly NewStartDate { get; private set; }
@@ -33,6 +35,7 @@ public class MemberPackageRenewalHistory : EntityAuditBase
     public Guid? SalesEmployeeId { get; private set; }
     public string? ReceiptCode { get; private set; }
     public string? Note { get; private set; }
+    public bool ActivateImmediately { get; private set; } = true;
     public string PreviousPackageStatus { get; private set; } = string.Empty;
     public string Status { get; private set; } = RenewalTicketStatus.Active;
     public string? CreatedByName { get; private set; }
@@ -72,7 +75,8 @@ public class MemberPackageRenewalHistory : EntityAuditBase
         string? note,
         string previousPackageStatus,
         string status,
-        string? createdByName = null)
+        string? createdByName = null,
+        bool activateImmediately = true)
     {
         return new MemberPackageRenewalHistory
         {
@@ -80,7 +84,7 @@ public class MemberPackageRenewalHistory : EntityAuditBase
             MemberPackageId = memberPackageId,
             MemberId = memberId,
             RenewalNumber = renewalNumber,
-            RenewalType = string.IsNullOrWhiteSpace(renewalType) ? "FROM_OLD_EXPIRY" : renewalType,
+            RenewalType = string.IsNullOrWhiteSpace(renewalType) ? RenewalTypeConstants.FromOldExpiry : renewalType,
             ExtensionDate = extensionDate,
             PreviousStartDate = previousStartDate,
             NewStartDate = newStartDate,
@@ -104,21 +108,119 @@ public class MemberPackageRenewalHistory : EntityAuditBase
             SalesEmployeeId = salesEmployeeId,
             ReceiptCode = receiptCode,
             Note = note,
+            ActivateImmediately = activateImmediately,
             PreviousPackageStatus = previousPackageStatus,
             Status = status,
             CreatedByName = createdByName
         };
     }
 
+    public static MemberPackageRenewalHistory CreateForSignature(
+        string ticketCode,
+        MemberPackage memberPackage,
+        Package? package,
+        int renewalNumber,
+        DateOnly extensionDate,
+        DateOnly todayVietnam,
+        string? requestedRenewalType,
+        int? requestedExtensionMonths,
+        int? requestedExtensionDays,
+        DateOnly? overrideNewEndDate,
+        int? additionalSessions,
+        decimal price,
+        decimal discountPercent,
+        decimal discountAmount,
+        bool applyVat,
+        decimal vatPercent,
+        bool priceIncludesVat,
+        string? paymentMethod,
+        Guid? salesEmployeeId,
+        string? note,
+        string? createdByName,
+        bool activateImmediately)
+    {
+        var defaultDurationDays = package?.DurationDays > 0
+            ? package.DurationDays
+            : (package?.DurationMonths > 0 ? package.DurationMonths * 30 : 30);
+        var extensionMonths = Math.Max(0, requestedExtensionMonths ?? 0);
+        var extensionDays = requestedExtensionDays.HasValue
+            ? Math.Max(0, requestedExtensionDays.Value)
+            : (extensionMonths > 0 ? 0 : defaultDurationDays);
+
+        var (renewalType, newStartDate, newEndDate) = CalculateRenewalDates(
+            memberPackage.StartDate, memberPackage.EndDate, todayVietnam,
+            requestedRenewalType, extensionMonths, extensionDays, overrideNewEndDate);
+        var pricing = CalculatePricing(price, discountPercent, discountAmount, applyVat, vatPercent, priceIncludesVat);
+
+        return Create(
+            ticketCode, memberPackage.Id, memberPackage.MemberId, renewalNumber, renewalType, extensionDate,
+            memberPackage.StartDate, newStartDate, memberPackage.EndDate, newEndDate,
+            extensionMonths, extensionDays, additionalSessions ?? 0,
+            price, discountPercent, discountAmount,
+            applyVat, vatPercent, pricing.VatAmount, priceIncludesVat,
+            pricing.TotalWithVat, 0m, paymentMethod ?? PaymentMethodType.Cash,
+            null, salesEmployeeId, null, note, memberPackage.Status,
+            RenewalTicketStatus.PendingSignature, createdByName, activateImmediately);
+    }
+
+    public static (string NormalizedRenewalType, DateOnly NewStartDate, DateOnly NewEndDate) CalculateRenewalDates(
+        DateOnly currentStartDate,
+        DateOnly currentEndDate,
+        DateOnly todayVietnam,
+        string? renewalType,
+        int extensionMonths,
+        int extensionDays,
+        DateOnly? overrideNewEndDate)
+    {
+        var isFromToday = string.Equals(renewalType, RenewalTypeConstants.FromToday, StringComparison.OrdinalIgnoreCase);
+        var baseDate = isFromToday
+            ? todayVietnam
+            : (currentEndDate > todayVietnam ? currentEndDate : todayVietnam);
+        var newStartDate = isFromToday ? todayVietnam : currentStartDate;
+        var newEndDate = overrideNewEndDate ?? baseDate.AddMonths(extensionMonths).AddDays(extensionDays);
+        return (isFromToday ? RenewalTypeConstants.FromToday : RenewalTypeConstants.FromOldExpiry, newStartDate, newEndDate);
+    }
+
+    public static VatPricing CalculatePricing(
+        decimal basePrice,
+        decimal discountPercent,
+        decimal discountAmount,
+        bool applyVat,
+        decimal vatPercent,
+        bool priceIncludesVat)
+    {
+        var discountByPercent = Math.Round(basePrice * (Math.Clamp(discountPercent, 0m, 100m) / 100m), 0);
+        var baseAfterDiscount = Math.Max(0m, basePrice - discountByPercent - Math.Max(0m, discountAmount));
+        return VatPricing.Calculate(baseAfterDiscount, applyVat, vatPercent, priceIncludesVat);
+    }
+
+    public decimal GetPreVatAmount() => Math.Max(0m, TotalAmount - VatAmount);
+
+    public string BuildInvoiceDescription() => $"Gia hạn hợp đồng - Phiếu {TicketCode}";
+
     public void AttachInvoice(Guid invoiceId)
     {
         InvoiceId = invoiceId;
+    }
+
+    public void MarkSignedAwaitingPayment()
+    {
+        if (Status == RenewalTicketStatus.PendingSignature)
+        {
+            Status = RenewalTicketStatus.PendingPayment;
+        }
     }
 
     public void MarkActive(decimal paidAmount)
     {
         PaidAmount = paidAmount;
         Status = RenewalTicketStatus.Active;
+    }
+
+    public void MarkScheduled(decimal paidAmount)
+    {
+        PaidAmount = paidAmount;
+        Status = RenewalTicketStatus.Scheduled;
     }
 
     public void UpdateDetails(int addedMonths, int addedDays, int addedSessions, DateOnly extensionDate, DateOnly newEndDate, string? note)

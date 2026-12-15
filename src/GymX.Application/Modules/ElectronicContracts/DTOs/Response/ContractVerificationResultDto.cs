@@ -13,7 +13,9 @@ public sealed class ContractVerificationResultDto
     public string? ComputedHashSha256 { get; set; }
     public string? StoredHashSha256 { get; set; }
     public string? ContractNumber { get; set; }
+    public string? DocumentType { get; set; }
     public string? MemberFullName { get; set; }
+    public string? SecondaryMemberFullName { get; set; }
     public string? PackageName { get; set; }
     public DateTime? SignedAtUtc { get; set; }
     public string? CertificateSubject { get; set; }

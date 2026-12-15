@@ -1,5 +1,5 @@
 using System.Text.Json;
-using GymX.Application.Common.Helpers;
+using GymX.Application.Common.Utilities;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Payments.DTOs;

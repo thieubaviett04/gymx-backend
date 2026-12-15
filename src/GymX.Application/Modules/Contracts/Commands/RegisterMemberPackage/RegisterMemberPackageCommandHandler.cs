@@ -1,15 +1,17 @@
-using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
-using GymX.Application.Common.Interfaces.ElectronicContracts;
 using GymX.Application.Common.Interfaces.Repositories;
+using GymX.Application.Common.Utilities;
 using GymX.Application.Modules.Contracts.DTOs.Response;
+using GymX.Application.Modules.ElectronicContracts.Commands.SendSigningLink;
+using GymX.Application.Modules.Members.DTOs.Response;
 using GymX.Application.Modules.Payments.DTOs;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
-using GymX.Domain.Constants.Finance;
+using GymX.Domain.Constants.Contracts;
 using GymX.Domain.Entities.Employees;
 using GymX.Domain.Entities.Finance;
 using GymX.Domain.Entities.Members;
+using GymX.Domain.Entities.Packages;
 using GymX.Domain.Errors;
 using MediatR;
 
@@ -26,263 +28,194 @@ public sealed class RegisterMemberPackageCommandHandler(
     IUnitOfWork unitOfWork,
     ITrainerRepository? trainerRepository = null,
     IEmployeeRepository? employeeRepository = null,
-    IElectronicContractWorkflowService? electronicContractWorkflowService = null)
+    ISender? sender = null,
+    IDateTimeProvider? dateTimeProvider = null)
     : IRequestHandler<RegisterMemberPackageCommand, Result<MemberPackageDetailDto>>
 {
     public async Task<Result<MemberPackageDetailDto>> Handle(
         RegisterMemberPackageCommand command,
         CancellationToken cancellationToken)
     {
-        var member = await memberRepository.GetByIdAsync(command.MemberId, cancellationToken);
-        if (member is null || member.IsDeleted)
-        {
-            return Result.Failure<MemberPackageDetailDto>(MemberErrors.NotFound);
-        }
+        var nowUtc = dateTimeProvider?.UtcNow ?? DateTime.UtcNow;
+        var vnToday = dateTimeProvider?.TodayVietnam ?? DateOnly.FromDateTime(nowUtc.AddHours(7));
 
-        if (member.MemberStatus == MemberStatus.Inactive)
-        {
-            return Result.Failure<MemberPackageDetailDto>(MemberErrors.AccountLocked);
-        }
+        var prereqResult = await LoadAndValidatePrerequisitesAsync(command, nowUtc, vnToday, cancellationToken);
+        if (!prereqResult.IsSuccess)
+            return Result.Failure<MemberPackageDetailDto>(prereqResult.Error);
 
-        if (member.MemberStatus == MemberStatus.Suspended)
-        {
-            return Result.Failure<MemberPackageDetailDto>(MemberErrors.AccountSuspended);
-        }
-
-        var package = await packageRepository.GetByIdAsync(command.PackageId, cancellationToken);
-        if (package is null || package.IsDeleted)
-        {
-            return Result.Failure<MemberPackageDetailDto>(PackageErrors.NotFound);
-        }
-
-        var utcToday = DateOnly.FromDateTime(DateTime.UtcNow);
-        var vnToday = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
-        var minToday = utcToday < vnToday ? utcToday : vnToday;
-
-        if (command.StartDate < minToday)
-        {
-            return Result.Failure<MemberPackageDetailDto>(MemberPackageErrors.InvalidStartDate);
-        }
-
-        var durationDays = package.DurationDays > 0
-            ? package.DurationDays
-            : (package.DurationMonths > 0 ? package.DurationMonths * 30 : 30);
-        var endDate = command.StartDate
-            .AddMonths(Math.Max(0, command.BonusMonths))
-            .AddDays(durationDays + Math.Max(0, command.BonusDays));
-
-        Trainer? trainer = null;
-        if (command.TrainerId.HasValue && trainerRepository is not null)
-        {
-            trainer = await trainerRepository.GetByIdAsync(command.TrainerId.Value, cancellationToken);
-            if (trainer is null)
-            {
-                return Result.Failure<MemberPackageDetailDto>(TrainerErrors.NotFound);
-            }
-        }
-
-        if (package.TotalSessions is > 0 && trainer is null)
-        {
-            return Result.Failure<MemberPackageDetailDto>(MemberPackageErrors.TrainerRequired);
-        }
-
-        var basePrice = package.TotalSessions is > 0 && trainer is not null && trainer.PricePerSession > 0
-            ? package.TotalSessions.Value * trainer.PricePerSession
-            : (command.Price ?? package.Price);
-        var discountByPercent = Math.Round(basePrice * (Math.Clamp(command.DiscountPercent, 0m, 100m) / 100m), 0);
-        var effectivePrice = Math.Max(0m, basePrice - discountByPercent - Math.Max(0m, command.DiscountAmount));
-        var vatPercent = command.ApplyVat ? (command.VatPercent > 0m ? command.VatPercent : 10m) : 0m;
-        var vatPricing = VatPricing.Calculate(effectivePrice, command.ApplyVat, vatPercent, priceIncludesVat: false);
-        var vatAmount = vatPricing.VatAmount;
-        var finalTotalAmount = vatPricing.TotalWithVat;
-        var packageSessions = package.TotalSessions is > 0 ? package.TotalSessions.Value : 0;
-        var bonusSessions = Math.Max(0, command.BonusSessions);
-        var combinedSessions = packageSessions + bonusSessions;
-        int? initialTotalSessions = combinedSessions > 0 ? combinedSessions : null;
-
-        var currentUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : (Guid?)null;
-        Guid? resolvedCreatorUserId = command.CreatorEmployeeId;
-        if (command.CreatorEmployeeId.HasValue && employeeRepository is not null)
-        {
-            var resolvedCreator = await employeeRepository.ResolvePerformerAsync(command.CreatorEmployeeId.Value, cancellationToken);
-            if (resolvedCreator is null)
-            {
-                return Result.Failure<MemberPackageDetailDto>(EmployeeErrors.PerformerNotFound);
-            }
-            resolvedCreatorUserId = resolvedCreator.Value.UserId;
-        }
-
-        Guid? resolvedSalesUserId = command.SalesEmployeeId;
-        if (command.SalesEmployeeId.HasValue && employeeRepository is not null)
-        {
-            var resolvedSales = await employeeRepository.ResolvePerformerAsync(command.SalesEmployeeId.Value, cancellationToken);
-            if (resolvedSales is null)
-            {
-                return Result.Failure<MemberPackageDetailDto>(EmployeeErrors.PerformerNotFound);
-            }
-            resolvedSalesUserId = resolvedSales.Value.UserId;
-        }
-
-        var creatorId = resolvedCreatorUserId ?? currentUserId;
-        var salesId = resolvedSalesUserId ?? creatorId;
-
+        var (member, memberDetail, package, trainer, creatorId, salesId) = prereqResult.Value;
         var contractNumber = string.IsNullOrWhiteSpace(command.ContractNumber)
             ? await memberPackageRepository.GenerateNextContractNumberAsync(vnToday, cancellationToken)
             : command.ContractNumber;
 
-        var memberPackage = MemberPackage.Create(
-            member.Id,
-            package.Id,
-            effectivePrice,
-            command.StartDate,
-            endDate,
-            initialTotalSessions,
-            creatorId,
-            totalSessions: initialTotalSessions,
-            trainerId: command.TrainerId);
+        var memberPackage = MemberPackage.Register(
+            member.Id, package, trainer, command.TrainerId, command.StartDate, command.Price,
+            command.DiscountPercent, command.DiscountAmount,
+            command.BonusMonths, command.BonusDays, command.BonusSessions,
+            command.ApplyVat, command.VatPercent,
+            contractNumber, command.ContractDate ?? vnToday, creatorId, salesId,
+            command.CustomerSignedDate, command.RequireElectronicSignature,
+            command.CouponCode, command.PromotionName, command.Terms, command.Note);
 
-        memberPackage.SetContractMetadata(
-            contractNumber,
-            command.ContractDate ?? vnToday,
-            Math.Clamp(command.DiscountPercent, 0m, 100m),
-            Math.Max(0m, command.DiscountAmount),
-            Math.Max(0, command.BonusMonths),
-            Math.Max(0, command.BonusDays),
-            salesId,
-            command.RequireElectronicSignature ? null : command.CustomerSignedDate,
-            command.Terms,
-            command.Note);
+        if (command.RequireElectronicSignature && sender is not null)
+        {
+            return await CompleteWithElectronicSignatureAsync(
+                member, memberDetail, package, memberPackage, cancellationToken);
+        }
 
-        memberPackage.SetPricingExtras(
-            command.CouponCode,
-            command.PromotionName,
-            bonusSessions,
-            command.ApplyVat,
-            vatPercent,
-            vatAmount);
+        return await CompleteWithDirectPaymentAsync(
+            member, memberDetail, package, memberPackage, command.PaymentMethod,
+            contractNumber, creatorId, nowUtc, vnToday, cancellationToken);
+    }
 
-        var memberDetail = await memberRepository.GetMemberDetailByIdAsync(member.Id, cancellationToken);
+    private async Task<Result<(Member Member, MemberDetailDto? MemberDetail, Package Package, Trainer? Trainer, Guid? CreatorId, Guid? SalesId)>>
+        LoadAndValidatePrerequisitesAsync(
+            RegisterMemberPackageCommand command,
+            DateTime nowUtc,
+            DateOnly vnToday,
+            CancellationToken cancellationToken)
+    {
+        var member = await memberRepository.GetByIdAsync(command.MemberId, cancellationToken);
+        var memberError = member switch
+        {
+            null or { IsDeleted: true } => MemberErrors.NotFound,
+            { MemberStatus: MemberStatus.Inactive } => MemberErrors.AccountLocked,
+            { MemberStatus: MemberStatus.Suspended } => MemberErrors.AccountSuspended,
+            _ => null
+        };
+        if (memberError is not null)
+            return Result.Failure<(Member, MemberDetailDto?, Package, Trainer?, Guid?, Guid?)>(memberError);
+
+        var package = await packageRepository.GetByIdAsync(command.PackageId, cancellationToken);
+        if (package is null || package.IsDeleted)
+            return Result.Failure<(Member, MemberDetailDto?, Package, Trainer?, Guid?, Guid?)>(PackageErrors.NotFound);
+
+        var utcToday = DateOnly.FromDateTime(nowUtc);
+        if (command.StartDate < (utcToday < vnToday ? utcToday : vnToday))
+            return Result.Failure<(Member, MemberDetailDto?, Package, Trainer?, Guid?, Guid?)>(MemberPackageErrors.InvalidStartDate);
+
+        var trainerResult = await ResolveTrainerAsync(package, command.TrainerId, cancellationToken);
+        if (!trainerResult.IsSuccess)
+            return Result.Failure<(Member, MemberDetailDto?, Package, Trainer?, Guid?, Guid?)>(trainerResult.Error);
+
+        var staffResult = await ResolveCreatorAndSalesAsync(command.CreatorEmployeeId, command.SalesEmployeeId, cancellationToken);
+        if (!staffResult.IsSuccess)
+            return Result.Failure<(Member, MemberDetailDto?, Package, Trainer?, Guid?, Guid?)>(staffResult.Error);
+
+        var memberDetail = await memberRepository.GetMemberDetailByIdAsync(member!.Id, cancellationToken);
+        return Result.Success((member, memberDetail, package, trainerResult.Value, staffResult.Value.CreatorId, staffResult.Value.SalesId));
+    }
+
+    private async Task<Result<Trainer?>> ResolveTrainerAsync(
+        Package package,
+        Guid? trainerId,
+        CancellationToken cancellationToken)
+    {
+        Trainer? trainer = null;
+        if (trainerId.HasValue && trainerRepository is not null)
+        {
+            trainer = await trainerRepository.GetByIdAsync(trainerId.Value, cancellationToken);
+            if (trainer is null)
+                return Result.Failure<Trainer?>(TrainerErrors.NotFound);
+        }
+
+        return package.TotalSessions is > 0 && trainer is null
+            ? Result.Failure<Trainer?>(MemberPackageErrors.TrainerRequired)
+            : Result.Success(trainer);
+    }
+
+    private async Task<Result<(Guid? CreatorId, Guid? SalesId)>> ResolveCreatorAndSalesAsync(
+        Guid? creatorEmployeeId,
+        Guid? salesEmployeeId,
+        CancellationToken cancellationToken)
+    {
+        var currentUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : (Guid?)null;
+        var creatorResult = await ResolveEmployeeUserIdAsync(creatorEmployeeId, cancellationToken);
+        if (!creatorResult.IsSuccess)
+            return Result.Failure<(Guid?, Guid?)>(creatorResult.Error);
+
+        var salesResult = await ResolveEmployeeUserIdAsync(salesEmployeeId, cancellationToken);
+        if (!salesResult.IsSuccess)
+            return Result.Failure<(Guid?, Guid?)>(salesResult.Error);
+
+        var creatorId = creatorResult.Value ?? currentUserId;
+        return Result.Success((creatorId, salesResult.Value ?? creatorId));
+    }
+
+    private async Task<Result<Guid?>> ResolveEmployeeUserIdAsync(Guid? employeeId, CancellationToken cancellationToken)
+    {
+        if (!employeeId.HasValue || employeeRepository is null)
+            return Result.Success(employeeId);
+
+        var performer = await employeeRepository.ResolvePerformerAsync(employeeId.Value, cancellationToken);
+        return performer is null
+            ? Result.Failure<Guid?>(EmployeeErrors.PerformerNotFound)
+            : Result.Success<Guid?>(performer.Value.UserId);
+    }
+
+    private async Task<Result<MemberPackageDetailDto>> CompleteWithElectronicSignatureAsync(
+        Member member,
+        MemberDetailDto? memberDetail,
+        Package package,
+        MemberPackage memberPackage,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(memberDetail?.Email))
+            return Result.Failure<MemberPackageDetailDto>(ElectronicContractErrors.MemberEmailRequired);
+
+        memberPackage.MarkPendingSignature();
+        await unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            await memberPackageRepository.AddAsync(memberPackage, cancellationToken);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }, cancellationToken);
+
+        var contractResult = await sender!.Send(
+            new SendSigningLinkCommand(memberPackage.Id, ElectronicContractDocumentType.Registration, null, EnforceCooldown: false),
+            cancellationToken);
+        if (!contractResult.IsSuccess)
+            return Result.Failure<MemberPackageDetailDto>(contractResult.Error);
+
+        await notificationService.NotifyActivityAsync(
+            "Khởi tạo hợp đồng chờ ký điện tử",
+            $"đã tạo hợp đồng {memberPackage.ContractNumber ?? package.PackageCode} ({NotificationFormatter.PackageLabel(package.Name)}) và gửi Email mời hội viên ký điện tử.",
+            NotificationType.Document,
+            additionalRecipientUserIds: [member.UserId],
+            cancellationToken: cancellationToken);
+
+        var detailDto = await memberPackageRepository.GetMemberPackageDetailDtoAsync(memberPackage.Id, cancellationToken);
+        if (detailDto is null)
+            return Result.Failure<MemberPackageDetailDto>(MemberPackageErrors.NotFound);
+
+        detailDto.ElectronicContract = contractResult.Value;
+        return Result.Success(detailDto);
+    }
+
+    private async Task<Result<MemberPackageDetailDto>> CompleteWithDirectPaymentAsync(
+        Member member,
+        MemberDetailDto? memberDetail,
+        Package package,
+        MemberPackage memberPackage,
+        string? paymentMethod,
+        string contractNumber,
+        Guid? creatorId,
+        DateTime nowUtc,
+        DateOnly vnToday,
+        CancellationToken cancellationToken)
+    {
         var customerName = memberDetail?.FullName ?? member.MemberCode;
         var customerPhone = memberDetail?.PhoneNumber ?? member.EmergencyContactPhone;
+        var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(vnToday, cancellationToken);
+        var referenceType = await packageRepository.ResolveInvoiceReferenceTypeAsync(package, cancellationToken);
 
-        if (command.RequireElectronicSignature && electronicContractWorkflowService is not null)
-        {
-            if (string.IsNullOrWhiteSpace(memberDetail?.Email))
-            {
-                return Result.Failure<MemberPackageDetailDto>(ElectronicContractErrors.MemberEmailRequired);
-            }
+        var paymentBuildResult = await CreateInvoiceAndPaymentAsync(
+            member, memberDetail?.Email, package, memberPackage, paymentMethod,
+            contractNumber, invoiceNumber, referenceType, customerName, customerPhone,
+            creatorId, nowUtc, cancellationToken);
+        if (!paymentBuildResult.IsSuccess)
+            return Result.Failure<MemberPackageDetailDto>(paymentBuildResult.Error);
 
-            memberPackage.MarkPendingSignature();
-
-            await unitOfWork.ExecuteInTransactionAsync(async () =>
-            {
-                await memberPackageRepository.AddAsync(memberPackage, cancellationToken);
-                await unitOfWork.SaveChangesAsync(cancellationToken);
-            }, cancellationToken);
-
-            var contractResult = await electronicContractWorkflowService.CreateForRegistrationAsync(
-                memberPackage.Id,
-                saveChangesAndNotify: true,
-                cancellationToken);
-
-            if (!contractResult.IsSuccess)
-            {
-                return Result.Failure<MemberPackageDetailDto>(contractResult.Error);
-            }
-
-            await notificationService.NotifyActivityAsync(
-                "Khởi tạo hợp đồng chờ ký điện tử",
-                $"đã tạo hợp đồng {memberPackage.ContractNumber ?? package.PackageCode} ({NotificationFormatter.PackageLabel(package.Name)}) và gửi Email mời hội viên ký điện tử.",
-                NotificationType.Document,
-                additionalRecipientUserIds: [member.UserId],
-                cancellationToken: cancellationToken);
-
-            var pendingSignatureDto = await memberPackageRepository.GetMemberPackageDetailDtoAsync(memberPackage.Id, cancellationToken);
-            if (pendingSignatureDto is null)
-            {
-                return Result.Failure<MemberPackageDetailDto>(MemberPackageErrors.NotFound);
-            }
-
-            pendingSignatureDto.ElectronicContract = contractResult.Value;
-            return Result.Success(pendingSignatureDto);
-        }
-
-        var nowUtc = DateTime.UtcNow;
-        var invoiceDate = DateOnly.FromDateTime(nowUtc.AddHours(7));
-        var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(invoiceDate, cancellationToken);
-        var referenceType = await PaymentGatewayHelper.ResolvePackageReferenceTypeAsync(packageRepository, package, cancellationToken);
-
-        var isOnlineGateway = PaymentGatewayHelper.IsOnlineGateway(command.PaymentMethod);
-        PaymentGatewayInfoDto? paymentInfo = null;
-        Invoice invoice;
-        Payment payment;
-
-        if (isOnlineGateway)
-        {
-            var orderCode = OrderCodeGenerator.NextOrderCode();
-            var gatewayResult = await paymentService.CreatePaymentLinkAsync(
-                new CreatePaymentRequest(
-                    OrderCode: orderCode,
-                    Amount: finalTotalAmount,
-                    Description: $"DK goi {package.PackageCode}",
-                    BuyerName: customerName,
-                    BuyerEmail: memberDetail?.Email,
-                    BuyerPhone: customerPhone),
-                cancellationToken);
-
-            if (!gatewayResult.IsSuccess)
-            {
-                return Result.Failure<MemberPackageDetailDto>(gatewayResult.Error);
-            }
-
-            invoice = Invoice.Create(
-                invoiceNumber,
-                referenceType,
-                memberPackage.Id,
-                effectivePrice,
-                finalTotalAmount,
-                member.Id,
-                customerName,
-                customerPhone,
-                creatorId,
-                description: $"Đăng ký gói {package.Name} ({contractNumber})");
-
-            payment = Payment.Create(
-                invoice.Id,
-                PaymentMethodType.VietQr,
-                finalTotalAmount,
-                orderCode.ToString(),
-                creatorId,
-                expiresAt: gatewayResult.Value.ExpiresAt);
-
-            paymentInfo = PaymentGatewayHelper.ToInfoDto(gatewayResult.Value, invoice, finalTotalAmount);
-        }
-        else
-        {
-            memberPackage.Activate();
-
-            invoice = Invoice.CreatePaid(
-                invoiceNumber,
-                referenceType,
-                memberPackage.Id,
-                effectivePrice,
-                finalTotalAmount,
-                nowUtc,
-                member.Id,
-                customerName,
-                customerPhone,
-                creatorId,
-                description: $"Đăng ký gói {package.Name} ({contractNumber})");
-
-            payment = Payment.CreateSuccess(
-                invoice.Id,
-                PaymentMethodType.Cash,
-                finalTotalAmount,
-                nowUtc,
-                $"PAY-{invoiceNumber}",
-                creatorId);
-        }
-
+        var (invoice, payment, paymentInfo) = paymentBuildResult.Value;
         await unitOfWork.ExecuteInTransactionAsync(async () =>
         {
             await memberPackageRepository.AddAsync(memberPackage, cancellationToken);
@@ -298,13 +231,57 @@ public sealed class RegisterMemberPackageCommandHandler(
             additionalRecipientUserIds: [member.UserId],
             cancellationToken: cancellationToken);
 
-        var dto = await memberPackageRepository.GetMemberPackageDetailDtoAsync(memberPackage.Id, cancellationToken);
-        if (dto is null)
-        {
+        var detailDto = await memberPackageRepository.GetMemberPackageDetailDtoAsync(memberPackage.Id, cancellationToken);
+        if (detailDto is null)
             return Result.Failure<MemberPackageDetailDto>(MemberPackageErrors.NotFound);
+
+        detailDto.PaymentInfo = paymentInfo;
+        return Result.Success(detailDto);
+    }
+
+    private async Task<Result<(Invoice Invoice, Payment Payment, PaymentGatewayInfoDto? PaymentInfo)>> CreateInvoiceAndPaymentAsync(
+        Member member,
+        string? memberEmail,
+        Package package,
+        MemberPackage memberPackage,
+        string? paymentMethod,
+        string contractNumber,
+        string invoiceNumber,
+        string referenceType,
+        string customerName,
+        string? customerPhone,
+        Guid? creatorId,
+        DateTime nowUtc,
+        CancellationToken cancellationToken)
+    {
+        var effectivePrice = memberPackage.PriceAtPurchase;
+        var finalTotalAmount = memberPackage.FinalTotalAmount;
+        var description = $"Đăng ký gói {package.Name} ({contractNumber})";
+        if (PaymentMethodType.IsOnlineGateway(paymentMethod))
+        {
+            var orderCode = OrderCodeGenerator.NextOrderCode();
+            var gatewayResult = await paymentService.CreatePaymentLinkAsync(
+                new CreatePaymentRequest(orderCode, finalTotalAmount, $"DK goi {package.PackageCode}", customerName, memberEmail, customerPhone),
+                cancellationToken);
+            if (!gatewayResult.IsSuccess)
+                return Result.Failure<(Invoice, Payment, PaymentGatewayInfoDto?)>(gatewayResult.Error);
+
+            var pendingInvoice = Invoice.Create(
+                invoiceNumber, referenceType, memberPackage.Id, effectivePrice, finalTotalAmount,
+                member.Id, customerName, customerPhone, creatorId, description: description);
+            var pendingPayment = Payment.Create(
+                pendingInvoice.Id, PaymentMethodType.VietQr, finalTotalAmount,
+                orderCode.ToString(), creatorId, expiresAt: gatewayResult.Value.ExpiresAt);
+            var paymentInfo = PaymentGatewayInfoDto.FromGateway(gatewayResult.Value, pendingInvoice, finalTotalAmount);
+            return Result.Success<(Invoice, Payment, PaymentGatewayInfoDto?)>((pendingInvoice, pendingPayment, paymentInfo));
         }
 
-        dto.PaymentInfo = paymentInfo;
-        return Result.Success(dto);
+        memberPackage.Activate();
+        var paidInvoice = Invoice.CreatePaid(
+            invoiceNumber, referenceType, memberPackage.Id, effectivePrice, finalTotalAmount,
+            nowUtc, member.Id, customerName, customerPhone, creatorId, description: description);
+        var cashPayment = Payment.CreateSuccess(
+            paidInvoice.Id, PaymentMethodType.Cash, finalTotalAmount, nowUtc, $"PAY-{invoiceNumber}", creatorId);
+        return Result.Success<(Invoice, Payment, PaymentGatewayInfoDto?)>((paidInvoice, cashPayment, null));
     }
 }

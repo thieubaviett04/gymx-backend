@@ -68,6 +68,22 @@ public class MemberPackageCancellationHistory : EntityAuditBase
         };
     }
 
+    public static decimal CalculateMaxRefundable(decimal totalPaid, decimal cancelFee) =>
+        Math.Max(0m, totalPaid - cancelFee);
+
+    public static decimal CalculateNetCollectableFee(
+        decimal totalPaid,
+        decimal usedValue,
+        decimal cancelFee,
+        decimal refundAmount)
+    {
+        if (cancelFee <= 0m || refundAmount > 0m)
+            return 0m;
+
+        var remainingValue = Math.Max(0m, totalPaid - usedValue);
+        return Math.Max(0m, cancelFee - remainingValue);
+    }
+
     public void UpdateDetails(decimal cancelFee, decimal refundAmount, DateOnly? refundDate, string? reason, string? note)
     {
         CancelFee = cancelFee;

@@ -253,7 +253,8 @@ public sealed class ContractTransferRepository(ApplicationDbContext context)
     {
         return Context.MemberPackageTransferHistories
             .Where(t => t.SourceMemberPackageId == sourceMemberPackageId &&
-                        t.Status == GymX.Domain.Constants.Contracts.TransferTicketStatus.PendingPayment)
+                        (t.Status == GymX.Domain.Constants.Contracts.TransferTicketStatus.PendingSignature ||
+                         t.Status == GymX.Domain.Constants.Contracts.TransferTicketStatus.PendingPayment))
             .ToListAsync(cancellationToken);
     }
 

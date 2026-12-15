@@ -91,6 +91,37 @@ public class MemberPackageFreezeHistory : EntityAuditBase
         };
     }
 
+    public static (DateOnly ResumeDate, int FreezeDays) CalculateSchedule(
+        DateOnly freezeStartDate,
+        DateOnly? requestedResumeDate,
+        int freezeMonths,
+        int freezeDays)
+    {
+        var resumeDate = requestedResumeDate
+            ?? (freezeMonths > 0
+                ? freezeStartDate.AddMonths(freezeMonths).AddDays(Math.Max(0, freezeDays))
+                : freezeStartDate.AddDays(Math.Max(1, freezeDays)));
+        var totalDays = Math.Max(1, resumeDate.DayNumber - freezeStartDate.DayNumber);
+        return (resumeDate, totalDays);
+    }
+
+    public static (decimal FeeBase, VatPricing Pricing) CalculateFeePricing(
+        decimal? freezeFee,
+        bool applyVat,
+        decimal vatPercent,
+        bool priceIncludesVat)
+    {
+        var feeBase = Math.Max(0m, freezeFee ?? 0m);
+        var pricing = VatPricing.Calculate(feeBase, applyVat, vatPercent, priceIncludesVat);
+        return (feeBase, pricing);
+    }
+
+    public static int CalculateDaysBetween(DateOnly startDate, DateOnly endDate) =>
+        Math.Max(0, endDate.DayNumber - startDate.DayNumber);
+
+    public int CalculateEffectiveFreezeDays(DateOnly? asOfDate = null) =>
+        CalculateDaysBetween(FreezeStartDate, asOfDate ?? ActualResumeDate ?? ResumeDate);
+
     public void AttachInvoice(Guid invoiceId)
     {
         InvoiceId = invoiceId;

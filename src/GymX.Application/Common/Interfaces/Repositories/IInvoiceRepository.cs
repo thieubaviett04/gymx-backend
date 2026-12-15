@@ -9,6 +9,7 @@ public interface IInvoiceRepository
     Task<Invoice?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<Invoice?> GetByInvoiceNumberAsync(string invoiceNumber, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Invoice>> GetByReferenceIdAsync(Guid referenceId, CancellationToken cancellationToken = default);
+    Task<decimal> GetPaidCoreAmountByPackageIdAsync(Guid memberPackageId, CancellationToken cancellationToken = default);
     Task AddAsync(Invoice invoice, CancellationToken cancellationToken = default);
     Task UpdateAsync(Invoice invoice, CancellationToken cancellationToken = default);
     Task AddPaymentAsync(Payment payment, CancellationToken cancellationToken = default);

@@ -16,6 +16,19 @@ public sealed class SignalRContractRealtimeNotifier(IHubContext<PaymentHub> hubC
             .SendAsync("ContractSigningRequested", payload, cancellationToken);
     }
 
+    public async Task NotifyContractPartiallySignedAsync(
+        ContractSignedRealtimePayload payload,
+        CancellationToken cancellationToken = default)
+    {
+        await hubContext.Clients
+            .Groups([
+                $"contract-{payload.MemberPackageId}",
+                PaymentHub.AdminPaymentsGroup,
+                PaymentHub.CustomerDisplayGroup
+            ])
+            .SendAsync("ContractPartiallySigned", payload, cancellationToken);
+    }
+
     public async Task NotifyContractSignedAsync(
         ContractSignedRealtimePayload payload,
         CancellationToken cancellationToken = default)

@@ -1,4 +1,5 @@
 using GymX.Domain.Common.Models;
+using GymX.Domain.Constants.Contracts;
 
 namespace GymX.Application.Common.Interfaces.ElectronicContracts;
 
@@ -14,10 +15,13 @@ public interface IContractOtpService
         string contractNumber,
         string memberFullName,
         string memberEmail,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        string signerRole = ElectronicContractSignerRole.Primary,
+        string documentType = ElectronicContractDocumentType.Registration);
 
     Task<Result<DateTime>> VerifyOtpAsync(
         Guid contractId,
         string otpCode,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        string signerRole = ElectronicContractSignerRole.Primary);
 }

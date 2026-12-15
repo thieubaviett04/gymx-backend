@@ -1,5 +1,5 @@
 using FluentValidation;
-using GymX.Application.Modules.Payments.DTOs;
+using GymX.Domain.Constants;
 
 namespace GymX.Application.Modules.ContractRenewals.Commands.RenewMemberPackage;
 
@@ -26,7 +26,7 @@ public sealed class RenewMemberPackageCommandValidator : AbstractValidator<Renew
         });
 
         RuleFor(command => command.PaymentMethod)
-            .Must(method => string.IsNullOrWhiteSpace(method) || PaymentGatewayHelper.IsSupportedPaymentMethod(method))
+            .Must(method => string.IsNullOrWhiteSpace(method) || PaymentMethodType.IsSupportedPaymentMethod(method))
             .WithMessage("Phương thức thanh toán chỉ hỗ trợ CASH hoặc VIETQR.");
     }
 }

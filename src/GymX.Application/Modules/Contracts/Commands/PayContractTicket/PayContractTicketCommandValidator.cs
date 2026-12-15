@@ -1,5 +1,5 @@
 using FluentValidation;
-using GymX.Application.Modules.Payments.DTOs;
+using GymX.Domain.Constants;
 using GymX.Domain.Constants.Contracts;
 
 namespace GymX.Application.Modules.Contracts.Commands.PayContractTicket;
@@ -20,7 +20,7 @@ public sealed class PayContractTicketCommandValidator : AbstractValidator<PayCon
             }).WithMessage("Loại phiếu nghiệp vụ không hợp lệ.");
 
         RuleFor(x => x.PaymentMethod)
-            .Must(method => string.IsNullOrWhiteSpace(method) || PaymentGatewayHelper.IsSupportedPaymentMethod(method))
+            .Must(method => string.IsNullOrWhiteSpace(method) || PaymentMethodType.IsSupportedPaymentMethod(method))
             .WithMessage("Phương thức thanh toán chỉ hỗ trợ CASH hoặc VIETQR.");
     }
 }

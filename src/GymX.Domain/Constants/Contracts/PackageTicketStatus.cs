@@ -2,6 +2,7 @@ namespace GymX.Domain.Constants.Contracts;
 
 public static class RenewalTicketStatus
 {
+    public const string PendingSignature = "PENDING_SIGNATURE";
     public const string Active = "ACTIVE";
     public const string Scheduled = "SCHEDULED";
     public const string PendingPayment = "PENDING_PAYMENT";
@@ -23,6 +24,7 @@ public static class FreezeTicketStatus
 
 public static class TransferTicketStatus
 {
+    public const string PendingSignature = "PENDING_SIGNATURE";
     public const string Approved = "APPROVED";
     public const string AutoApproved = "AUTO_APPROVED";
     public const string PendingPayment = "PENDING_PAYMENT";

@@ -145,6 +145,7 @@ public class MemberPackageRenewalHistoryConfiguration : IEntityTypeConfiguration
         builder.Property(r => r.PaidAmount).HasColumnType("numeric(12,2)");
         builder.Property(r => r.PaymentMethod).HasMaxLength(30);
         builder.Property(r => r.ReceiptCode).HasMaxLength(50);
+        builder.Property(r => r.ActivateImmediately).HasDefaultValue(true);
         builder.Property(r => r.PreviousPackageStatus).HasMaxLength(30);
         builder.Property(r => r.Status).IsRequired().HasMaxLength(30);
         builder.Property(r => r.CreatedByName).HasMaxLength(200);

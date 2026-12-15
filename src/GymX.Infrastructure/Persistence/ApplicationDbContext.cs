@@ -1,4 +1,3 @@
-using GymX.Application.Common.Interfaces;
 using GymX.Domain.Entities.Identity;
 using GymX.Domain.Entities.Finance;
 using GymX.Domain.Entities.Members;
@@ -19,7 +18,7 @@ namespace GymX.Infrastructure.Persistence
         DbContextOptions<ApplicationDbContext> options,
         AuditableEntityInterceptor auditableEntityInterceptor,
         SoftDeleteInterceptor softDeleteInterceptor,
-        UniqueConstraintInterceptor uniqueConstraintInterceptor) : DbContext(options), IApplicationDbContext
+        UniqueConstraintInterceptor uniqueConstraintInterceptor) : DbContext(options)
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

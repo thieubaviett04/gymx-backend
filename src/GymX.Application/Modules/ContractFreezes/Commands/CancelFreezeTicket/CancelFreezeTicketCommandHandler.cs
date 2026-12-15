@@ -42,8 +42,7 @@ public sealed class CancelFreezeTicketCommandHandler(
             }
             else if (ticket.Status == FreezeTicketStatus.EarlyResumed || ticket.Status == FreezeTicketStatus.Resumed)
             {
-                var actualDays = Math.Max(0, (ticket.ActualResumeDate ?? ticket.ResumeDate).DayNumber - ticket.FreezeStartDate.DayNumber);
-                mp.AdjustDatesForFreeze(-actualDays);
+                mp.AdjustDatesForFreeze(-ticket.CalculateEffectiveFreezeDays());
             }
         }
 

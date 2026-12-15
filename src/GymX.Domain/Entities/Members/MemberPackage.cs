@@ -1,5 +1,6 @@
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
+using GymX.Domain.Entities.Employees;
 using GymX.Domain.Entities.Packages;
 
 namespace GymX.Domain.Entities.Members;
@@ -58,6 +59,7 @@ public class MemberPackage : EntityAuditBase
     public DateTime? CancelledAt { get; private set; }
     public string? CancelReason { get; private set; }
     public string? CancelledByName { get; private set; }
+    public decimal FinalTotalAmount => PriceAtPurchase + VatAmount;
 
     protected MemberPackage() { }
 
@@ -77,6 +79,151 @@ public class MemberPackage : EntityAuditBase
             UsedSessions = 0,
             Status = MemberPackageStatus.PendingPayment
         };
+    }
+
+    public static MemberPackage Register(
+        Guid memberId,
+        Package package,
+        Trainer? trainer,
+        Guid? trainerId,
+        DateOnly startDate,
+        decimal? customPrice,
+        decimal discountPercent,
+        decimal discountAmount,
+        int bonusMonths,
+        int bonusDays,
+        int bonusSessions,
+        bool applyVat,
+        decimal vatPercent,
+        string contractNumber,
+        DateOnly contractDate,
+        Guid? creatorId,
+        Guid? salesEmployeeId,
+        DateOnly? customerSignedDate,
+        bool requireElectronicSignature,
+        string? couponCode,
+        string? promotionName,
+        string? terms,
+        string? noteForAdmin)
+    {
+        var termsCalc = CalculateCommercialTerms(
+            package, trainer, startDate, customPrice,
+            discountPercent, discountAmount, bonusMonths, bonusDays, bonusSessions,
+            applyVat, vatPercent);
+
+        var entity = Create(
+            memberId, package.Id, termsCalc.EffectivePrice, startDate, termsCalc.EndDate,
+            termsCalc.TotalSessions, creatorId, totalSessions: termsCalc.TotalSessions, trainerId: trainer?.Id ?? trainerId);
+        entity.SetContractMetadata(
+            contractNumber, contractDate, termsCalc.DiscountPercent, termsCalc.DiscountAmount,
+            termsCalc.BonusMonths, termsCalc.BonusDays, salesEmployeeId,
+            requireElectronicSignature ? null : customerSignedDate, terms, noteForAdmin);
+        entity.SetPricingExtras(
+            couponCode, promotionName, termsCalc.BonusSessions,
+            applyVat, termsCalc.VatPercent, termsCalc.VatAmount);
+        return entity;
+    }
+
+    public void RevisePendingCommercialTerms(
+        Package targetPackage,
+        Trainer? targetTrainer,
+        Guid? targetTrainerId,
+        DateOnly? requestedStartDate,
+        decimal? requestedDiscountPercent,
+        decimal? requestedDiscountAmount,
+        int? requestedBonusMonths,
+        int? requestedBonusDays,
+        int? requestedBonusSessions,
+        bool? requestedApplyVat,
+        decimal? requestedVatPercent,
+        Guid? salesEmployeeId,
+        DateOnly? contractDate,
+        DateOnly? customerSignedDate,
+        bool hasUnsignedElectronicContract,
+        string? couponCode,
+        string? promotionName,
+        string? terms,
+        string? note)
+    {
+        if (Status != MemberPackageStatus.PendingSignature && Status != MemberPackageStatus.PendingPayment)
+            return;
+
+        var isPtTarget = targetPackage.TotalSessions is > 0;
+        var effectiveStartDate = requestedStartDate ?? StartDate;
+        var effectiveBonusMonths = isPtTarget ? 0 : Math.Max(0, requestedBonusMonths ?? BonusMonths);
+        var effectiveBonusDays = isPtTarget ? 0 : Math.Max(0, requestedBonusDays ?? BonusDays);
+        var effectiveBonusSessions = isPtTarget ? Math.Max(0, requestedBonusSessions ?? BonusSessions) : 0;
+        var effectiveApplyVat = requestedApplyVat ?? ApplyVat;
+        var effectiveVatPercent = requestedVatPercent ?? (VatPercent > 0m ? VatPercent : 10m);
+
+        var termsCalc = CalculateCommercialTerms(
+            targetPackage, targetTrainer, effectiveStartDate, customPrice: null,
+            requestedDiscountPercent ?? DiscountPercent, requestedDiscountAmount ?? DiscountAmount,
+            effectiveBonusMonths, effectiveBonusDays, effectiveBonusSessions,
+            effectiveApplyVat, effectiveVatPercent);
+
+        UpdatePendingCommercialPackage(
+            targetPackage.Id, targetTrainerId, termsCalc.EffectivePrice,
+            effectiveStartDate, termsCalc.EndDate, termsCalc.TotalSessions);
+        UpdateAdministrativeDetails(
+            salesEmployeeId, salesEmployeeId.HasValue, contractDate,
+            hasUnsignedElectronicContract ? null : customerSignedDate,
+            termsCalc.BonusMonths, termsCalc.BonusDays, termsCalc.BonusSessions, terms, note);
+        UpdatePendingPricing(
+            termsCalc.DiscountPercent, termsCalc.DiscountAmount, couponCode, promotionName,
+            effectiveApplyVat, termsCalc.VatPercent);
+        SetPricingExtras(
+            couponCode ?? CouponCode, promotionName ?? PromotionName, termsCalc.BonusSessions,
+            effectiveApplyVat, termsCalc.VatPercent, termsCalc.VatAmount);
+    }
+
+    private static (
+        DateOnly EndDate,
+        decimal EffectivePrice,
+        decimal DiscountPercent,
+        decimal DiscountAmount,
+        int BonusMonths,
+        int BonusDays,
+        int BonusSessions,
+        int? TotalSessions,
+        decimal VatPercent,
+        decimal VatAmount) CalculateCommercialTerms(
+            Package package,
+            Trainer? trainer,
+            DateOnly startDate,
+            decimal? customPrice,
+            decimal discountPercent,
+            decimal discountAmount,
+            int bonusMonths,
+            int bonusDays,
+            int bonusSessions,
+            bool applyVat,
+            decimal vatPercent)
+    {
+        var safeBonusMonths = Math.Max(0, bonusMonths);
+        var safeBonusDays = Math.Max(0, bonusDays);
+        var safeBonusSessions = Math.Max(0, bonusSessions);
+        var durationDays = package.DurationDays > 0
+            ? package.DurationDays
+            : (package.DurationMonths > 0 ? package.DurationMonths * 30 : 30);
+        var endDate = startDate.AddMonths(safeBonusMonths).AddDays(durationDays + safeBonusDays);
+
+        var basePrice = package.TotalSessions is > 0 && trainer is not null && trainer.PricePerSession > 0
+            ? package.TotalSessions.Value * trainer.PricePerSession
+            : (customPrice ?? package.Price);
+        var clampedDiscountPercent = Math.Clamp(discountPercent, 0m, 100m);
+        var clampedDiscountAmount = Math.Max(0m, discountAmount);
+        var effectivePrice = Math.Max(0m, basePrice - Math.Round(basePrice * (clampedDiscountPercent / 100m), 0) - clampedDiscountAmount);
+
+        var effectiveVatPercent = applyVat ? (vatPercent > 0m ? vatPercent : 10m) : 0m;
+        var vatPricing = VatPricing.Calculate(effectivePrice, applyVat, effectiveVatPercent, priceIncludesVat: false);
+        var combinedSessions = (package.TotalSessions is > 0 ? package.TotalSessions.Value : 0) + safeBonusSessions;
+        int? totalSessions = combinedSessions > 0 ? combinedSessions : null;
+
+        return (
+            endDate, effectivePrice, clampedDiscountPercent, clampedDiscountAmount,
+            safeBonusMonths, safeBonusDays, safeBonusSessions, totalSessions,
+            effectiveVatPercent, vatPricing.VatAmount);
     }
 
     public void MarkPendingSignature()
@@ -488,6 +635,19 @@ public class MemberPackage : EntityAuditBase
         UsedSessions = (UsedSessions ?? 0) + 1;
     }
 
+    public int GetRemainingDays(DateOnly asOfDate) =>
+        Math.Max(0, EndDate.DayNumber - asOfDate.DayNumber);
+
+    public int CalculateEarlyReinstateExtensionDays(DateOnly effectiveDate) =>
+        SuspendedUntil.HasValue && SuspendedUntil.Value > effectiveDate
+            ? SuspendedUntil.Value.DayNumber - effectiveDate.DayNumber
+            : 0;
+
+    public decimal CalculatePerSessionPrice(decimal fallbackPrice = 0m) =>
+        TotalSessions is > 0 && PriceAtPurchase > 0
+            ? Math.Round(PriceAtPurchase / TotalSessions.Value, 0, MidpointRounding.AwayFromZero)
+            : fallbackPrice;
+
     public decimal CalculateUsedValue(DateOnly asOfDate)
     {
         if (TotalSessions.HasValue && TotalSessions.Value > 0)
@@ -513,9 +673,7 @@ public class MemberPackage : EntityAuditBase
             return (sourceTrainerPricePerSession ?? 0m, targetTrainerPricePerSession ?? 0m, 0m);
         }
 
-        var fallbackUnitPrice = TotalSessions is > 0 && PriceAtPurchase > 0
-            ? Math.Round(PriceAtPurchase / TotalSessions.Value, 0, MidpointRounding.AwayFromZero)
-            : 0m;
+        var fallbackUnitPrice = CalculatePerSessionPrice();
 
         var oldUnitPrice = sourceTrainerPricePerSession is > 0
             ? sourceTrainerPricePerSession.Value

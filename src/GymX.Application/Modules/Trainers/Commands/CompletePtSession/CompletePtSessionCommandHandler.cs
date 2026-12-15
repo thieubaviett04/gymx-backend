@@ -74,9 +74,7 @@ public class CompletePtSessionCommandHandler(
             return Result.Failure<CompletePtSessionResultDto>(TrainerErrors.NoRemainingSessions);
         }
 
-        var priceAtBooking = contract.TotalSessions is > 0 && contract.PriceAtPurchase > 0
-            ? Math.Round(contract.PriceAtPurchase / contract.TotalSessions.Value, 0, MidpointRounding.AwayFromZero)
-            : trainer.PricePerSession;
+        var priceAtBooking = contract.CalculatePerSessionPrice(trainer.PricePerSession);
 
         var trainingSession = TrainingSession.CreateCompletedPtSession(
             contract.MemberId,

@@ -6,8 +6,8 @@ public sealed class SendSigningLinkCommandValidator : AbstractValidator<SendSign
 {
     public SendSigningLinkCommandValidator()
     {
-        RuleFor(command => command.MemberPackageId)
+        RuleFor(command => command.ReferenceId)
             .NotEmpty()
-            .WithMessage("Mã gói hội viên không được để trống.");
+            .WithMessage("Mã chứng từ tham chiếu không được để trống.");
     }
 }

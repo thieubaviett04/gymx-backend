@@ -3,9 +3,8 @@ using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.ContractRenewals.DTOs.Response;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
-using GymX.Domain.Constants.Finance;
 using GymX.Domain.Constants.Contracts;
-using GymX.Domain.Entities.Members;
+using GymX.Domain.Constants.Finance;
 using GymX.Domain.Errors;
 using MediatR;
 
@@ -15,59 +14,79 @@ public sealed class CancelRenewalTicketCommandHandler(
     IMemberPackageRepository memberPackageRepository,
     IContractRenewalRepository renewalRepository,
     IInvoiceRepository invoiceRepository,
+    IContractTicketLifecycleService lifecycleService,
     ICurrentUserService currentUserService,
     INotificationService notificationService,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    IElectronicContractRepository electronicContractRepository)
     : IRequestHandler<CancelRenewalTicketCommand, Result<RenewalTicketDetailDto>>
 {
-    public async Task<Result<RenewalTicketDetailDto>> Handle(CancelRenewalTicketCommand command, CancellationToken cancellationToken)
+    public async Task<Result<RenewalTicketDetailDto>> Handle(
+        CancelRenewalTicketCommand command,
+        CancellationToken cancellationToken)
     {
-        var ticket = await renewalRepository.GetByIdAsync(command.TicketId, cancellationToken);
-        if (ticket is null)
+        var renewalTicket = await renewalRepository.GetByIdAsync(command.TicketId, cancellationToken);
+        if (renewalTicket is null)
+        {
             return Result.Failure<RenewalTicketDetailDto>(ContractTicketErrors.RenewalNotFound);
+        }
 
-        if (ticket.Status == RenewalTicketStatus.Cancelled)
+        if (renewalTicket.Status == RenewalTicketStatus.Cancelled)
+        {
             return Result.Failure<RenewalTicketDetailDto>(ContractTicketErrors.RenewalAlreadyCancelled);
-
-        var mp = await memberPackageRepository.GetByIdAsync(ticket.MemberPackageId, cancellationToken);
-        if (mp is not null && (mp.Status == MemberPackageStatus.Cancelled || mp.Status == MemberPackageStatus.TransferredOut))
-            return Result.Failure<RenewalTicketDetailDto>(
-                Error.Conflict(MemberPackageErrors.InvalidStatus.Code, "Không thể hủy phiếu gia hạn trên hợp đồng đã hủy hoặc đã sang nhượng."));
-
-        if (mp is not null && ticket.Status == RenewalTicketStatus.Active)
-        {
-            var preVat = Math.Max(0m, ticket.TotalAmount - ticket.VatAmount);
-            var targetStatus = !string.IsNullOrWhiteSpace(ticket.PreviousPackageStatus)
-                ? ticket.PreviousPackageStatus
-                : (mp.Status == MemberPackageStatus.Suspended ? MemberPackageStatus.Suspended : MemberPackageStatus.Active);
-            mp.Renew(ticket.PreviousEndDate, ticket.AddedSessions > 0 ? -ticket.AddedSessions : null, -preVat, -ticket.VatAmount, targetStatus);
         }
 
-        ticket.Cancel(command.Reason, currentUserService.Email ?? "System");
-
-        if (ticket.InvoiceId.HasValue)
+        var memberPackage = await memberPackageRepository.GetByIdAsync(renewalTicket.MemberPackageId, cancellationToken);
+        if (memberPackage is not null &&
+            (memberPackage.Status == MemberPackageStatus.Cancelled ||
+             memberPackage.Status == MemberPackageStatus.TransferredOut))
         {
-            var invoice = await invoiceRepository.GetByIdAsync(ticket.InvoiceId.Value, cancellationToken);
-            if (invoice is not null && invoice.Status == InvoiceStatus.Pending)
+            return Result.Failure<RenewalTicketDetailDto>(ContractTicketErrors.CannotCancelRenewalOnInactivePackage);
+        }
+
+        var electronicContract = await electronicContractRepository.GetByReferenceAsync(
+            ElectronicContractDocumentType.Renewal,
+            renewalTicket.Id,
+            cancellationToken);
+
+        var pendingInvoice = renewalTicket.InvoiceId.HasValue
+            ? await invoiceRepository.GetByIdAsync(renewalTicket.InvoiceId.Value, cancellationToken)
+            : null;
+
+        await unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            lifecycleService.RevertRenewalOnCancel(
+                renewalTicket,
+                memberPackage,
+                command.Reason,
+                currentUserService.Email ?? ElectronicContractDefaults.SystemActorName);
+
+            if (electronicContract is not null && !electronicContract.IsSigned() && !electronicContract.IsCancelled())
             {
-                invoice.Cancel();
+                electronicContract.MarkCancelled();
+                electronicContractRepository.Update(electronicContract);
             }
-        }
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+            if (pendingInvoice is not null && pendingInvoice.Status == InvoiceStatus.Pending)
+            {
+                pendingInvoice.Cancel();
+            }
 
-        var detail = await renewalRepository.GetRenewalTicketDetailAsync(ticket.Id, cancellationToken);
-        if (detail is not null)
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }, cancellationToken);
+
+        var detailDto = await renewalRepository.GetRenewalTicketDetailAsync(renewalTicket.Id, cancellationToken);
+        if (detailDto is not null)
         {
             await notificationService.NotifyActivityAsync(
                 "Hủy phiếu gia hạn",
-                $"Đã hủy phiếu gia hạn {ticket.TicketCode}.",
+                $"Đã hủy phiếu gia hạn {renewalTicket.TicketCode}.",
                 NotificationType.Document,
                 cancellationToken: cancellationToken);
         }
 
-        return detail is not null
-            ? Result.Success(detail)
+        return detailDto is not null
+            ? Result.Success(detailDto)
             : Result.Failure<RenewalTicketDetailDto>(ContractTicketErrors.RenewalCancelFailed);
     }
 }

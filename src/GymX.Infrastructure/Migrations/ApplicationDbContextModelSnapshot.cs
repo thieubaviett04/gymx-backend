@@ -269,8 +269,43 @@ namespace GymX.Infrastructure.Migrations
                     b.Property<DateTime?>("OtpVerifiedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("PrimarySignedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("ReferenceId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("SecondaryMemberEmail")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<Guid?>("SecondaryMemberId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("SecondaryOtpVerifiedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SecondarySignatureStoragePath")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("SecondarySignedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SecondarySignerIpAddress")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("SecondarySignerUserAgent")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<DateTime?>("SecondarySigningTokenExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SecondarySigningTokenHash")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
 
                     b.Property<string>("SignatureAlgorithm")
                         .HasMaxLength(100)
@@ -309,6 +344,12 @@ namespace GymX.Infrastructure.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ContractNumber");
@@ -316,6 +357,12 @@ namespace GymX.Infrastructure.Migrations
                     b.HasIndex("DocumentHashSha256");
 
                     b.HasIndex("MemberId");
+
+                    b.HasIndex("SecondaryMemberId");
+
+                    b.HasIndex("SecondarySigningTokenHash")
+                        .IsUnique()
+                        .HasFilter("\"SecondarySigningTokenHash\" IS NOT NULL");
 
                     b.HasIndex("SigningTokenHash")
                         .IsUnique();
@@ -1930,6 +1977,11 @@ namespace GymX.Infrastructure.Migrations
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
+
+                    b.Property<bool>("ActivateImmediately")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
 
                     b.Property<int>("AddedDays")
                         .HasColumnType("integer");

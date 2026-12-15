@@ -821,4 +821,30 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
             .OrderByDescending(x => x.EndDate)
             .FirstOrDefaultAsync(cancellationToken);
     }
+
+    public async Task<MemberPackage?> ResolveRenewalTargetAsync(
+        Guid memberId,
+        Guid? requestedPackageId,
+        CancellationToken cancellationToken = default)
+    {
+        if (requestedPackageId.HasValue)
+        {
+            var requestedPackage = await GetByIdAndMemberIdAsync(requestedPackageId.Value, memberId, cancellationToken);
+            if (requestedPackage is not null)
+            {
+                return requestedPackage;
+            }
+        }
+
+        var activePackage = await GetActiveByMemberIdAsync(memberId, cancellationToken);
+        if (activePackage is not null)
+        {
+            return activePackage;
+        }
+
+        return await DbSet
+            .Where(memberPackage => memberPackage.MemberId == memberId)
+            .OrderByDescending(memberPackage => memberPackage.CreatedDate)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
 }

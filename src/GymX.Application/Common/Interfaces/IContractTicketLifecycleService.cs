@@ -17,6 +17,12 @@ public interface IContractTicketLifecycleService
         decimal paidAmount,
         PackageRenewalPaymentPayload? payload);
 
+    void RevertRenewalOnCancel(
+        MemberPackageRenewalHistory renewalTicket,
+        MemberPackage? memberPackage,
+        string? reason,
+        string? cancelledByName);
+
     Task<bool> MaterializeOrActivateTransferTicketAsync(
         MemberPackageTransferHistory transferTicket,
         MemberPackage sourcePackage,
