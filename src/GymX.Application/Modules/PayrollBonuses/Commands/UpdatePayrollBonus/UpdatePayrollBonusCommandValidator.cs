@@ -1,4 +1,5 @@
 using FluentValidation;
+using GymX.Domain.Constants.Payroll;
 
 namespace GymX.Application.Modules.PayrollBonuses.Commands.UpdatePayrollBonus;
 
@@ -6,14 +7,15 @@ public sealed class UpdatePayrollBonusCommandValidator : AbstractValidator<Updat
 {
     public UpdatePayrollBonusCommandValidator()
     {
+        RuleFor(x => x.BonusType)
+            .NotEmpty()
+            .WithMessage("Vui lòng chọn hình thức thưởng.")
+            .Must(PayrollBonusTypes.IsValid)
+            .WithMessage("Hình thức thưởng chỉ hỗ trợ Thưởng KPI hoặc Thưởng lễ tết.");
+
         RuleFor(x => x.Amount)
             .GreaterThanOrEqualTo(0)
             .WithMessage("Số tiền khen thưởng không được nhỏ hơn 0.");
-
-        RuleFor(x => x.Reason)
-            .MaximumLength(500)
-            .When(x => !string.IsNullOrEmpty(x.Reason))
-            .WithMessage("Nội dung khen thưởng không vượt quá 500 ký tự.");
     }
 }
 

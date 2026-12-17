@@ -3,6 +3,7 @@ using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
+using GymX.Domain.Constants.Payroll;
 using MediatR;
 
 namespace GymX.Application.Modules.PayrollBonuses.Commands.CreatePayrollBonus;
@@ -23,15 +24,14 @@ public sealed class CreatePayrollBonusCommandHandler(
             request.Position,
             request.EmployeeIds,
             request.Amount,
-            request.Reason,
             cancellationToken);
 
         if (result.IsSuccess && result.Value > 0)
         {
-            var reasonSuffix = string.IsNullOrWhiteSpace(request.Reason) ? string.Empty : $" - {request.Reason.Trim()}";
+            var reason = PayrollBonusTypes.GetDefaultReason(request.BonusType);
             await notificationService.NotifyActivityAsync(
                 $"Thưởng tháng {request.Month}/{request.Year}",
-                $"đã tạo {result.Value} khoản thưởng ({NotificationFormatter.Currency(request.Amount)}){reasonSuffix}.",
+                $"đã tạo {result.Value} khoản thưởng ({NotificationFormatter.Currency(request.Amount)}) - {reason}.",
                 NotificationType.Payroll,
                 cancellationToken: cancellationToken);
         }

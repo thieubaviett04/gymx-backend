@@ -66,10 +66,6 @@ public class PayrollBonusesController(ISender sender) : ControllerBase
             employeeIds.Add(request.EmployeeId.Value);
         }
 
-        var reason = !string.IsNullOrWhiteSpace(request.Reason)
-            ? request.Reason
-            : (request.Content ?? string.Empty);
-
         var targetType = !string.IsNullOrWhiteSpace(request.TargetType)
             ? request.TargetType
             : (employeeIds.Count > 0 ? "INDIVIDUAL" : "ALL");
@@ -81,8 +77,7 @@ public class PayrollBonusesController(ISender sender) : ControllerBase
             targetType,
             request.Position,
             employeeIds,
-            request.Amount,
-            reason), cancellationToken);
+            request.Amount), cancellationToken);
 
         if (result.IsSuccess)
         {
@@ -102,14 +97,9 @@ public class PayrollBonusesController(ISender sender) : ControllerBase
         [FromBody] UpdatePayrollBonusRequest request,
         CancellationToken cancellationToken = default)
     {
-        var reason = !string.IsNullOrWhiteSpace(request.Reason)
-            ? request.Reason
-            : (request.Content ?? string.Empty);
-
         var result = await sender.Send(new UpdatePayrollBonusCommand(
             id,
             request.Amount,
-            reason,
             request.BonusType), cancellationToken);
 
         if (result.IsSuccess)

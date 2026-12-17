@@ -146,9 +146,9 @@ public class PayrollBonusRepository(ApplicationDbContext context)
                 Position = x.Employee.Position,
                 Month = x.Bonus.Month,
                 Year = x.Bonus.Year,
-                BonusType = x.Bonus.BonusType,
+                BonusType = PayrollBonusTypes.Normalize(x.Bonus.BonusType),
                 Amount = x.Bonus.Amount,
-                Reason = x.Bonus.Reason,
+                Reason = PayrollBonusTypes.GetDefaultReason(x.Bonus.BonusType),
                 MonthlyPerformance = perf,
                 PayrollPeriodStatus = periodStatus,
                 CreatedAt = x.Bonus.CreatedDate
@@ -173,9 +173,13 @@ public class PayrollBonusRepository(ApplicationDbContext context)
         string? position,
         List<Guid>? employeeIds,
         decimal amount,
-        string reason,
         CancellationToken cancellationToken = default)
     {
+        if (!PayrollBonusTypes.IsValid(bonusType))
+        {
+            return Result.Failure<int>(Error.Validation("PayrollBonus.InvalidBonusType", "Hình thức thưởng chỉ hỗ trợ Thưởng KPI hoặc Thưởng lễ tết."));
+        }
+
         if (amount <= 0)
         {
             return Result.Failure<int>(Error.Validation("PayrollBonus.InvalidAmount", "Số tiền khen thưởng phải lớn hơn 0."));
@@ -226,7 +230,6 @@ public class PayrollBonusRepository(ApplicationDbContext context)
                 year,
                 bonusType,
                 amount,
-                reason,
                 existingPeriod?.Id);
             bonusEntities.Add(bonus);
         }
@@ -245,10 +248,14 @@ public class PayrollBonusRepository(ApplicationDbContext context)
     public async Task<Result<PayrollBonusDto>> UpdateBonusAsync(
         Guid id,
         decimal amount,
-        string reason,
         string bonusType,
         CancellationToken cancellationToken = default)
     {
+        if (!PayrollBonusTypes.IsValid(bonusType))
+        {
+            return Result.Failure<PayrollBonusDto>(Error.Validation("PayrollBonus.InvalidBonusType", "Hình thức thưởng chỉ hỗ trợ Thưởng KPI hoặc Thưởng lễ tết."));
+        }
+
         if (amount < 0)
         {
             return Result.Failure<PayrollBonusDto>(Error.Validation("PayrollBonus.InvalidAmount", "Số tiền khen thưởng không được âm."));
@@ -270,7 +277,7 @@ public class PayrollBonusRepository(ApplicationDbContext context)
             return Result.Failure<PayrollBonusDto>(Error.Conflict("Payroll.PeriodAlreadyConfirmed", "Kỳ tính lương này đã được chốt và khóa sổ. Không thể chỉnh sửa khen thưởng."));
         }
 
-        bonus.Update(amount, reason, bonusType);
+        bonus.Update(amount, bonusType);
         await Context.SaveChangesAsync(cancellationToken);
 
         if (period != null)
