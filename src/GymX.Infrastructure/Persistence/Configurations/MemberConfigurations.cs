@@ -231,6 +231,9 @@ public class MemberPackageCancellationHistoryConfiguration : IEntityTypeConfigur
         builder.Property(c => c.TotalPaidSnapshot).HasColumnType("numeric(12,2)");
         builder.Property(c => c.UsedValueSnapshot).HasColumnType("numeric(12,2)");
         builder.Property(c => c.CancelFee).HasColumnType("numeric(12,2)");
+        builder.Property(c => c.NetCollectableFee).HasColumnType("numeric(12,2)");
+        builder.Property(c => c.PaidAmount).HasColumnType("numeric(12,2)");
+        builder.Property(c => c.PaymentMethod).HasMaxLength(30);
         builder.Property(c => c.RefundAmount).HasColumnType("numeric(12,2)");
         builder.Property(c => c.RefundPaymentMethod).HasMaxLength(30);
         builder.Property(c => c.Reason).HasMaxLength(500);
@@ -241,6 +244,7 @@ public class MemberPackageCancellationHistoryConfiguration : IEntityTypeConfigur
         builder.Property(c => c.RevokeReason).HasMaxLength(500);
         builder.HasIndex(c => c.MemberPackageId);
         builder.HasIndex(c => c.MemberId);
+        builder.HasIndex(c => c.InvoiceId);
         builder.HasIndex(c => c.SalesEmployeeId);
         builder.HasIndex(c => c.Status);
         builder.HasIndex(c => c.CreatedDate);

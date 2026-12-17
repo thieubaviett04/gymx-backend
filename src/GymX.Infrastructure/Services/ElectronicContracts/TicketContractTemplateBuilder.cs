@@ -22,7 +22,7 @@ internal static class TicketContractTemplateBuilder
         "Căn cứ Bộ luật Dân sự số 91/2015/QH13 ngày 24 tháng 11 năm 2015;",
         "Căn cứ Luật Giao dịch điện tử số 20/2023/QH15 ngày 22 tháng 06 năm 2023;",
         "Căn cứ Quy chế hoạt động, Nội quy vận hành và Chính sách Chuyển nhượng Hội viên của Hệ thống GymX;",
-        "Căn cứ nhu cầu và sự thỏa thuận tự nguyện của ba bên."
+        "Căn cứ nhu cầu và sự thỏa thuận tự nguyện của các bên."
     ];
 
     public static ElectronicContractSnapshot BuildRenewalSnapshot(
@@ -102,7 +102,7 @@ internal static class TicketContractTemplateBuilder
             new(
                 "ĐIỀU 3. HIỆU LỰC PHỤ LỤC VÀ GIÁ TRỊ PHÁP LÝ ĐIỆN TỬ",
                 $"a) Tính gắn kết với Hợp đồng gốc: Phụ lục này là bộ phận không tách rời của Hợp đồng Hội viên số {originalContractNumber.Trim()}. Toàn bộ các điều khoản về quyền lợi, nội quy phòng tập, bảo mật sinh trắc học và trách nhiệm sức khỏe trong Hợp đồng gốc tiếp tục giữ nguyên hiệu lực.\n" +
-                "b) Giá trị pháp lý điện tử: Phụ lục được giao kết dưới dạng thông điệp dữ liệu điện tử theo Luật Giao dịch điện tử số 20/2023/QH15, xác thực bởi mã OTP Email và chữ ký điện tử của Bên B cùng chữ ký số X.509 của Bên A.\n" +
+                "b) Giá trị pháp lý điện tử: Phụ lục được giao kết dưới dạng thông điệp dữ liệu điện tử theo Luật Giao dịch điện tử số 20/2023/QH15, xác thực qua liên kết bảo mật Email và chữ ký điện tử của Bên B cùng chữ ký số X.509 của Bên A.\n" +
                 "c) Lưu trữ và đối chứng: Bản PDF chính thức có dấu chữ ký số được gửi tự động về Email của Bên B để hai bên lưu trữ và tra cứu tính nguyên vẹn bất cứ lúc nào.")
         };
 
@@ -216,8 +216,8 @@ internal static class TicketContractTemplateBuilder
         var formattedDebt = string.Format(VietnamCulture, "{0:N0}", transferredDebtAmount);
 
         var payerLabel = string.Equals(feePayer, TransferFeePayer.Sender, StringComparison.OrdinalIgnoreCase)
-            ? "Bên B (Bên chuyển nhượng)"
-            : "Bên C (Bên nhận chuyển nhượng)";
+            ? "Bên A (Bên chuyển nhượng)"
+            : "Bên B (Bên nhận chuyển nhượng)";
         var entitlementDetail = isPtPackage && remainingSessions.HasValue
             ? $"{remainingDays} ngày hiệu lực và {remainingSessions.Value} buổi tập kèm Huấn luyện viên cá nhân"
             : $"{remainingDays} ngày hiệu lực còn lại";
@@ -225,40 +225,42 @@ internal static class TicketContractTemplateBuilder
             ? $"\nd) Huấn luyện viên phụ trách mới: {targetTrainerName.Trim()}{(!string.IsNullOrWhiteSpace(sourceTrainerName) && !string.Equals(sourceTrainerName, targetTrainerName, StringComparison.OrdinalIgnoreCase) ? $" (chuyển đổi từ HLV {sourceTrainerName.Trim()})" : string.Empty)}."
             : string.Empty;
         var feeBreakdown = trainerUpgradeFee > 0
-            ? $"bao gồm phí hành chính chuyển nhượng {formattedTransferFee} VNĐ và phụ thu chênh lệch nâng hạng Huấn luyện viên {formattedUpgradeFee} VNĐ"
-            : $"phí hành chính chuyển nhượng {formattedTransferFee} VNĐ";
+            ? $", bao gồm phí thủ tục chuyển nhượng {formattedTransferFee} VNĐ và phụ thu chênh lệch nâng hạng Huấn luyện viên {formattedUpgradeFee} VNĐ"
+            : string.Empty;
         var vatSuffix = applyVat ? $" (đã bao gồm thuế VAT {vatPercent:0.##}%)" : string.Empty;
         var debtLine = transferredDebtAmount > 0
-            ? $"c) Công nợ chuyển giao: Bên C xác nhận kế thừa và chịu trách nhiệm thanh toán khoản công nợ còn lại của Hợp đồng gốc là {formattedDebt} VNĐ theo thỏa thuận giữa ba bên."
-            : "c) Công nợ chuyển giao: Hợp đồng gốc không còn công nợ chuyển giao (0 VNĐ).";
+            ? $"d) Công nợ chuyển giao: Bên B xác nhận kế thừa và chịu trách nhiệm thanh toán khoản công nợ còn lại của Hợp đồng gốc là {formattedDebt} VNĐ theo thỏa thuận giữa các bên."
+            : "d) Công nợ chuyển giao: Hợp đồng gốc không còn công nợ chuyển giao (0 VNĐ).";
         var paymentLine = finalTotalAmount > 0
-            ? $"b) Bên chịu phí và thanh toán: {payerLabel} có trách nhiệm thanh toán đầy đủ khoản phí trên qua mã QR hoặc tiền mặt tại quầy lễ tân sau khi cả Bên B và Bên C hoàn tất ký điện tử."
-            : "b) Thanh toán phí: Giao dịch chuyển nhượng miễn phí (0 VNĐ), có hiệu lực và cấp Hợp đồng mới cho Bên C ngay sau khi cả Bên B và Bên C hoàn tất ký điện tử.";
+            ? $"b) Bên thanh toán phí thủ tục: {payerLabel} có trách nhiệm thanh toán đầy đủ khoản phí trên cho Công ty TNHH GymX qua mã QR hoặc tiền mặt tại quầy lễ tân sau khi cả Bên A và Bên B hoàn tất ký điện tử."
+            : "b) Thanh toán phí thủ tục: Giao dịch chuyển nhượng miễn phí (0 VNĐ), có hiệu lực và cấp Hợp đồng mới cho Bên B ngay sau khi cả Bên A và Bên B hoàn tất ký điện tử.";
+        const string privateSettlementLine =
+            "c) Giá trị còn lại của gói tập: Mọi thỏa thuận và việc thanh toán giá trị còn lại của Hợp đồng gốc do Bên A và Bên B tự giải quyết trực tiếp với nhau; GymX không thu hộ, không can thiệp và không chịu trách nhiệm đối với các tranh chấp tài chính phát sinh giữa hai bên.";
 
         var clauses = new List<ElectronicContractClauseItem>
         {
             new(
                 "ĐIỀU 1. NỘI DUNG VÀ QUYỀN LỢI CHUYỂN NHƯỢNG",
-                $"a) Hợp đồng chuyển nhượng: Bên B tự nguyện chuyển nhượng toàn bộ quyền lợi còn lại của Hợp đồng Hội viên số {sourceContractNumber.Trim()}, gói dịch vụ {packageName.Trim()} (mã gói {packageCode.Trim()}) cho Bên C.\n" +
+                $"a) Hợp đồng chuyển nhượng: Bên A tự nguyện chuyển nhượng toàn bộ quyền lợi còn lại của Hợp đồng Hội viên số {sourceContractNumber.Trim()}, gói dịch vụ {packageName.Trim()} (mã gói {packageCode.Trim()}) cho Bên B.\n" +
                 $"b) Quyền lợi chuyển giao: Gồm {entitlementDetail}.\n" +
-                $"c) Hợp đồng mới cấp cho Bên C: Số {newContractNumber.Trim()}, thời hạn sử dụng từ ngày {formattedNewStart} đến hết ngày {formattedNewEnd}.{trainerLine}"),
+                $"c) Hợp đồng mới cấp cho Bên B: Số {newContractNumber.Trim()}, thời hạn sử dụng từ ngày {formattedNewStart} đến hết ngày {formattedNewEnd}.{trainerLine}"),
             new(
-                "ĐIỀU 2. PHÍ CHUYỂN NHƯỢNG VÀ CÔNG NỢ CHUYỂN GIAO",
-                $"a) Tổng phí chuyển nhượng: {formattedTotal} VNĐ (Bằng chữ: {amountInWords}){vatSuffix}, {feeBreakdown}.\n{paymentLine}\n{debtLine}"),
+                "ĐIỀU 2. PHÍ THỦ TỤC CHUYỂN NHƯỢNG VÀ CÔNG NỢ CHUYỂN GIAO",
+                $"a) Phí thủ tục chuyển nhượng nộp cho GymX: {formattedTotal} VNĐ (Bằng chữ: {amountInWords}){vatSuffix}{feeBreakdown}.\n{paymentLine}\n{privateSettlementLine}\n{debtLine}"),
             new(
-                "ĐIỀU 3. QUYỀN, NGHĨA VỤ VÀ CAM KẾT CỦA BA BÊN",
-                $"a) Cam kết của Bên B (Bên chuyển nhượng): Xác nhận việc chuyển nhượng là hoàn toàn tự nguyện; chấm dứt toàn bộ quyền ra vào tập luyện và quyền lợi liên quan tới Hợp đồng số {sourceContractNumber.Trim()} kể từ thời điểm giao dịch chuyển nhượng hoàn tất; cam kết không khiếu nại ngược đối với Bên A sau khi hoàn tất bàn giao.\n" +
-                "b) Cam kết của Bên C (Bên nhận chuyển nhượng): Kế thừa đầy đủ quyền lợi của gói tập theo Hợp đồng mới; thực hiện đăng ký nhận diện khuôn mặt tại quầy lễ tân; chấp hành nghiêm nội quy phòng tập, tự bảo quản tài sản cá nhân và tự chịu trách nhiệm về tình trạng sức khỏe trong quá trình tập luyện.\n" +
-                "c) Trách nhiệm của Bên A (GymX): Hủy hiệu lực quyền truy cập của Bên B trên Hợp đồng cũ, kích hoạt Hợp đồng mới cho Bên C đúng thời hạn và đảm bảo đầy đủ tiện ích, thiết bị tập luyện theo cam kết của gói dịch vụ."),
+                "ĐIỀU 3. QUYỀN, NGHĨA VỤ VÀ CAM KẾT CỦA CÁC BÊN",
+                $"a) Cam kết của Bên A (Bên chuyển nhượng): Xác nhận việc chuyển nhượng là hoàn toàn tự nguyện; chấm dứt toàn bộ quyền ra vào tập luyện và quyền lợi liên quan tới Hợp đồng số {sourceContractNumber.Trim()} kể từ thời điểm giao dịch chuyển nhượng hoàn tất; cam kết không khiếu nại ngược đối với GymX sau khi hoàn tất bàn giao.\n" +
+                "b) Cam kết của Bên B (Bên nhận chuyển nhượng): Kế thừa đầy đủ quyền lợi của gói tập theo Hợp đồng mới; thực hiện đăng ký nhận diện khuôn mặt tại quầy lễ tân; chấp hành nghiêm nội quy phòng tập, tự bảo quản tài sản cá nhân và tự chịu trách nhiệm về tình trạng sức khỏe trong quá trình tập luyện.\n" +
+                "c) Trách nhiệm xác nhận của GymX: Hủy hiệu lực quyền truy cập của Bên A trên Hợp đồng cũ, kích hoạt Hợp đồng mới cho Bên B đúng thời hạn và đảm bảo đầy đủ tiện ích, thiết bị tập luyện theo cam kết của gói dịch vụ."),
             new(
                 "ĐIỀU 4. HIỆU LỰC VÀ GIÁ TRỊ PHÁP LÝ CỦA BIÊN BẢN ĐIỆN TỬ",
-                "a) Điều kiện có hiệu lực: Biên bản có giá trị pháp lý theo Luật Giao dịch điện tử số 20/2023/QH15 ngay khi có đầy đủ chữ ký điện tử xác thực OTP Email của cả Bên B và Bên C, cùng chữ ký số X.509 niêm phong toàn vẹn của Bên A.\n" +
-                "b) Lưu trữ và đối chứng: Ngay khi hai hội viên hoàn tất ký xác nhận, bản PDF chính thức đã đóng dấu chữ ký số X.509 sẽ được gửi tự động về địa chỉ Email của cả Bên B và Bên C để lưu trữ và tra cứu đối chứng.")
+                "a) Điều kiện có hiệu lực: Biên bản có giá trị pháp lý theo Luật Giao dịch điện tử số 20/2023/QH15 ngay khi có đầy đủ chữ ký điện tử xác thực qua liên kết bảo mật Email của cả Bên A và Bên B, cùng chữ ký số X.509 niêm phong toàn vẹn của Công ty TNHH GymX.\n" +
+                "b) Lưu trữ và đối chứng: Ngay khi hai hội viên hoàn tất ký xác nhận, bản PDF chính thức đã đóng dấu chữ ký số X.509 sẽ được gửi tự động về địa chỉ Email của cả Bên A và Bên B để lưu trữ và tra cứu đối chứng.")
         };
 
         var legalBases = new List<string>(TransferLegalBases)
         {
-            $"Căn cứ Hợp đồng Hội viên số {sourceContractNumber.Trim()} đang hiệu lực giữa Bên A và Bên B."
+            $"Căn cứ Hợp đồng Hội viên số {sourceContractNumber.Trim()} đang hiệu lực tại Hệ thống phòng tập GymX."
         };
 
         return new ElectronicContractSnapshot(

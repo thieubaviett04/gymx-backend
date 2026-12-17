@@ -67,6 +67,9 @@ public static class ContractTicketErrors
     public static readonly Error CancellationAlreadyRevoked =
         Error.Conflict("CancellationTicket.AlreadyRevoked", "Phiếu hủy đã được thu hồi.");
 
+    public static readonly Error CancellationPendingAlreadyExists =
+        Error.Conflict("CancellationTicket.PendingAlreadyExists", "Hợp đồng này đã có phiếu hủy đang chờ thanh toán phí hủy.");
+
     public static readonly Error CancellationRevoked =
         Error.Conflict("CancellationTicket.Revoked", "Không thể sửa phiếu hủy đã thu hồi.");
 

@@ -16,7 +16,7 @@ public sealed class PayContractTicketCommandValidator : AbstractValidator<PayCon
             .Must(type =>
             {
                 var normalized = type.Trim().ToUpperInvariant();
-                return normalized is ContractTicketTypes.Renewal or ContractTicketTypes.Freeze or ContractTicketTypes.Transfer;
+                return normalized is ContractTicketTypes.Renewal or ContractTicketTypes.Freeze or ContractTicketTypes.Transfer or ContractTicketTypes.Cancellation;
             }).WithMessage("Loại phiếu nghiệp vụ không hợp lệ.");
 
         RuleFor(x => x.PaymentMethod)

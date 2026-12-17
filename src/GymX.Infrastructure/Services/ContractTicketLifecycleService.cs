@@ -10,7 +10,10 @@ namespace GymX.Infrastructure.Services;
 public sealed class ContractTicketLifecycleService(
     IMemberPackageRepository memberPackageRepository,
     IContractFreezeRepository contractFreezeRepository,
-    IDateTimeProvider dateTimeProvider)
+    IDateTimeProvider dateTimeProvider,
+    IContractRenewalRepository? contractRenewalRepository = null,
+    IInvoiceRepository? invoiceRepository = null,
+    IElectronicContractRepository? electronicContractRepository = null)
     : IContractTicketLifecycleService
 {
     public void ActivateFreezeTicket(
@@ -124,7 +127,7 @@ public sealed class ContractTicketLifecycleService(
             if (transferTicket.Status == TransferTicketStatus.PendingPayment ||
                 transferTicket.Status == TransferTicketStatus.PendingSignature)
             {
-                transferTicket.MarkApproved(paidAmount, autoApproved: true);
+                transferTicket.MarkApproved(paidAmount);
             }
 
             return true;
@@ -191,7 +194,7 @@ public sealed class ContractTicketLifecycleService(
 
         await memberPackageRepository.AddAsync(newPackage, cancellationToken);
         transferTicket.AttachTargetPackage(newPackage.Id);
-        transferTicket.MarkApproved(paidAmount, autoApproved: true);
+        transferTicket.MarkApproved(paidAmount);
         return true;
     }
 
@@ -221,5 +224,89 @@ public sealed class ContractTicketLifecycleService(
         }
 
         transferTicket.Cancel(reason, cancelledByName);
+    }
+
+    public async Task ActivateCancellationTicketAsync(
+        MemberPackageCancellationHistory cancellationTicket,
+        MemberPackage memberPackage,
+        decimal paidAmount,
+        string? paymentMethod,
+        string? actorName,
+        CancellationToken cancellationToken)
+    {
+        if (cancellationTicket.Status != CancellationTicketStatus.PendingPayment)
+        {
+            return;
+        }
+
+        var effectiveActor = string.IsNullOrWhiteSpace(actorName)
+            ? (cancellationTicket.CreatedByName ?? ElectronicContractDefaults.SystemActorName)
+            : actorName;
+
+        cancellationTicket.MarkActive(paidAmount, paymentMethod);
+        await ExecutePackageCancellationAsync(
+            memberPackage,
+            cancellationTicket.Reason,
+            effectiveActor,
+            cancellationTicket.InvoiceId,
+            cancellationToken);
+    }
+
+    public async Task ExecutePackageCancellationAsync(
+        MemberPackage memberPackage,
+        string? reason,
+        string? actorName,
+        Guid? excludedInvoiceId,
+        CancellationToken cancellationToken)
+    {
+        var effectiveActor = string.IsNullOrWhiteSpace(actorName)
+            ? ElectronicContractDefaults.SystemActorName
+            : actorName;
+
+        memberPackage.Cancel(reason, effectiveActor);
+        memberPackageRepository.Update(memberPackage);
+
+        foreach (var freezeTicket in await contractFreezeRepository.GetOpenByPackageIdAsync(memberPackage.Id, cancellationToken))
+        {
+            freezeTicket.Cancel("Hợp đồng đã bị hủy", effectiveActor);
+        }
+
+        if (contractRenewalRepository is not null)
+        {
+            foreach (var renewalTicket in await contractRenewalRepository.GetPendingByPackageIdAsync(memberPackage.Id, cancellationToken))
+            {
+                renewalTicket.Cancel("Hợp đồng đã bị hủy", effectiveActor);
+                await RevokePendingElectronicContractAsync(ElectronicContractDocumentType.Renewal, renewalTicket.Id, cancellationToken);
+            }
+        }
+
+        if (invoiceRepository is not null)
+        {
+            foreach (var invoice in (await invoiceRepository.GetByReferenceIdAsync(memberPackage.Id, cancellationToken))
+                         .Where(i => i.Status == InvoiceStatus.Pending && i.Id != excludedInvoiceId))
+            {
+                invoice.Cancel();
+            }
+        }
+
+        await RevokePendingElectronicContractAsync(ElectronicContractDocumentType.Registration, memberPackage.Id, cancellationToken);
+    }
+
+    private async Task RevokePendingElectronicContractAsync(
+        string documentType,
+        Guid referenceId,
+        CancellationToken cancellationToken)
+    {
+        if (electronicContractRepository is null)
+        {
+            return;
+        }
+
+        var pendingContract = await electronicContractRepository.GetByReferenceAsync(documentType, referenceId, cancellationToken);
+        if (pendingContract is not null && !pendingContract.IsSigned() && !pendingContract.IsCancelled())
+        {
+            pendingContract.MarkCancelled();
+            electronicContractRepository.Update(pendingContract);
+        }
     }
 }

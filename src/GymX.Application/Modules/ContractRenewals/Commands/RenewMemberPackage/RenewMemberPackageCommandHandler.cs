@@ -29,7 +29,8 @@ public sealed class RenewMemberPackageCommandHandler(
     IElectronicContractTokenService tokenService,
     IContractResendCooldownStore resendCooldownStore,
     IContractNotificationDispatcher notificationDispatcher,
-    IDateTimeProvider dateTimeProvider)
+    IDateTimeProvider dateTimeProvider,
+    ITrainerRepository? trainerRepository = null)
     : IRequestHandler<RenewMemberPackageCommand, Result<MemberPackageDetailDto>>
 {
     public async Task<Result<MemberPackageDetailDto>> Handle(
@@ -64,6 +65,12 @@ public sealed class RenewMemberPackageCommandHandler(
             return Result.Failure<MemberPackageDetailDto>(ElectronicContractErrors.MemberEmailRequired);
 
         var package = await packageRepository.GetByIdAsync(memberPackage.PackageId, cancellationToken);
+        decimal? trainerPricePerSession = null;
+        if (memberPackage.TrainerId.HasValue && trainerRepository is not null)
+        {
+            var trainer = await trainerRepository.GetByIdAsync(memberPackage.TrainerId.Value, cancellationToken);
+            trainerPricePerSession = trainer?.PricePerSession;
+        }
         var todayVietnam = dateTimeProvider.TodayVietnam;
         var extensionDate = command.ExtensionDate ?? todayVietnam;
         if (extensionDate < todayVietnam)
@@ -83,7 +90,8 @@ public sealed class RenewMemberPackageCommandHandler(
             command.RenewalType, command.ExtensionMonths, command.ExtensionDays, command.NewEndDate,
             command.AdditionalSessions, command.Price, command.DiscountPercent, command.DiscountAmount,
             command.ApplyVat, command.VatPercent, command.PriceIncludesVat,
-            command.PaymentMethod, actor.Value.UserId, command.Note, actor.Value.Name, command.ActivateImmediately);
+            command.PaymentMethod, actor.Value.UserId, command.Note, actor.Value.Name, command.ActivateImmediately,
+            trainerPricePerSession);
 
         var loadedResult = await snapshotRepository.LoadForRenewalEntityAsync(renewalTicket, cancellationToken);
         if (!loadedResult.IsSuccess)
@@ -140,8 +148,7 @@ public sealed class RenewMemberPackageCommandHandler(
         detailDto.LastTicketCode = ticketCode;
         detailDto.ElectronicContract = ElectronicContractSummaryDto.FromEntity(
             electronicContract,
-            tokenService.BuildVerifyUrl(electronicContract.ContractNumber),
-            generatedToken.SigningUrl);
+            tokenService.BuildVerifyUrl(electronicContract.ContractNumber));
         return Result.Success(detailDto);
     }
 }

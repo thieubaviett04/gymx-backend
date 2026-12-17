@@ -77,44 +77,6 @@ public sealed class ElectronicContractEmailComposer(
             cancellationToken);
     }
 
-    public Task<bool> SendOtpEmailAsync(
-        string memberEmail,
-        string memberFullName,
-        string contractNumber,
-        string otpCode,
-        DateTime expiresAtUtc,
-        CancellationToken cancellationToken = default,
-        string documentType = ElectronicContractDocumentType.Registration)
-    {
-        var documentDisplayName = ElectronicContractDocumentType.GetDisplayName(documentType);
-        var expiresAtVietnam = expiresAtUtc.AddHours(7).ToString("HH:mm:ss dd/MM/yyyy", VietnamCulture);
-        var encodedName = WebUtility.HtmlEncode(memberFullName);
-        var encodedContract = WebUtility.HtmlEncode(contractNumber);
-        var encodedOtp = WebUtility.HtmlEncode(otpCode);
-
-        var htmlBody = $"""
-            <div style="font-family: Arial, Helvetica, sans-serif; max-width: 560px; margin: 0 auto; color: #0f172a; line-height: 1.6;">
-              <div style="background: #064343; color: #ffffff; padding: 18px 24px; border-radius: 10px 10px 0 0;">
-                <h2 style="margin: 0; font-size: 18px;">MÃ XÁC THỰC KÝ {WebUtility.HtmlEncode(documentDisplayName.ToUpperInvariant())} GYMX</h2>
-              </div>
-              <div style="border: 1px solid #e2e8f0; border-top: none; padding: 24px; border-radius: 0 0 10px 10px; background: #ffffff;">
-                <p>Xin chào <strong>{encodedName}</strong>,</p>
-                <p>Bạn đang thực hiện ký <strong>{WebUtility.HtmlEncode(documentDisplayName.ToLowerInvariant())}</strong> điện tử số <strong>{encodedContract}</strong>. Vui lòng nhập mã OTP bên dưới để xác nhận danh tính:</p>
-                <div style="text-align: center; margin: 22px 0;">
-                  <span style="display: inline-block; letter-spacing: 8px; font-size: 30px; font-weight: bold; color: #064343; background: #f0fdfa; border: 1px dashed #064343; padding: 12px 24px; border-radius: 8px;">{encodedOtp}</span>
-                </div>
-                <p style="font-size: 13px; color: #475569;">Mã có hiệu lực đến <strong>{expiresAtVietnam}</strong> (5 phút) và tối đa 5 lần nhập sai. Tuyệt đối không chia sẻ mã này cho người khác.</p>
-              </div>
-            </div>
-            """;
-
-        return emailService.SendEmailAsync(
-            memberEmail,
-            $"[GymX] Mã OTP {otpCode} xác thực ký {documentDisplayName.ToLowerInvariant()} {contractNumber}",
-            htmlBody,
-            cancellationToken);
-    }
-
     public Task<bool> SendSignedContractPdfAsync(
         string memberEmail,
         string memberFullName,

@@ -81,8 +81,8 @@ public static class ElectronicContractSignerRole
 
 public static class ElectronicContractSignerRoleLabels
 {
-    public const string TransferPrimary = "Bên B — Bên chuyển nhượng";
-    public const string TransferSecondary = "Bên C — Bên nhận chuyển nhượng";
+    public const string TransferPrimary = "Bên A — Bên chuyển nhượng";
+    public const string TransferSecondary = "Bên B — Bên nhận chuyển nhượng";
 }
 
 public static class ElectronicContractVerificationMode
@@ -107,10 +107,6 @@ public static class ElectronicContractDefaults
     public const string CurrentTemplateVersion = "v2.0";
     public const int SigningTokenExpirationHours = 48;
     public const int ResendLinkCooldownSeconds = 60;
-    public const int OtpLength = 6;
-    public const int OtpExpirationMinutes = 5;
-    public const int OtpResendCooldownSeconds = 60;
-    public const int OtpMaxFailedAttempts = 5;
     public const int MaxSignatureImageBytes = 2 * 1024 * 1024;
     public const int MaxVerifyPdfBytes = 15 * 1024 * 1024;
     public const string SignatureAlgorithm = "SHA256withRSA (PAdES/PKCS#7)";

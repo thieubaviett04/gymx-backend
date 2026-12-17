@@ -58,11 +58,11 @@ public sealed partial class ElectronicContractPdfGenerator : IElectronicContract
                 : $"Số: {snapshot.ContractNumber}";
 
         var introPartyPhrase = isTransfer
-            ? ", tại Cơ sở Hệ thống phòng tập GymX, ba bên tham gia ký kết gồm:"
+            ? ", tại Cơ sở Hệ thống phòng tập GymX, các bên tham gia ký kết gồm:"
             : ", tại Cơ sở Hệ thống phòng tập GymX, hai bên tham gia ký kết gồm:";
 
         var agreementLead = isTransfer
-            ? "Ba Bên thống nhất ký kết Biên bản thỏa thuận chuyển nhượng Hợp đồng Hội viên GymX với các điều khoản cụ thể sau:"
+            ? "Các Bên thống nhất ký kết Biên bản thỏa thuận chuyển nhượng Hợp đồng Hội viên GymX với các điều khoản cụ thể sau:"
             : isRenewal
                 ? "Hai Bên thống nhất ký kết Phụ lục gia hạn Hợp đồng Hội viên phòng tập GymX với các điều khoản cụ thể sau:"
                 : "Hai Bên thống nhất giao kết Hợp đồng Hội viên phòng tập GymX với các điều khoản cụ thể sau:";
@@ -105,7 +105,7 @@ public sealed partial class ElectronicContractPdfGenerator : IElectronicContract
                     });
 
                     if (isTransfer)
-                        ElectronicContractPdfSections.RenderThreePartiesBlock(column, snapshot);
+                        ElectronicContractPdfSections.RenderTransferPartiesBlock(column, snapshot);
                     else
                         ElectronicContractPdfSections.RenderTwoPartiesBlock(column, snapshot, isRenewal);
 

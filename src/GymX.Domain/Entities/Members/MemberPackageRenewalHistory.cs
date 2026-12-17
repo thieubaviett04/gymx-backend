@@ -137,30 +137,92 @@ public class MemberPackageRenewalHistory : EntityAuditBase
         Guid? salesEmployeeId,
         string? note,
         string? createdByName,
-        bool activateImmediately)
+        bool activateImmediately,
+        decimal? trainerPricePerSession = null)
     {
-        var defaultDurationDays = package?.DurationDays > 0
-            ? package.DurationDays
-            : (package?.DurationMonths > 0 ? package.DurationMonths * 30 : 30);
-        var extensionMonths = Math.Max(0, requestedExtensionMonths ?? 0);
-        var extensionDays = requestedExtensionDays.HasValue
-            ? Math.Max(0, requestedExtensionDays.Value)
-            : (extensionMonths > 0 ? 0 : defaultDurationDays);
+        var isPtPackage = package?.TotalSessions is > 0;
+        int extensionMonths;
+        int extensionDays;
+        int effectiveSessions;
+        decimal effectivePrice;
+        DateOnly? effectiveOverrideEndDate;
+
+        if (isPtPackage)
+        {
+            effectiveSessions = additionalSessions is > 0
+                ? additionalSessions.Value
+                : package!.TotalSessions!.Value;
+            (extensionMonths, extensionDays) = ResolvePtExtensionDuration(package!, effectiveSessions);
+            effectiveOverrideEndDate = null;
+            effectivePrice = trainerPricePerSession is > 0m
+                ? effectiveSessions * trainerPricePerSession.Value
+                : (price > 0m ? price : ResolvePtRenewalBasePrice(package!, memberPackage, null, effectiveSessions));
+        }
+        else
+        {
+            var defaultDurationDays = package?.DurationDays > 0
+                ? package.DurationDays
+                : (package?.DurationMonths > 0 ? package.DurationMonths * 30 : 30);
+            extensionMonths = Math.Max(0, requestedExtensionMonths ?? 0);
+            extensionDays = requestedExtensionDays.HasValue
+                ? Math.Max(0, requestedExtensionDays.Value)
+                : (extensionMonths > 0 ? 0 : defaultDurationDays);
+            effectiveSessions = Math.Max(0, additionalSessions ?? 0);
+            effectiveOverrideEndDate = overrideNewEndDate;
+            effectivePrice = price;
+        }
 
         var (renewalType, newStartDate, newEndDate) = CalculateRenewalDates(
             memberPackage.StartDate, memberPackage.EndDate, todayVietnam,
-            requestedRenewalType, extensionMonths, extensionDays, overrideNewEndDate);
-        var pricing = CalculatePricing(price, discountPercent, discountAmount, applyVat, vatPercent, priceIncludesVat);
+            requestedRenewalType, extensionMonths, extensionDays, effectiveOverrideEndDate);
+        var pricing = CalculatePricing(effectivePrice, discountPercent, discountAmount, applyVat, vatPercent, priceIncludesVat);
 
         return Create(
             ticketCode, memberPackage.Id, memberPackage.MemberId, renewalNumber, renewalType, extensionDate,
             memberPackage.StartDate, newStartDate, memberPackage.EndDate, newEndDate,
-            extensionMonths, extensionDays, additionalSessions ?? 0,
-            price, discountPercent, discountAmount,
+            extensionMonths, extensionDays, effectiveSessions,
+            effectivePrice, discountPercent, discountAmount,
             applyVat, vatPercent, pricing.VatAmount, priceIncludesVat,
             pricing.TotalWithVat, 0m, paymentMethod ?? PaymentMethodType.Cash,
             null, salesEmployeeId, null, note, memberPackage.Status,
             RenewalTicketStatus.PendingSignature, createdByName, activateImmediately);
+    }
+
+    public static (int AddedMonths, int AddedDays) ResolvePtExtensionDuration(Package package, int additionalSessions)
+    {
+        var baseSessions = Math.Max(1, package.TotalSessions ?? 1);
+        var sessions = Math.Max(1, additionalSessions);
+
+        if (package.DurationMonths > 0 && (sessions * package.DurationMonths) % baseSessions == 0)
+            return ((sessions * package.DurationMonths) / baseSessions, 0);
+
+        var baseDays = package.DurationDays > 0
+            ? package.DurationDays
+            : (package.DurationMonths > 0 ? package.DurationMonths * 30 : 30);
+        var calculatedDays = (int)Math.Ceiling((decimal)sessions * baseDays / baseSessions);
+        return (0, Math.Max(1, calculatedDays));
+    }
+
+    public static decimal ResolvePtRenewalBasePrice(
+        Package package,
+        MemberPackage memberPackage,
+        decimal? trainerPricePerSession,
+        int additionalSessions)
+    {
+        var sessions = Math.Max(0, additionalSessions);
+        if (sessions <= 0)
+            return 0m;
+
+        if (trainerPricePerSession is > 0m)
+            return sessions * trainerPricePerSession.Value;
+
+        if (package.Price > 0m && package.TotalSessions is > 0)
+            return Math.Round(package.Price / package.TotalSessions.Value * sessions, 0);
+
+        if (memberPackage.PriceAtPurchase > 0m && memberPackage.TotalSessions is > 0)
+            return Math.Round(memberPackage.PriceAtPurchase / memberPackage.TotalSessions.Value * sessions, 0);
+
+        return package.Price;
     }
 
     public static (string NormalizedRenewalType, DateOnly NewStartDate, DateOnly NewEndDate) CalculateRenewalDates(

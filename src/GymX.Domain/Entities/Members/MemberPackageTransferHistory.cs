@@ -38,7 +38,7 @@ public class MemberPackageTransferHistory : EntityAuditBase
     public bool ActivateImmediately { get; private set; }
     public string? Reason { get; private set; }
     public string? Note { get; private set; }
-    public string Status { get; private set; } = TransferTicketStatus.AutoApproved;
+    public string Status { get; private set; } = TransferTicketStatus.Approved;
     public string? CreatedByName { get; private set; }
     public DateTime? CancelledAt { get; private set; }
     public string? CancelReason { get; private set; }
@@ -193,10 +193,10 @@ public class MemberPackageTransferHistory : EntityAuditBase
         }
     }
 
-    public void MarkApproved(decimal paidAmount, bool autoApproved = true)
+    public void MarkApproved(decimal paidAmount, bool autoApproved = false)
     {
         PaidAmount = paidAmount;
-        Status = autoApproved ? TransferTicketStatus.AutoApproved : TransferTicketStatus.Approved;
+        Status = TransferTicketStatus.Approved;
     }
 
     public void UpdateDetails(string? reason, string? note, string? feePayer)

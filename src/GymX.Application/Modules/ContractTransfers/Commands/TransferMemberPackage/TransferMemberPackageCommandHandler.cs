@@ -127,9 +127,7 @@ public sealed class TransferMemberPackageCommandHandler(
         detailDto.LastTicketCode = ticketCode;
         detailDto.ElectronicContract = ElectronicContractSummaryDto.FromEntity(
             electronicContract,
-            tokenService.BuildVerifyUrl(electronicContract.ContractNumber),
-            primaryToken.SigningUrl,
-            secondaryToken.SigningUrl);
+            tokenService.BuildVerifyUrl(electronicContract.ContractNumber));
         return Result.Success(detailDto);
     }
 

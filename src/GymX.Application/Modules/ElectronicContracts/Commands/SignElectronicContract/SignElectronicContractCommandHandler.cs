@@ -17,7 +17,6 @@ public sealed class SignElectronicContractCommandHandler(
     IElectronicContractTokenService tokenService,
     IPrivateContractStorage privateStorage,
     IContractPdfSealingService pdfSealingService,
-    IContractOtpService otpService,
     IContractLockProvider lockProvider,
     IContractNotificationDispatcher notificationDispatcher,
     IUnitOfWork unitOfWork,
@@ -52,7 +51,6 @@ public sealed class SignElectronicContractCommandHandler(
         CancellationToken cancellationToken)
     {
         const int maxAttempts = 2;
-        DateTime? verifiedOtpAtUtc = null;
         string? savedSignaturePath = null;
         byte[]? decodedSignatureBytes = null;
 
@@ -71,15 +69,6 @@ public sealed class SignElectronicContractCommandHandler(
             if (decodedSignatureBytes is null && !ElectronicContract.TryDecodeSignaturePng(request.SignatureImageBase64, out decodedSignatureBytes))
                 return Result.Failure<SignElectronicContractResultDto>(ElectronicContractErrors.InvalidSignatureImage);
 
-            if (!verifiedOtpAtUtc.HasValue)
-            {
-                var otpResult = await otpService.VerifyOtpAsync(contract.Id, request.OtpCode, cancellationToken, signerRole);
-                if (!otpResult.IsSuccess)
-                    return Result.Failure<SignElectronicContractResultDto>(otpResult.Error);
-
-                verifiedOtpAtUtc = otpResult.Value;
-            }
-
             var snapshot = templateBuilder.DeserializeSnapshot(contract.ContractSnapshotJson);
             if (snapshot is null)
                 return Result.Failure<SignElectronicContractResultDto>(ElectronicContractErrors.NotFound);
@@ -93,7 +82,7 @@ public sealed class SignElectronicContractCommandHandler(
                 roleSuffix: contract.RequiresDualSignature() ? signerRole : null);
 
             contract.RecordSignatureForRole(
-                signerRole, signedAtUtc, verifiedOtpAtUtc.Value, savedSignaturePath,
+                signerRole, signedAtUtc, signedAtUtc, savedSignaturePath,
                 request.SignerIpAddress, request.SignerUserAgent);
 
             try
@@ -102,7 +91,7 @@ public sealed class SignElectronicContractCommandHandler(
                     ? await CommitPartialSignAsync(contract, snapshot, signerRole, signedAtUtc, cancellationToken)
                     : await SealAndCommitFullSignAsync(
                         contract, snapshot, signerRole, decodedSignatureBytes, savedSignaturePath,
-                        verifiedOtpAtUtc.Value, signedAtUtc, request, cancellationToken);
+                        signedAtUtc, request, cancellationToken);
             }
             catch (ConcurrencyException) when (attempt < maxAttempts)
             {
@@ -180,21 +169,20 @@ public sealed class SignElectronicContractCommandHandler(
         string signerRole,
         byte[] currentSignatureBytes,
         string savedSignaturePath,
-        DateTime verifiedOtpAtUtc,
         DateTime signedAtUtc,
         SignElectronicContractCommand request,
         CancellationToken cancellationToken)
     {
         var verifyUrl = tokenService.BuildVerifyUrl(contract.ContractNumber);
         var sealedResult = await pdfSealingService.SealAndStoreAsync(
-            contract, snapshot, signerRole, currentSignatureBytes, verifiedOtpAtUtc, signedAtUtc,
+            contract, snapshot, signerRole, currentSignatureBytes, signedAtUtc, signedAtUtc,
             verifyUrl, request.SignerIpAddress, cancellationToken);
         if (!sealedResult.IsSuccess)
             return Result.Failure<SignElectronicContractResultDto>(sealedResult.Error);
 
         var sealedPdf = sealedResult.Value;
         contract.SealCompletedSignature(
-            signedAtUtc, dateTimeProvider.ToVietnamDate(signedAtUtc), verifiedOtpAtUtc, savedSignaturePath,
+            signedAtUtc, dateTimeProvider.ToVietnamDate(signedAtUtc), signedAtUtc, savedSignaturePath,
             sealedPdf.PdfStoragePath, sealedPdf.DocumentHashSha256,
             sealedPdf.Metadata.CertificateSubject, sealedPdf.Metadata.CertificateIssuer,
             sealedPdf.Metadata.CertificateThumbprint, sealedPdf.Metadata.CertificateSerialNumber,

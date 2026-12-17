@@ -19,7 +19,6 @@ using GymX.Application.Modules.Contracts.Commands.UpdateMemberPackage;
 using GymX.Application.Modules.Contracts.DTOs.Request;
 using GymX.Application.Modules.Contracts.DTOs.Response;
 using GymX.Application.Modules.ElectronicContracts.Commands.RefreshPendingElectronicContract;
-using GymX.Application.Modules.ElectronicContracts.Commands.RequestContractOtp;
 using GymX.Application.Modules.ElectronicContracts.Commands.SendSigningLink;
 using GymX.Application.Modules.ElectronicContracts.DTOs.Response;
 using GymX.Domain.Common.Models;
@@ -126,51 +125,6 @@ public sealed class ElectronicContractHandlerTests
 
         Assert.False(result.IsSuccess);
         Assert.Equal(ElectronicContractErrors.ContractLockedAfterSigning.Code, result.Error.Code);
-    }
-
-    [Fact]
-    public async Task RequestContractOtp_IssuesOtpForValidToken()
-    {
-        var contract = ElectronicContract.Create(
-            ElectronicContractDocumentType.Registration,
-            Guid.NewGuid(),
-            Guid.NewGuid(),
-            "HD-TEST-001",
-            "an.nguyen@example.com",
-            ElectronicContractDefaults.CurrentTemplateVersion,
-            "{}",
-            "hashed-token",
-            DateTime.UtcNow.AddHours(48));
-
-        var eContractRepo = MethodStubProxy<IElectronicContractRepository>.Create((method, _) =>
-            method.Name == nameof(IElectronicContractRepository.GetBySigningTokenHashAsync)
-                ? Task.FromResult<ElectronicContract?>(contract)
-                : throw new NotImplementedException(method.Name));
-
-        var tokenService = MethodStubProxy<IElectronicContractTokenService>.Create((method, _) =>
-            method.Name == nameof(IElectronicContractTokenService.HashToken)
-                ? "hashed-token"
-                : throw new NotImplementedException(method.Name));
-
-        var templateBuilder = MethodStubProxy<IElectronicContractTemplateBuilder>.Create((method, _) =>
-            method.Name == nameof(IElectronicContractTemplateBuilder.DeserializeSnapshot)
-                ? null
-                : throw new NotImplementedException(method.Name));
-
-        var otpService = MethodStubProxy<IContractOtpService>.Create((method, _) =>
-            method.Name == nameof(IContractOtpService.IssueOtpAsync)
-                ? Task.FromResult(Result.Success(new ContractOtpDispatchResult("an***@example.com", DateTime.UtcNow.AddMinutes(5), 60)))
-                : throw new NotImplementedException(method.Name));
-
-        var dateTimeProvider = MethodStubProxy<IDateTimeProvider>.Create((method, _) =>
-            method.Name == "get_UtcNow" ? DateTime.UtcNow : throw new NotImplementedException(method.Name));
-
-        var otpHandler = new RequestContractOtpCommandHandler(
-            eContractRepo, tokenService, templateBuilder, otpService, unitOfWork: null!, dateTimeProvider);
-        var otpResult = await otpHandler.Handle(new RequestContractOtpCommand("raw-token"), CancellationToken.None);
-
-        Assert.True(otpResult.IsSuccess);
-        Assert.Equal("an***@example.com", otpResult.Value.MaskedEmail);
     }
 
     [Theory]
@@ -443,10 +397,9 @@ public sealed class ElectronicContractHandlerTests
             memberRepository: null!,
             memberPackageRepository: memberPackageRepository,
             cancellationRepository: null!,
-            contractFreezeRepository: null!,
-            contractRenewalRepository: null!,
             invoiceRepository: invoiceRepository,
             expenseRepository: null!,
+            lifecycleService: null!,
             currentUserService: null!,
             notificationService: null!,
             unitOfWork: null!);
@@ -493,10 +446,9 @@ public sealed class ElectronicContractHandlerTests
             memberRepository: null!,
             memberPackageRepository: memberPackageRepository,
             cancellationRepository: null!,
-            contractFreezeRepository: null!,
-            contractRenewalRepository: null!,
             invoiceRepository: null!,
             expenseRepository: null!,
+            lifecycleService: null!,
             currentUserService: null!,
             notificationService: null!,
             unitOfWork: null!);

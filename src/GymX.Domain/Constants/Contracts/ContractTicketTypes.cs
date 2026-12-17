@@ -5,6 +5,7 @@ public static class ContractTicketTypes
     public const string Renewal = "RENEWAL";
     public const string Freeze = "FREEZE";
     public const string Transfer = "TRANSFER";
+    public const string Cancellation = "CANCELLATION";
 }
 
 public static class RenewalTypeConstants

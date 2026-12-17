@@ -16,15 +16,6 @@ public interface IElectronicContractEmailComposer
         string documentType = ElectronicContractDocumentType.Registration,
         string? signerRoleLabel = null);
 
-    Task<bool> SendOtpEmailAsync(
-        string memberEmail,
-        string memberFullName,
-        string contractNumber,
-        string otpCode,
-        DateTime expiresAtUtc,
-        CancellationToken cancellationToken = default,
-        string documentType = ElectronicContractDocumentType.Registration);
-
     Task<bool> SendSignedContractPdfAsync(
         string memberEmail,
         string memberFullName,

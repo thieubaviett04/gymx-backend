@@ -6,7 +6,6 @@ namespace GymX.Application.Modules.ElectronicContracts.Commands.SignElectronicCo
 
 public sealed record SignElectronicContractCommand(
     string SigningToken,
-    string OtpCode,
     string SignatureImageBase64,
     bool AcceptedTerms,
     string? SignerIpAddress,

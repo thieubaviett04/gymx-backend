@@ -36,4 +36,19 @@ public interface IContractTicketLifecycleService
         string? reason,
         string? cancelledByName,
         CancellationToken cancellationToken);
+
+    Task ActivateCancellationTicketAsync(
+        MemberPackageCancellationHistory cancellationTicket,
+        MemberPackage memberPackage,
+        decimal paidAmount,
+        string? paymentMethod,
+        string? actorName,
+        CancellationToken cancellationToken);
+
+    Task ExecutePackageCancellationAsync(
+        MemberPackage memberPackage,
+        string? reason,
+        string? actorName,
+        Guid? excludedInvoiceId,
+        CancellationToken cancellationToken);
 }

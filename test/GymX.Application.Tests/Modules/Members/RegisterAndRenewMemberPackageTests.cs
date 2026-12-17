@@ -794,6 +794,19 @@ public class FakeSimpleTicketLifecycleService(IMemberPackageRepository memberPac
         transferTicket.Cancel(reason, cancelledByName);
         return Task.CompletedTask;
     }
+
+    public Task ActivateCancellationTicketAsync(MemberPackageCancellationHistory cancellationTicket, MemberPackage memberPackage, decimal paidAmount, string? paymentMethod, string? actorName, CancellationToken cancellationToken)
+    {
+        cancellationTicket.MarkActive(paidAmount, paymentMethod);
+        return ExecutePackageCancellationAsync(memberPackage, cancellationTicket.Reason, actorName, cancellationTicket.InvoiceId, cancellationToken);
+    }
+
+    public Task ExecutePackageCancellationAsync(MemberPackage memberPackage, string? reason, string? actorName, Guid? excludedInvoiceId, CancellationToken cancellationToken)
+    {
+        memberPackage.Cancel(reason, actorName);
+        memberPackageRepository.Update(memberPackage);
+        return Task.CompletedTask;
+    }
 }
 
 public static class FakeEmployeeRepoFactory

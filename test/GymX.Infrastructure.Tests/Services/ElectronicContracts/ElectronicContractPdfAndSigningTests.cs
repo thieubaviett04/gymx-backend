@@ -126,68 +126,6 @@ public sealed class ElectronicContractPdfAndSigningTests : IDisposable
     }
 
     [Fact]
-    public async Task OtpService_InvalidatesAfterFiveFailedAttempts()
-    {
-        var cache = new MemoryDistributedCache(Microsoft.Extensions.Options.Options.Create(new MemoryDistributedCacheOptions()));
-        var fakeComposer = new CapturingOtpEmailComposer();
-        var otpService = new ContractOtpService(cache, fakeComposer, new FakeDateTimeProvider());
-        var contractId = Guid.NewGuid();
-
-        var issueResult = await otpService.IssueOtpAsync(contractId, "HD-20261214-0002", "Trần Minh Anh", "minhanh@example.com");
-        Assert.True(issueResult.IsSuccess);
-        Assert.Equal(6, fakeComposer.LastOtpCode?.Length);
-
-        var cooldownResult = await otpService.IssueOtpAsync(contractId, "HD-20261214-0002", "Trần Minh Anh", "minhanh@example.com");
-        Assert.False(cooldownResult.IsSuccess);
-        Assert.Equal(ElectronicContractErrors.OtpCooldownActive.Code, cooldownResult.Error.Code);
-
-        for (var attempt = 1; attempt <= 4; attempt++)
-        {
-            var wrongAttempt = await otpService.VerifyOtpAsync(contractId, "000000");
-            Assert.False(wrongAttempt.IsSuccess);
-            Assert.Equal(ElectronicContractErrors.OtpInvalid.Code, wrongAttempt.Error.Code);
-        }
-
-        var fifthWrongAttempt = await otpService.VerifyOtpAsync(contractId, "000000");
-        Assert.False(fifthWrongAttempt.IsSuccess);
-        Assert.Equal(ElectronicContractErrors.OtpMaxAttemptsExceeded.Code, fifthWrongAttempt.Error.Code);
-
-        var afterLockout = await otpService.VerifyOtpAsync(contractId, fakeComposer.LastOtpCode!);
-        Assert.False(afterLockout.IsSuccess);
-        Assert.Equal(ElectronicContractErrors.OtpNotFoundOrExpired.Code, afterLockout.Error.Code);
-    }
-
-    [Fact]
-    public async Task OtpService_IsolatesPrimaryAndSecondarySigners_ForSameContract()
-    {
-        var cache = new MemoryDistributedCache(Microsoft.Extensions.Options.Options.Create(new MemoryDistributedCacheOptions()));
-        var fakeComposer = new CapturingOtpEmailComposer();
-        var otpService = new ContractOtpService(cache, fakeComposer, new FakeDateTimeProvider());
-        var contractId = Guid.NewGuid();
-
-        var primaryIssue = await otpService.IssueOtpAsync(
-            contractId, "CN-20261215-0002", "Bên Chuyển", "sender@example.com",
-            CancellationToken.None, ElectronicContractSignerRole.Primary, ElectronicContractDocumentType.Transfer);
-        var primaryOtp = fakeComposer.LastOtpCode!;
-
-        var secondaryIssue = await otpService.IssueOtpAsync(
-            contractId, "CN-20261215-0002", "Bên Nhận", "recipient@example.com",
-            CancellationToken.None, ElectronicContractSignerRole.Secondary, ElectronicContractDocumentType.Transfer);
-        var secondaryOtp = fakeComposer.LastOtpCode!;
-
-        Assert.True(primaryIssue.IsSuccess);
-        Assert.True(secondaryIssue.IsSuccess);
-
-        var wrongRoleVerify = await otpService.VerifyOtpAsync(
-            contractId, secondaryOtp == primaryOtp ? "000000" : secondaryOtp,
-            CancellationToken.None, ElectronicContractSignerRole.Primary);
-        Assert.False(wrongRoleVerify.IsSuccess);
-
-        Assert.True((await otpService.VerifyOtpAsync(contractId, primaryOtp, CancellationToken.None, ElectronicContractSignerRole.Primary)).IsSuccess);
-        Assert.True((await otpService.VerifyOtpAsync(contractId, secondaryOtp, CancellationToken.None, ElectronicContractSignerRole.Secondary)).IsSuccess);
-    }
-
-    [Fact]
     public async Task TransferDualSigning_ConcurrentRequests_SerializesCleanlyWithoutRaceCondition()
     {
         var options = CreateSigningOptions();
@@ -197,9 +135,6 @@ public sealed class ElectronicContractPdfAndSigningTests : IDisposable
         var pdfGenerator = new ElectronicContractPdfGenerator();
         var digitalSigner = new PdfDigitalSigner(options);
         var privateStorage = new PrivateContractStorage(options);
-        var cache = new MemoryDistributedCache(Microsoft.Extensions.Options.Options.Create(new MemoryDistributedCacheOptions()));
-        var emailComposer = new CapturingOtpEmailComposer();
-        var otpService = new ContractOtpService(cache, emailComposer, dateTimeProvider);
 
         var transferTicket = CreateTransferTicket(totalAmount: 200000m);
         var snapshot = BuildSampleTransferSnapshot(templateBuilder, transferTicket.TicketCode);
@@ -212,14 +147,6 @@ public sealed class ElectronicContractPdfAndSigningTests : IDisposable
             templateBuilder.SerializeSnapshot(snapshot), primaryToken.TokenHash, primaryToken.ExpiresAtUtc,
             transferTicket.TargetMemberId, "recipient@example.com", secondaryToken.TokenHash, secondaryToken.ExpiresAtUtc);
 
-        await otpService.IssueOtpAsync(contract.Id, contract.ContractNumber, snapshot.MemberFullName, contract.MemberEmail,
-            CancellationToken.None, ElectronicContractSignerRole.Primary, ElectronicContractDocumentType.Transfer);
-        var primaryOtp = emailComposer.LastOtpCode!;
-
-        await otpService.IssueOtpAsync(contract.Id, contract.ContractNumber, snapshot.SecondaryMemberFullName!, contract.SecondaryMemberEmail!,
-            CancellationToken.None, ElectronicContractSignerRole.Secondary, ElectronicContractDocumentType.Transfer);
-        var secondaryOtp = emailComposer.LastOtpCode!;
-
         var transferRepo = StubProxy<IContractTransferRepository>.Create((method, _) =>
             method.Name == nameof(IContractTransferRepository.GetByIdAsync)
                 ? Task.FromResult<MemberPackageTransferHistory?>(transferTicket)
@@ -231,7 +158,7 @@ public sealed class ElectronicContractPdfAndSigningTests : IDisposable
             new TransitionTransferTicketOnContractSignedHandler(transferRepo, null!, null!));
         var realtimeNotifier = new RecordingRealtimeNotifier();
         var serviceCollection = new ServiceCollection();
-        serviceCollection.AddScoped<IElectronicContractEmailComposer, CapturingOtpEmailComposer>();
+        serviceCollection.AddScoped<IElectronicContractEmailComposer, CapturingEmailComposer>();
         using var serviceProvider = serviceCollection.BuildServiceProvider();
 
         var notificationDispatcher = new ElectronicContractNotificationDispatcher(
@@ -244,12 +171,12 @@ public sealed class ElectronicContractPdfAndSigningTests : IDisposable
         var pdfSealingService = new ContractPdfSealingService(pdfGenerator, digitalSigner, privateStorage, dateTimeProvider);
         var signHandler = new SignElectronicContractCommandHandler(
             contractRepo, templateBuilder, tokenService, privateStorage, pdfSealingService,
-            otpService, lockProvider, notificationDispatcher, unitOfWork, dateTimeProvider);
+            lockProvider, notificationDispatcher, unitOfWork, dateTimeProvider);
 
         var dataUrlPng = $"data:image/png;base64,{TinyValidPngBase64}";
         var results = await Task.WhenAll(
-            signHandler.Handle(new SignElectronicContractCommand(primaryToken.RawToken, primaryOtp, dataUrlPng, true, "127.0.0.1", "PrimaryBrowser"), CancellationToken.None),
-            signHandler.Handle(new SignElectronicContractCommand(secondaryToken.RawToken, secondaryOtp, dataUrlPng, true, "127.0.0.2", "SecondaryBrowser"), CancellationToken.None));
+            signHandler.Handle(new SignElectronicContractCommand(primaryToken.RawToken, dataUrlPng, true, "127.0.0.1", "PrimaryBrowser"), CancellationToken.None),
+            signHandler.Handle(new SignElectronicContractCommand(secondaryToken.RawToken, dataUrlPng, true, "127.0.0.2", "SecondaryBrowser"), CancellationToken.None));
 
         Assert.All(results, result => Assert.True(result.IsSuccess));
         Assert.Equal(ElectronicContractStatus.Signed, contract.Status);
@@ -277,8 +204,6 @@ public sealed class ElectronicContractPdfAndSigningTests : IDisposable
         var digitalSigner = new PdfDigitalSigner(options);
         var privateStorage = new PrivateContractStorage(options);
         var cache = new MemoryDistributedCache(Microsoft.Extensions.Options.Options.Create(new MemoryDistributedCacheOptions()));
-        var emailComposer = new CapturingOtpEmailComposer();
-        var otpService = new ContractOtpService(cache, emailComposer, dateTimeProvider);
 
         var sourcePackage = MemberPackage.Create(
             Guid.NewGuid(), Guid.NewGuid(), 2000000m,
@@ -299,8 +224,9 @@ public sealed class ElectronicContractPdfAndSigningTests : IDisposable
 
         var contractRepo = new InMemoryElectronicContractRepository(contract);
 
+        var capturedSecondaryUrl = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var serviceCollection = new ServiceCollection();
-        serviceCollection.AddScoped<IElectronicContractEmailComposer, ThrowingPdfEmailComposer>();
+        serviceCollection.AddSingleton<IElectronicContractEmailComposer>(new CapturingInvitationThrowingPdfEmailComposer(capturedSecondaryUrl));
         using var serviceProvider = serviceCollection.BuildServiceProvider();
         var notificationDispatcher = new ElectronicContractNotificationDispatcher(
             serviceProvider.GetRequiredService<IServiceScopeFactory>(),
@@ -339,14 +265,10 @@ public sealed class ElectronicContractPdfAndSigningTests : IDisposable
         var pdfSealingService = new ContractPdfSealingService(pdfGenerator, digitalSigner, privateStorage, dateTimeProvider);
         var signHandler = new SignElectronicContractCommandHandler(
             contractRepo, templateBuilder, tokenService, privateStorage, pdfSealingService,
-            otpService, lockProvider, notificationDispatcher, unitOfWork, dateTimeProvider);
-
-        await otpService.IssueOtpAsync(contract.Id, contract.ContractNumber, frozenSnapshot.MemberFullName, contract.MemberEmail,
-            CancellationToken.None, ElectronicContractSignerRole.Primary, ElectronicContractDocumentType.Transfer);
-        var primaryOtp = emailComposer.LastOtpCode!;
+            lockProvider, notificationDispatcher, unitOfWork, dateTimeProvider);
 
         var firstSign = await signHandler.Handle(
-            new SignElectronicContractCommand(primaryToken.RawToken, primaryOtp, $"data:image/png;base64,{TinyValidPngBase64}", true, "127.0.0.1", "Primary"),
+            new SignElectronicContractCommand(primaryToken.RawToken, $"data:image/png;base64,{TinyValidPngBase64}", true, "127.0.0.1", "Primary"),
             CancellationToken.None);
         Assert.True(firstSign.IsSuccess);
         Assert.Equal(ElectronicContractStatus.PartiallySigned, contract.Status);
@@ -375,25 +297,25 @@ public sealed class ElectronicContractPdfAndSigningTests : IDisposable
             new SendSigningLinkCommand(transferTicket.Id, ElectronicContractDocumentType.Transfer, ElectronicContractSignerRole.Secondary),
             CancellationToken.None);
         Assert.True(resendSecondary.IsSuccess);
+        Assert.Null(resendSecondary.Value.SigningUrl);
+        Assert.Null(resendSecondary.Value.SecondarySigningUrl);
         Assert.Equal(ElectronicContractStatus.PartiallySigned, contract.Status);
         Assert.Equal(preservedPrimaryHash, contract.SigningTokenHash);
         Assert.Equal(preservedPrimarySignedAt, contract.PrimarySignedAtUtc);
         Assert.Equal(frozenSnapshotJson, contract.ContractSnapshotJson);
         Assert.NotEqual(initialSecondaryToken.TokenHash, contract.SecondarySigningTokenHash);
 
-        var newSecondaryToken = resendSecondary.Value.SecondarySigningUrl!.Split('/').Last();
-        await otpService.IssueOtpAsync(contract.Id, contract.ContractNumber, frozenSnapshot.SecondaryMemberFullName!, contract.SecondaryMemberEmail!,
-            CancellationToken.None, ElectronicContractSignerRole.Secondary, ElectronicContractDocumentType.Transfer);
-        var secondaryOtp = emailComposer.LastOtpCode!;
+        var emailedSecondaryUrl = await capturedSecondaryUrl.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var newSecondaryToken = emailedSecondaryUrl.Split('/').Last();
 
         var secondSign = await signHandler.Handle(
-            new SignElectronicContractCommand(newSecondaryToken, secondaryOtp, $"data:image/png;base64,{TinyValidPngBase64}", true, "127.0.0.2", "Secondary"),
+            new SignElectronicContractCommand(newSecondaryToken, $"data:image/png;base64,{TinyValidPngBase64}", true, "127.0.0.2", "Secondary"),
             CancellationToken.None);
 
         Assert.True(secondSign.IsSuccess);
         Assert.True(secondSign.Value.IsFullySigned);
         Assert.Equal(ElectronicContractStatus.Signed, contract.Status);
-        Assert.Equal(TransferTicketStatus.AutoApproved, transferTicket.Status);
+        Assert.Equal(TransferTicketStatus.Approved, transferTicket.Status);
         Assert.Equal(MemberPackageStatus.TransferredOut, sourcePackage.Status);
         Assert.Single(createdPackages);
         Assert.Equal(MemberPackageStatus.Active, createdPackages[0].Status);
@@ -463,30 +385,22 @@ public sealed class ElectronicContractPdfAndSigningTests : IDisposable
         public DateTime UtcNow { get; set; } = DateTime.UtcNow;
     }
 
-    private sealed class CapturingOtpEmailComposer : IElectronicContractEmailComposer
+    private sealed class CapturingEmailComposer : IElectronicContractEmailComposer
     {
-        public string? LastOtpCode { get; private set; }
-
         public Task<bool> SendSigningInvitationAsync(string memberEmail, string memberFullName, string contractNumber, string packageName, decimal finalTotalAmount, string signingUrl, DateTime expiresAtUtc, CancellationToken cancellationToken = default, string documentType = ElectronicContractDocumentType.Registration, string? signerRoleLabel = null) =>
             Task.FromResult(true);
-
-        public Task<bool> SendOtpEmailAsync(string memberEmail, string memberFullName, string contractNumber, string otpCode, DateTime expiresAtUtc, CancellationToken cancellationToken = default, string documentType = ElectronicContractDocumentType.Registration)
-        {
-            LastOtpCode = otpCode;
-            return Task.FromResult(true);
-        }
 
         public Task<bool> SendSignedContractPdfAsync(string memberEmail, string memberFullName, string contractNumber, string packageName, DateTime signedAtUtc, string documentHashSha256, string verifyUrl, byte[] signedPdfBytes, CancellationToken cancellationToken = default, string documentType = ElectronicContractDocumentType.Registration) =>
             Task.FromResult(true);
     }
 
-    private sealed class ThrowingPdfEmailComposer : IElectronicContractEmailComposer
+    private sealed class CapturingInvitationThrowingPdfEmailComposer(TaskCompletionSource<string> capturedUrl) : IElectronicContractEmailComposer
     {
-        public Task<bool> SendSigningInvitationAsync(string memberEmail, string memberFullName, string contractNumber, string packageName, decimal finalTotalAmount, string signingUrl, DateTime expiresAtUtc, CancellationToken cancellationToken = default, string documentType = ElectronicContractDocumentType.Registration, string? signerRoleLabel = null) =>
-            throw new InvalidOperationException("Simulated SMTP outage");
-
-        public Task<bool> SendOtpEmailAsync(string memberEmail, string memberFullName, string contractNumber, string otpCode, DateTime expiresAtUtc, CancellationToken cancellationToken = default, string documentType = ElectronicContractDocumentType.Registration) =>
-            Task.FromResult(true);
+        public Task<bool> SendSigningInvitationAsync(string memberEmail, string memberFullName, string contractNumber, string packageName, decimal finalTotalAmount, string signingUrl, DateTime expiresAtUtc, CancellationToken cancellationToken = default, string documentType = ElectronicContractDocumentType.Registration, string? signerRoleLabel = null)
+        {
+            capturedUrl.TrySetResult(signingUrl);
+            return Task.FromResult(true);
+        }
 
         public Task<bool> SendSignedContractPdfAsync(string memberEmail, string memberFullName, string contractNumber, string packageName, DateTime signedAtUtc, string documentHashSha256, string verifyUrl, byte[] signedPdfBytes, CancellationToken cancellationToken = default, string documentType = ElectronicContractDocumentType.Registration) =>
             throw new InvalidOperationException("Simulated SMTP failure after DB commit");

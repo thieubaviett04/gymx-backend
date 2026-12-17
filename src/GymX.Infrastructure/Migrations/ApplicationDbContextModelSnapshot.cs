@@ -1762,6 +1762,9 @@ namespace GymX.Infrastructure.Migrations
                     b.Property<Guid?>("ExpenseId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("InvoiceId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("LastModifiedBy")
                         .HasColumnType("text");
 
@@ -1774,8 +1777,18 @@ namespace GymX.Infrastructure.Migrations
                     b.Property<Guid>("MemberPackageId")
                         .HasColumnType("uuid");
 
+                    b.Property<decimal>("NetCollectableFee")
+                        .HasColumnType("numeric(12,2)");
+
                     b.Property<string>("Note")
                         .HasColumnType("text");
+
+                    b.Property<decimal>("PaidAmount")
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<string>("PaymentMethod")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
 
                     b.Property<string>("PreviousPackageStatus")
                         .IsRequired()
@@ -1829,6 +1842,8 @@ namespace GymX.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedDate");
+
+                    b.HasIndex("InvoiceId");
 
                     b.HasIndex("MemberId");
 

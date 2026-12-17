@@ -132,7 +132,7 @@ public sealed class SendSigningLinkCommandHandler(
             snapshot.FinalTotalAmount, generatedToken.SigningUrl, cancellationToken);
 
         return Result.Success(ElectronicContractSummaryDto.FromEntity(
-            targetContract, tokenService.BuildVerifyUrl(targetContract.ContractNumber), generatedToken.SigningUrl));
+            targetContract, tokenService.BuildVerifyUrl(targetContract.ContractNumber)));
     }
 
     private async Task<Result<ElectronicContractSummaryDto>> IssueTransferLinkAsync(
@@ -208,8 +208,7 @@ public sealed class SendSigningLinkCommandHandler(
                 secondaryToken?.SigningUrl, issuePrimary, issueSecondary, cancellationToken);
 
             return Result.Success(ElectronicContractSummaryDto.FromEntity(
-                targetContract, tokenService.BuildVerifyUrl(targetContract.ContractNumber),
-                primaryToken?.SigningUrl, secondaryToken?.SigningUrl));
+                targetContract, tokenService.BuildVerifyUrl(targetContract.ContractNumber)));
         }
         finally
         {

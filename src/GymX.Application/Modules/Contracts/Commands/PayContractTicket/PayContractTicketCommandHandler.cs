@@ -1,3 +1,4 @@
+using GymX.Application.Modules.ContractCancellations.Commands.PayCancellationTicket;
 using GymX.Application.Modules.ContractFreezes.Commands.PayFreezeTicket;
 using GymX.Application.Modules.ContractRenewals.Commands.PayRenewalTicket;
 using GymX.Application.Modules.Contracts.DTOs.Response;
@@ -27,6 +28,9 @@ public sealed class PayContractTicketCommandHandler(ISender sender)
                 cancellationToken),
             ContractTicketTypes.Transfer => sender.Send(
                 new PayTransferTicketCommand(command.TicketId, command.PaymentMethod, command.PaidAmount),
+                cancellationToken),
+            ContractTicketTypes.Cancellation => sender.Send(
+                new PayCancellationTicketCommand(command.TicketId, command.PaymentMethod, command.PaidAmount),
                 cancellationToken),
             _ => Task.FromResult(Result.Failure<TicketPaymentResultDto>(ContractTicketErrors.InvalidType))
         };

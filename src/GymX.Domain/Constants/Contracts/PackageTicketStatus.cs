@@ -34,6 +34,7 @@ public static class TransferTicketStatus
 
 public static class CancellationTicketStatus
 {
+    public const string PendingPayment = "PENDING_PAYMENT";
     public const string Active = "ACTIVE";
     public const string Revoked = "REVOKED";
     public const string Deleted = "DELETED";

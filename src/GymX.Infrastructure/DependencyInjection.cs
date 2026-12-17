@@ -94,7 +94,6 @@ namespace GymX.Infrastructure
             services.AddSingleton<IPdfDigitalSigner, PdfDigitalSigner>();
             services.AddScoped<IContractPdfSealingService, ContractPdfSealingService>();
             services.AddScoped<IElectronicContractEmailComposer, ElectronicContractEmailComposer>();
-            services.AddScoped<IContractOtpService, ContractOtpService>();
             services.AddSingleton<IContractLockProvider, ElectronicContractLockRegistry>();
             services.AddScoped<IContractResendCooldownStore, ElectronicContractResendCooldown>();
             services.AddScoped<IContractNotificationDispatcher, ElectronicContractNotificationDispatcher>();

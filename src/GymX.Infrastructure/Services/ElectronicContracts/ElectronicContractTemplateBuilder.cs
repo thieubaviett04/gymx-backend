@@ -185,7 +185,7 @@ public sealed class ElectronicContractTemplateBuilder(IOptions<DigitalSigningOpt
             new(
                 "ĐIỀU 6. BỒI THƯỜNG THIỆT HẠI VÀ HIỆU LỰC HỢP ĐỒNG",
                 "a) Bồi thường thiệt hại: Bên B có trách nhiệm bồi thường chi phí sửa chữa hoặc giá trị thực tế nếu làm hư hỏng trang thiết bị, tài sản của phòng tập do cố ý hoặc sử dụng sai mục đích. Bên A chịu trách nhiệm bồi thường thiệt hại thực tế nếu sự cố phát sinh do lỗi chủ quan trong công tác bảo trì thiết bị.\n" +
-                "b) Giá trị pháp lý của Hợp đồng điện tử: Hợp đồng được giao kết dưới dạng thông điệp dữ liệu điện tử theo Luật Giao dịch điện tử số 20/2023/QH15, có giá trị pháp lý như bản giấy. Bên B xác nhận giao kết thông qua mã OTP gửi về Email cá nhân và chữ ký điện tử; Bên A xác nhận và niêm phong toàn vẹn tài liệu bằng chữ ký số tổ chức.\n" +
+                "b) Giá trị pháp lý của Hợp đồng điện tử: Hợp đồng được giao kết dưới dạng thông điệp dữ liệu điện tử theo Luật Giao dịch điện tử số 20/2023/QH15, có giá trị pháp lý như bản giấy. Bên B xác nhận giao kết thông qua liên kết bảo mật gửi về Email cá nhân và chữ ký điện tử; Bên A xác nhận và niêm phong toàn vẹn tài liệu bằng chữ ký số tổ chức.\n" +
                 "c) Lưu trữ và đối chứng: Ngay sau khi hoàn tất ký kết, bản PDF chính thức đã được ký số sẽ được gửi tự động về địa chỉ Email của Bên B để hai bên lưu trữ và đối chiếu khi cần thiết.")
         ];
     }
