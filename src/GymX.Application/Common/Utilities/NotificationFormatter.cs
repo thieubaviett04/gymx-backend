@@ -34,7 +34,7 @@ public static partial class NotificationFormatter
         {
             "ADMIN" => "Quản trị viên",
             "RECEPTIONIST" => "Lễ tân",
-            "TRAINER" or "PT" => "HLV (PT)",
+            "TRAINER" or "PT" => "Huấn luyện viên",
             "MEMBER" => "Hội viên",
             "ALL" => "Tất cả vai trò",
             _ => roleOrPosition.Trim()
@@ -70,6 +70,9 @@ public static partial class NotificationFormatter
             "UTILITIES" => "Điện nước & Tiện ích",
             "MAINTENANCE" => "Bảo trì thiết bị",
             "EQUIPMENT" => "Mua sắm thiết bị",
+            "SUPPLIES" => "Vật tư tiêu hao",
+            "MARKETING" => "Marketing & Quảng cáo",
+            "SALARY" => "Chi lương nhân sự",
             "OTHER" => "Chi phí khác",
             _ => category.Trim()
         };
@@ -127,7 +130,7 @@ public static partial class NotificationFormatter
 
     public static string FormatActivityContent(string? actorPrefix, string actionDescription)
     {
-        var cleanAction = NormalizeText(actionDescription).TrimEnd('.', '!', '?');
+        var cleanAction = CompactContent(actionDescription).TrimEnd('.', '!', '?');
         if (string.IsNullOrEmpty(cleanAction))
         {
             return string.Empty;
@@ -146,7 +149,48 @@ public static partial class NotificationFormatter
             sentence = $"{cleanActor} {normalizedPredicate}";
         }
 
-        return $"{sentence}.";
+        return $"{CompactContent(sentence).TrimEnd('.', '!', '?')}.";
+    }
+
+    public static string CompactContent(string? value, int maxLength = 160)
+    {
+        var text = NormalizeText(value);
+        if (string.IsNullOrEmpty(text))
+        {
+            return string.Empty;
+        }
+
+        text = LeadingActorRoleParensRegex().Replace(text, "$1");
+        text = DuplicateSystemPrefixRegex().Replace(text, "Hệ thống");
+        text = CodeParensRegex().Replace(text, string.Empty);
+        text = ReasonParensRegex().Replace(text, " — lý do: $1");
+        text = FineParensRegex().Replace(text, " — phạt $1");
+        text = WaitingParensRegex().Replace(text, ", chờ $1");
+        text = DateRangeParensRegex().Replace(text, " từ $1 đến $2");
+
+        text = GenericParensRegex().Replace(text, m =>
+        {
+            var inner = NormalizeText(m.Groups[1].Value);
+            return string.IsNullOrEmpty(inner) ? string.Empty : $", {inner}";
+        });
+
+        text = RedundantTicketCodeRegex().Replace(text, "$1 ");
+        text = MultiPunctuationRegex().Replace(text, "$1");
+        text = SpaceBeforePunctuationRegex().Replace(text, "$1");
+        text = NormalizeText(text);
+
+        if (text.Length > maxLength)
+        {
+            var cut = text[..(maxLength - 1)].TrimEnd();
+            var lastSpace = cut.LastIndexOf(' ');
+            if (lastSpace > maxLength / 2)
+            {
+                cut = cut[..lastSpace].TrimEnd(',', ';', '-', '—', ':');
+            }
+            text = $"{cut}…";
+        }
+
+        return text;
     }
 
     private static string UppercaseFirst(string text)
@@ -170,4 +214,37 @@ public static partial class NotificationFormatter
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex WhitespaceRegex();
+
+    [GeneratedRegex(@"^[^()]{1,60}\s*\((Quản trị viên|Lễ tân|Huấn luyện viên|Hội viên|Nhân sự)\)", RegexOptions.IgnoreCase)]
+    private static partial Regex LeadingActorRoleParensRegex();
+
+    [GeneratedRegex(@"^Hệ thống\s+hệ thống\b", RegexOptions.IgnoreCase)]
+    private static partial Regex DuplicateSystemPrefixRegex();
+
+    [GeneratedRegex(@"\s*\((?:(?:HĐ|HD|INV|GH|BL|CN|HUY|NV|HV|TV|PT|GYM|POS|VP|HVVP|Mã\s*GD)[A-Za-z0-9\-:\s]*|[A-Z0-9]{2,8}(?:-[A-Z0-9]+)*)\)", RegexOptions.IgnoreCase)]
+    private static partial Regex CodeParensRegex();
+
+    [GeneratedRegex(@"\s*\(\s*Lý do:\s*([^)]+?)\s*\)", RegexOptions.IgnoreCase)]
+    private static partial Regex ReasonParensRegex();
+
+    [GeneratedRegex(@"\s*\(\s*Phạt\s+([^)]+?)\s*\)", RegexOptions.IgnoreCase)]
+    private static partial Regex FineParensRegex();
+
+    [GeneratedRegex(@"\s*\(\s*Chờ\s+([^)]+?)\s*\)", RegexOptions.IgnoreCase)]
+    private static partial Regex WaitingParensRegex();
+
+    [GeneratedRegex(@"\s*\(\s*(\d{2}/\d{2}/\d{4})\s*-\s*(\d{2}/\d{2}/\d{4})\s*\)")]
+    private static partial Regex DateRangeParensRegex();
+
+    [GeneratedRegex(@"\s*\(([^()]+)\)")]
+    private static partial Regex GenericParensRegex();
+
+    [GeneratedRegex(@"\b(phiếu\s+(?:gia hạn|bảo lưu|chuyển nhượng|sang nhượng|hủy(?:\s+hợp đồng)?)|hợp đồng|hóa đơn(?:\s+thu|\s+thanh toán)?|phiếu\s+(?:thu|chi)|biên bản(?:\s+vi phạm)?|vé(?:\s+ngày)?)\s+(?:GH|BL|CN|HUY|HD|INV|PC|PT|VP|HVVP|POS|VN|TK)-[A-Za-z0-9\-]+(?:\s*-\s*)?", RegexOptions.IgnoreCase)]
+    private static partial Regex RedundantTicketCodeRegex();
+
+    [GeneratedRegex(@"([,;])\s*[,;]+")]
+    private static partial Regex MultiPunctuationRegex();
+
+    [GeneratedRegex(@"\s+([.,;!?])")]
+    private static partial Regex SpaceBeforePunctuationRegex();
 }

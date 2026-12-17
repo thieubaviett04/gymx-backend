@@ -170,9 +170,9 @@ public class MemberPackageTransferHistory : EntityAuditBase
 
     public string BuildInvoiceDescription() =>
         TrainerUpgradeFee > 0m && TransferFee > 0m
-            ? $"Phí sang nhượng & chênh lệch nâng PT - Phiếu {TicketCode}"
+            ? $"Phí sang nhượng & chênh lệch nâng hạng huấn luyện viên - Phiếu {TicketCode}"
             : TrainerUpgradeFee > 0m
-                ? $"Phụ thu chênh lệch nâng PT - Phiếu {TicketCode}"
+                ? $"Phụ thu chênh lệch nâng hạng huấn luyện viên - Phiếu {TicketCode}"
                 : $"Phí sang nhượng hợp đồng - Phiếu {TicketCode}";
 
     public void AttachTargetPackage(Guid targetMemberPackageId)

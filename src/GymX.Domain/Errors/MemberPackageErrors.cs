@@ -17,7 +17,7 @@ public static class MemberPackageErrors
         Error.Conflict("MemberPackage.NotSuspended", "Gói tập không ở trạng thái bảo lưu.");
 
     public static readonly Error TrainerRequired =
-        Error.Validation("MemberPackage.TrainerRequired", "Vui lòng chọn huấn luyện viên (PT) cho gói tập PT.");
+        Error.Validation("MemberPackage.TrainerRequired", "Vui lòng chọn huấn luyện viên cho gói tập PT.");
 
     public static readonly Error InvalidStartDate =
         Error.Validation("MemberPackage.InvalidStartDate", "Ngày bắt đầu phải từ ngày hiện tại trở đi.");

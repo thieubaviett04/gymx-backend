@@ -127,7 +127,7 @@ public sealed class CreateConsultationRequestCommandHandler(
         var interestSuffix = !string.IsNullOrWhiteSpace(detail.InterestedPackageName)
             ? $" quan tâm gói \"{detail.InterestedPackageName}\""
             : !string.IsNullOrWhiteSpace(detail.InterestedTrainerName)
-            ? $" quan tâm HLV {detail.InterestedTrainerName}"
+            ? $" quan tâm huấn luyện viên {detail.InterestedTrainerName}"
             : string.Empty;
 
         var appointmentSuffix = detail.AppointmentAt.HasValue

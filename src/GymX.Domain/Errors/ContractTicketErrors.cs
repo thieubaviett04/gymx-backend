@@ -135,6 +135,6 @@ public static class ContractTicketErrors
         Error.Conflict(
             "MemberPackage.DuplicateTargetPackage",
             isPtPackage
-                ? $"Hội viên nhận đang có hợp đồng cùng gói PT với cùng HLV còn hiệu lực đến {overlapEndDate:dd/MM/yyyy}. Vui lòng chọn nối tiếp hợp đồng hoặc đổi HLV phụ trách."
+                ? $"Hội viên nhận đang có hợp đồng cùng gói PT với cùng huấn luyện viên còn hiệu lực đến {overlapEndDate:dd/MM/yyyy}. Vui lòng chọn nối tiếp hợp đồng hoặc đổi huấn luyện viên phụ trách."
                 : $"Hội viên nhận đang có hợp đồng cùng gói còn hiệu lực đến {overlapEndDate:dd/MM/yyyy}. Vui lòng chọn nối tiếp hợp đồng.");
 }

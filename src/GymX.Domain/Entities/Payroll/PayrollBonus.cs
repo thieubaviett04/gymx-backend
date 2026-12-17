@@ -21,26 +21,27 @@ public class PayrollBonus : EntityAuditBase
         int year,
         string bonusType,
         decimal amount,
-        string reason,
         Guid? payrollPeriodId = null)
     {
+        var normalizedType = PayrollBonusTypes.Normalize(bonusType);
         return new PayrollBonus
         {
             EmployeeId = employeeId,
             Month = month,
             Year = year,
-            BonusType = string.IsNullOrWhiteSpace(bonusType) ? PayrollBonusTypes.Kpi : bonusType.Trim().ToUpperInvariant(),
+            BonusType = normalizedType,
             Amount = amount < 0 ? 0 : amount,
-            Reason = reason?.Trim() ?? string.Empty,
+            Reason = PayrollBonusTypes.GetDefaultReason(normalizedType),
             PayrollPeriodId = payrollPeriodId
         };
     }
 
-    public void Update(decimal amount, string reason, string bonusType)
+    public void Update(decimal amount, string bonusType)
     {
+        var normalizedType = PayrollBonusTypes.Normalize(bonusType);
         Amount = amount < 0 ? 0 : amount;
-        Reason = reason?.Trim() ?? string.Empty;
-        BonusType = string.IsNullOrWhiteSpace(bonusType) ? PayrollBonusTypes.Kpi : bonusType.Trim().ToUpperInvariant();
+        BonusType = normalizedType;
+        Reason = PayrollBonusTypes.GetDefaultReason(normalizedType);
     }
 
     public void AssignPayrollPeriod(Guid payrollPeriodId)

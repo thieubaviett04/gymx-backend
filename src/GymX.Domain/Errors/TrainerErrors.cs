@@ -5,7 +5,7 @@ namespace GymX.Domain.Errors;
 public static class TrainerErrors
 {
     public static readonly Error NotFound =
-        Error.NotFound("Trainer.NotFound", "Không tìm thấy thông tin huấn luyện viên (PT).");
+        Error.NotFound("Trainer.NotFound", "Không tìm thấy thông tin huấn luyện viên.");
 
     public static readonly Error ContractNotFound =
         Error.NotFound("Trainer.ContractNotFound", "Không tìm thấy hợp đồng PT được phân công.");

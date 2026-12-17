@@ -29,7 +29,7 @@ public static class AiConsultationDefaults
     [
         "Bảng giá các gói tập?",
         "Người mới nên chọn gói nào?",
-        "HLV nào có chứng chỉ?",
+        "Huấn luyện viên nào có chứng chỉ?",
         "Đặt lịch ghé phòng tập"
     ];
 

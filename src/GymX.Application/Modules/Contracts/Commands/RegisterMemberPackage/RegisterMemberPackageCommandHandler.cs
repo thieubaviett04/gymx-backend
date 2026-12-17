@@ -178,7 +178,7 @@ public sealed class RegisterMemberPackageCommandHandler(
 
         await notificationService.NotifyActivityAsync(
             "Khởi tạo hợp đồng chờ ký điện tử",
-            $"đã tạo hợp đồng {memberPackage.ContractNumber ?? package.PackageCode} ({NotificationFormatter.PackageLabel(package.Name)}) và gửi Email mời hội viên ký điện tử.",
+            $"đã tạo hợp đồng {NotificationFormatter.PackageLabel(package.Name)} và gửi email mời hội viên ký điện tử.",
             NotificationType.Document,
             additionalRecipientUserIds: [member.UserId],
             cancellationToken: cancellationToken);

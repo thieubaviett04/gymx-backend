@@ -7,5 +7,4 @@ namespace GymX.Application.Modules.PayrollBonuses.Commands.UpdatePayrollBonus;
 public sealed record UpdatePayrollBonusCommand(
     Guid Id,
     decimal Amount,
-    string Reason,
     string BonusType) : IRequest<Result<PayrollBonusDto>>;

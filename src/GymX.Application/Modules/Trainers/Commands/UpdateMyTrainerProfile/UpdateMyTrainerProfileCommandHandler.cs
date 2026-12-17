@@ -62,8 +62,8 @@ public class UpdateMyTrainerProfileCommandHandler(
         }
 
         await notificationService.NotifyActivityAsync(
-            "Hồ sơ HLV được cập nhật",
-            $"đã cập nhật thông tin chuyên môn HLV ({employee.EmployeeCode}).",
+            "Hồ sơ huấn luyện viên được cập nhật",
+            $"đã cập nhật thông tin chuyên môn huấn luyện viên ({employee.EmployeeCode}).",
             GymX.Domain.Constants.NotificationType.System,
             cancellationToken: cancellationToken);
 

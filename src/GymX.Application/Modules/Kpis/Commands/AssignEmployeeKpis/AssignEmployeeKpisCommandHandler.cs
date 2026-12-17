@@ -94,7 +94,7 @@ public sealed class AssignEmployeeKpisCommandHandler(
                         var user = await userRepository.GetByIdAsync(emp.UserId);
                         if (user != null && !string.IsNullOrWhiteSpace(user.Email))
                         {
-                            var emailSubject = $"[GymFitness] Thông báo Giao chỉ tiêu KPI Tháng {command.Month}/{command.Year}";
+                            var emailSubject = $"[GymX] Chỉ tiêu KPI tháng {command.Month}/{command.Year}";
                             var emailHtml = EmailTemplates.BuildKpiAssignmentEmail(
                                 user.FullName,
                                 command.Month,
