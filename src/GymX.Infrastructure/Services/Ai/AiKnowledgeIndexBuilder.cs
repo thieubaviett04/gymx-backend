@@ -106,7 +106,7 @@ public sealed class AiKnowledgeIndexBuilder(
         }
 
         catalogBuilder.AppendLine();
-        catalogBuilder.AppendLine("DANH SÁCH HUẤN LUYỆN VIÊN (TrainerId -> Tên | Chuyên môn | Kinh nghiệm | Chứng chỉ):");
+        catalogBuilder.AppendLine("DANH SÁCH HUẤN LUYỆN VIÊN (TrainerId | Tên | Chuyên môn | Kinh nghiệm | Đơn giá/buổi | Chứng chỉ):");
         var trainerOverviewLines = new List<string>();
 
         foreach (var trainer in trainers)
@@ -116,6 +116,9 @@ public sealed class AiKnowledgeIndexBuilder(
                 ? "Huấn luyện viên cá nhân"
                 : trainer.SpecializationName;
             var expYears = trainer.ExperienceYears > 0 ? trainer.ExperienceYears : 1;
+            var sessionPriceLabel = trainer.PricePerSession > 0m
+                ? string.Format(CultureInfo.GetCultureInfo("vi-VN"), "{0:N0} đ/buổi", trainer.PricePerSession)
+                : "Đang cập nhật";
             var certs = trainer.VerifiedDocuments.Count > 0
                 ? string.Join(", ", trainer.VerifiedDocuments.Select(doc => doc.DocumentName))
                 : "Đang cập nhật";
@@ -125,10 +128,10 @@ public sealed class AiKnowledgeIndexBuilder(
                 $"trainer:{trainer.Id}",
                 "TRAINER",
                 trainerName,
-                $"Chuyên môn: {specialization}. Kinh nghiệm: {expYears} năm. Chứng chỉ xác minh: {certs}.{bio}"));
+                $"Chuyên môn: {specialization}. Kinh nghiệm: {expYears} năm. Đơn giá buổi PT: {sessionPriceLabel}. Chứng chỉ xác minh: {certs}.{bio}"));
 
-            trainerOverviewLines.Add($"- {trainerName} ({specialization}, {expYears} năm kinh nghiệm) - Chứng chỉ: {certs}");
-            catalogBuilder.AppendLine($"- {trainer.Id} | {trainerName} | {specialization} | {expYears} năm | {certs}");
+            trainerOverviewLines.Add($"- {trainerName} — {specialization}, {expYears} năm kinh nghiệm, {sessionPriceLabel}, Chứng chỉ: {certs}");
+            catalogBuilder.AppendLine($"- {trainer.Id} | {trainerName} | {specialization} | {expYears} năm | {sessionPriceLabel} | {certs}");
         }
 
         chunks.Add(new AiKnowledgeChunk(
@@ -228,13 +231,13 @@ public sealed class AiKnowledgeIndexBuilder(
         new AiKnowledgeChunk(
             "static:onboarding-o2o",
             "ONBOARDING",
-            "Quy trình đăng ký gói tập, hợp đồng điện tử, thanh toán VietQR và FaceID",
-            "Quy trình đăng ký tại GymX gồm 4 bước: 1) Giữ chỗ hoặc đặt lịch tư vấn trực tuyến trên website hoặc chatbot để chuyển về quầy lễ tân. 2) Tư vấn thể trạng, chọn gói và xác nhận hợp đồng điện tử minh bạch tại quầy, lưu trữ trên hệ thống. 3) Thanh toán tiền mặt hoặc quét mã VietQR động qua cổng PayOS hiển thị trên màn hình phụ tại quầy, gói kích hoạt tự động ngay khi thanh toán thành công. 4) Chụp khuôn mặt FaceID tại quầy để check-in ra vào tự động không cần thẻ từ."),
+            "Quy trình đăng ký gói tập, hợp đồng điện tử X.509, thanh toán VietQR và FaceID",
+            "Quy trình đăng ký tại GymX gồm 4 bước: 1) Đặt lịch tư vấn trực tuyến trên website hoặc qua Trợ lý AI để chuyển về quầy lễ tân. 2) Tư vấn thể trạng, chọn gói tại quầy và ký hợp đồng điện tử qua liên kết bảo mật gửi riêng tới Email cá nhân, sau đó hệ thống tự động đóng dấu chữ ký số X.509 và gửi bản PDF lưu trữ kèm mã kiểm chứng SHA-256. 3) Thanh toán tiền mặt hoặc quét mã VietQR động qua cổng PayOS hiển thị trên màn hình phụ tại quầy, gói kích hoạt tự động ngay khi thanh toán thành công. 4) Chụp khuôn mặt FaceID tại quầy để check-in ra vào tự động không cần thẻ từ."),
         new AiKnowledgeChunk(
             "static:lifecycle-policies",
             "POLICY",
             "Chính sách thời hạn gói, vé ngày, bảo lưu, gia hạn, chuyển nhượng và hoàn hủy",
-            "Gói theo kỳ hạn tính theo số tháng hoặc ngày với quy chuẩn 1 tháng bằng 30 ngày, không giới hạn số lượt check-in trong ngày khi gói đang hiệu lực; có bán vé lẻ theo ngày tại quầy lễ tân. Hội viên đang dùng gói cũ được bảo toàn quyền lợi và mức giá đến hết hợp đồng nếu phòng tập đổi bảng giá hoặc ngừng bán gói. Hỗ trợ bảo lưu gói đang hiệu lực khi bận công tác, chấn thương hoặc việc cá nhân, gia hạn và chuyển nhượng gói sang hội viên khác có lập phiếu minh bạch tại quầy. Gói tập và vé ngày đã kích hoạt, thanh toán không hoàn tiền mặt trừ trường hợp lỗi vận hành hoặc được duyệt theo quy định."),
+            "Gói theo kỳ hạn tính theo số tháng hoặc ngày với quy chuẩn 1 tháng bằng 30 ngày, không giới hạn số lượt check-in trong ngày khi gói đang hiệu lực; có bán vé lẻ theo ngày tại quầy lễ tân. Hội viên đang dùng gói cũ được bảo toàn quyền lợi và mức giá đến hết hợp đồng nếu phòng tập đổi bảng giá hoặc ngừng bán gói. Hỗ trợ bảo lưu tạm dừng gói đang hiệu lực; hỗ trợ gia hạn có ký phụ lục điện tử X.509 (riêng gói PT gia hạn theo số buổi nhân đơn giá buổi của HLV và thời hạn tự động tính theo tỷ lệ gói gốc); hỗ trợ chuyển nhượng gói đang hiệu lực có ký biên bản điện tử 2 bên qua Email giữa Bên chuyển nhượng và Bên nhận chuyển nhượng rồi GymX đóng dấu X.509, giá trị còn lại do 2 bên tự thỏa thuận còn phí thủ tục nộp cho phòng tập. Khi hủy hợp đồng, phòng tập xử lý minh bạch theo thực tế đã sử dụng, phí hủy và hoàn tiền nếu đủ điều kiện theo quy định tại quầy."),
         new AiKnowledgeChunk(
             "static:gym-rules-safety",
             "GYM_RULES",

@@ -341,7 +341,7 @@ public class AiConsultationEvalSuiteTests
                 RequestCode = "TV-20261213-0001",
                 FullName = toolCall.Arguments.TryGetValue("fullName", out var nameVal) ? nameVal?.ToString() ?? string.Empty : string.Empty,
                 PhoneNumber = toolCall.Arguments.TryGetValue("phoneNumber", out var phoneVal) ? phoneVal?.ToString() ?? string.Empty : string.Empty,
-                Status = ConsultationStatus.New,
+                Status = ConsultationStatus.Pending,
                 CreatedDate = DateTime.UtcNow
             };
             return new AiToolExecutionResult(true, new { success = true, requestCode = dto.RequestCode }, dto);
