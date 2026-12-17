@@ -18,10 +18,10 @@ public static class AiConsultationDefaults
     public const int SessionBookingMinutes = 30;
 
     public const string BookedSessionKeyPrefix = "gymx:ai:booked:";
-    public const string FaqCacheKeyPrefix = "gymx:ai:faq:v8:";
+    public const string FaqCacheKeyPrefix = "gymx:ai:faq:v11:";
     public const string RateLimitMinutePrefix = "gymx:ai:rl:m:";
     public const string RateLimitDayPrefix = "gymx:ai:rl:d:";
-    public const string RagCatalogCacheKey = "gymx:ai:rag:catalog:v7";
+    public const string RagCatalogCacheKey = "gymx:ai:rag:catalog:v10";
     public const string EmbeddingCacheKeyPrefix = "gymx:ai:emb:v1:";
     public const string TraceListKey = "gymx:ai:traces:v1";
 

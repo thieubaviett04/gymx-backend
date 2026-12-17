@@ -12,6 +12,8 @@ public class ConsultationRequestDto
     public Guid? InterestedTrainerId { get; set; }
     public string? InterestedTrainerName { get; set; }
     public string PreferredTimeSlot { get; set; } = string.Empty;
+    public DateTime? AppointmentAt { get; set; }
+    public string Source { get; set; } = string.Empty;
     public string? Note { get; set; }
     public string Status { get; set; } = string.Empty;
     public Guid? HandledByEmployeeId { get; set; }
@@ -19,6 +21,7 @@ public class ConsultationRequestDto
     public DateTime? HandledAt { get; set; }
     public string? StaffNote { get; set; }
     public DateTime CreatedDate { get; set; }
+    public bool EmailNotificationSent { get; set; }
 }
 
 public class ConsultationPagedResponseDto
@@ -30,7 +33,7 @@ public class ConsultationPagedResponseDto
     public int TotalPages { get; set; }
     public bool HasPreviousPage { get; set; }
     public bool HasNextPage { get; set; }
-    public int NewCount { get; set; }
-    public int ContactedCount { get; set; }
-    public int ConvertedCount { get; set; }
+    public int PendingCount { get; set; }
+    public int ConfirmedCount { get; set; }
+    public int RejectedCount { get; set; }
 }

@@ -1170,6 +1170,9 @@ namespace GymX.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("AppointmentAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("CreatedBy")
                         .HasColumnType("text");
 
@@ -1240,6 +1243,13 @@ namespace GymX.Infrastructure.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasDefaultValue("WEBSITE");
+
                     b.Property<string>("StaffNote")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
@@ -1251,6 +1261,8 @@ namespace GymX.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AppointmentAt");
+
                     b.HasIndex("CreatedDate");
 
                     b.HasIndex("PhoneNumber");
@@ -1258,6 +1270,8 @@ namespace GymX.Infrastructure.Migrations
                     b.HasIndex("RequestCode")
                         .IsUnique()
                         .HasFilter("\"IsDeleted\" = false");
+
+                    b.HasIndex("Source");
 
                     b.HasIndex("Status");
 

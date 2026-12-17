@@ -1,6 +1,7 @@
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.ConsultationRequests.Commands.CreateConsultationRequest;
+using GymX.Application.Modules.ConsultationRequests.Commands.DeleteConsultationRequest;
 using GymX.Application.Modules.ConsultationRequests.Commands.UpdateConsultationStatus;
 using GymX.Application.Modules.ConsultationRequests.DTOs.Response;
 using GymX.Application.Modules.Notifications.DTOs;
@@ -44,7 +45,8 @@ public class ConsultationRequestTests
         Assert.Equal("0912345678", result.Value.PhoneNumber);
         Assert.Equal("Gói PT 12 Buổi", result.Value.InterestedPackageName);
         Assert.Equal("Nguyễn Hoàng Nam", result.Value.InterestedTrainerName);
-        Assert.Equal(ConsultationStatus.New, result.Value.Status);
+        Assert.Equal(ConsultationStatus.Pending, result.Value.Status);
+        Assert.Equal(ConsultationSource.Website, result.Value.Source);
         Assert.Equal(ConsultationTimeSlot.Evening, result.Value.PreferredTimeSlot);
         Assert.Equal(1, unitOfWork.SaveCount);
         Assert.Contains(RoleCode.Receptionist, notificationService.SentRoles);
@@ -70,10 +72,13 @@ public class ConsultationRequestTests
                 null,
                 null,
                 "FLEXIBLE",
-                "[Trợ lý AI] Quan tâm gói 3 tháng"),
+                "Quan tâm gói 3 tháng",
+                null,
+                ConsultationSource.AiAssistant),
             CancellationToken.None);
 
         Assert.True(result.IsSuccess);
+        Assert.Equal(ConsultationSource.AiAssistant, result.Value.Source);
         Assert.Contains(RoleCode.Receptionist, notificationService.SentRoles);
         Assert.Contains(RoleCode.Admin, notificationService.SentRoles);
     }
@@ -106,6 +111,62 @@ public class ConsultationRequestTests
     }
 
     [Fact]
+    public async Task CreateConsultation_ShouldFail_WhenAppointmentOutsideOpeningHours()
+    {
+        var repository = new FakeConsultationRequestRepository();
+        var notificationService = new FakeNotificationService();
+        var unitOfWork = new FakeUnitOfWork();
+        var handler = new CreateConsultationRequestCommandHandler(repository, notificationService, unitOfWork);
+
+        var tomorrowVn = DateTime.UtcNow.AddHours(7).Date.AddDays(1);
+        var tooLateUtc = DateTime.SpecifyKind(tomorrowVn.AddHours(23).AddHours(-7), DateTimeKind.Utc);
+
+        var result = await handler.Handle(
+            new CreateConsultationRequestCommand(
+                "Trần Minh Anh",
+                "0912345678",
+                null,
+                null,
+                null,
+                null,
+                null,
+                tooLateUtc),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ConsultationErrors.AppointmentOutsideWorkingHours.Code, result.Error.Code);
+        Assert.Equal(0, unitOfWork.SaveCount);
+    }
+
+    [Fact]
+    public async Task CreateConsultation_ShouldDeriveTimeSlot_WhenValidAppointmentAtProvided()
+    {
+        var repository = new FakeConsultationRequestRepository();
+        var notificationService = new FakeNotificationService();
+        var unitOfWork = new FakeUnitOfWork();
+        var handler = new CreateConsultationRequestCommandHandler(repository, notificationService, unitOfWork);
+
+        var tomorrowVn = DateTime.UtcNow.AddHours(7).Date.AddDays(1);
+        var eveningAppointmentUtc = DateTime.SpecifyKind(tomorrowVn.AddHours(18).AddHours(-7), DateTimeKind.Utc);
+
+        var result = await handler.Handle(
+            new CreateConsultationRequestCommand(
+                "Trần Minh Anh",
+                "0912345678",
+                null,
+                null,
+                null,
+                null,
+                null,
+                eveningAppointmentUtc),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(eveningAppointmentUtc, result.Value.AppointmentAt);
+        Assert.Equal(ConsultationTimeSlot.Evening, result.Value.PreferredTimeSlot);
+    }
+
+    [Fact]
     public async Task UpdateConsultationStatus_ShouldUpdateHandlerAndNote()
     {
         var existing = ConsultationRequest.Create(
@@ -118,26 +179,140 @@ public class ConsultationRequestTests
             null,
             null,
             ConsultationTimeSlot.Morning,
+            DateTime.UtcNow.AddDays(1),
             "Tư vấn gói tập gym cơ bản");
 
         var repository = new FakeConsultationRequestRepository();
         repository.Stored[existing.Id] = existing;
+        var emailService = new FakeConsultationEmailNotificationService();
         var unitOfWork = new FakeUnitOfWork();
-        var handler = new UpdateConsultationStatusCommandHandler(repository, unitOfWork);
+        var handler = new UpdateConsultationStatusCommandHandler(repository, emailService, unitOfWork);
 
         var result = await handler.Handle(
             new UpdateConsultationStatusCommand(
                 existing.Id,
-                ConsultationStatus.Contacted,
+                ConsultationStatus.Confirmed,
                 "Đã gọi hẹn 18h ghé quầy",
                 Guid.NewGuid()),
             CancellationToken.None);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(ConsultationStatus.Contacted, result.Value.Status);
+        Assert.Equal(ConsultationStatus.Confirmed, result.Value.Status);
         Assert.Equal("Lễ tân Demo", result.Value.HandledByName);
         Assert.Equal("Đã gọi hẹn 18h ghé quầy", result.Value.StaffNote);
+        Assert.False(result.Value.EmailNotificationSent);
+        Assert.Equal(0, emailService.SentCount);
         Assert.Equal(1, unitOfWork.SaveCount);
+    }
+
+    [Fact]
+    public async Task UpdateConsultationStatus_ShouldSendEmail_WhenCustomerProvidedEmail()
+    {
+        var existing = ConsultationRequest.Create(
+            "TV-20261212-0002",
+            "Nguyễn Minh Khôi",
+            "0987654321",
+            "khoi@example.com",
+            null,
+            null,
+            null,
+            null,
+            ConsultationTimeSlot.Evening,
+            DateTime.UtcNow.AddDays(1),
+            "Muốn tư vấn gói PT");
+
+        var repository = new FakeConsultationRequestRepository();
+        repository.Stored[existing.Id] = existing;
+        var emailService = new FakeConsultationEmailNotificationService();
+        var unitOfWork = new FakeUnitOfWork();
+        var handler = new UpdateConsultationStatusCommandHandler(repository, emailService, unitOfWork);
+
+        var result = await handler.Handle(
+            new UpdateConsultationStatusCommand(
+                existing.Id,
+                ConsultationStatus.Confirmed,
+                null,
+                Guid.NewGuid()),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.True(result.Value.EmailNotificationSent);
+        Assert.Equal(1, emailService.SentCount);
+        Assert.Equal("khoi@example.com", emailService.LastRecipientEmail);
+    }
+
+    [Fact]
+    public async Task DeleteConsultation_ShouldSucceed_WhenRejected()
+    {
+        var existing = ConsultationRequest.Create(
+            "TV-20261212-0003",
+            "Trần Quốc Huy",
+            "0987654321",
+            null,
+            null,
+            null,
+            null,
+            null,
+            ConsultationTimeSlot.Morning,
+            DateTime.UtcNow.AddDays(1),
+            null);
+        existing.UpdateConsultation(ConsultationStatus.Rejected, Guid.NewGuid(), "Lễ tân Demo", null);
+
+        var repository = new FakeConsultationRequestRepository();
+        repository.Stored[existing.Id] = existing;
+        var unitOfWork = new FakeUnitOfWork();
+        var handler = new DeleteConsultationRequestCommandHandler(repository, unitOfWork);
+
+        var result = await handler.Handle(new DeleteConsultationRequestCommand(existing.Id), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.True(existing.IsDeleted);
+        Assert.NotNull(existing.DeletedDate);
+        Assert.Equal(1, unitOfWork.SaveCount);
+    }
+
+    [Fact]
+    public async Task DeleteConsultation_ShouldFail_WhenPending()
+    {
+        var existing = ConsultationRequest.Create(
+            "TV-20261212-0004",
+            "Trần Quốc Huy",
+            "0987654321",
+            null,
+            null,
+            null,
+            null,
+            null,
+            ConsultationTimeSlot.Morning,
+            DateTime.UtcNow.AddDays(1),
+            null);
+
+        var repository = new FakeConsultationRequestRepository();
+        repository.Stored[existing.Id] = existing;
+        var unitOfWork = new FakeUnitOfWork();
+        var handler = new DeleteConsultationRequestCommandHandler(repository, unitOfWork);
+
+        var result = await handler.Handle(new DeleteConsultationRequestCommand(existing.Id), CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ConsultationErrors.CannotDeleteNonRejected.Code, result.Error.Code);
+        Assert.False(existing.IsDeleted);
+        Assert.Equal(0, unitOfWork.SaveCount);
+    }
+
+    private sealed class FakeConsultationEmailNotificationService : IConsultationEmailNotificationService
+    {
+        public int SentCount { get; private set; }
+        public string? LastRecipientEmail { get; private set; }
+
+        public Task<bool> SendStatusNotificationAsync(
+            ConsultationRequestDto consultation,
+            CancellationToken cancellationToken = default)
+        {
+            SentCount++;
+            LastRecipientEmail = consultation.Email;
+            return Task.FromResult(true);
+        }
     }
 
     private sealed class FakeUnitOfWork : IUnitOfWork
@@ -256,6 +431,8 @@ public class ConsultationRequestTests
                 InterestedTrainerId = request.InterestedTrainerId,
                 InterestedTrainerName = request.InterestedTrainerName,
                 PreferredTimeSlot = request.PreferredTimeSlot,
+                AppointmentAt = request.AppointmentAt,
+                Source = request.Source,
                 Note = request.Note,
                 Status = request.Status,
                 HandledByEmployeeId = request.HandledByEmployeeId,

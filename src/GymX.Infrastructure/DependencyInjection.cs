@@ -102,6 +102,7 @@ namespace GymX.Infrastructure
             services.AddScoped<IJwtService, JwtService>();
             services.AddScoped<IPasswordHasher, PasswordHasher>();
             services.AddScoped<IEmailService, EmailService>();
+            services.AddScoped<IConsultationEmailNotificationService, ConsultationEmailNotificationService>();
             services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
             services.AddScoped<IFileStorageService, LocalFileStorageService>();
 

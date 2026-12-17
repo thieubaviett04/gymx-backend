@@ -10,6 +10,7 @@ namespace GymX.Application.Modules.ConsultationRequests.Commands.UpdateConsultat
 
 public class UpdateConsultationStatusCommandHandler(
     IConsultationRequestRepository consultationRepository,
+    IConsultationEmailNotificationService consultationEmailService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<UpdateConsultationStatusCommand, Result<ConsultationRequestDto>>
 {
@@ -17,7 +18,7 @@ public class UpdateConsultationStatusCommandHandler(
         UpdateConsultationStatusCommand request,
         CancellationToken cancellationToken)
     {
-        var normalizedStatus = request.Status.Trim().ToUpperInvariant();
+        var normalizedStatus = ConsultationStatus.Normalize(request.Status);
         if (!ConsultationStatus.IsValid(normalizedStatus))
         {
             return Result.Failure<ConsultationRequestDto>(ConsultationErrors.InvalidStatus);
@@ -43,8 +44,19 @@ public class UpdateConsultationStatusCommandHandler(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var detail = await consultationRepository.GetDetailByIdAsync(consultation.Id, cancellationToken);
-        return detail is null
-            ? Result.Failure<ConsultationRequestDto>(ConsultationErrors.NotFound)
-            : Result.Success(detail);
+        if (detail is null)
+        {
+            return Result.Failure<ConsultationRequestDto>(ConsultationErrors.NotFound);
+        }
+
+        if (!string.IsNullOrWhiteSpace(detail.Email) &&
+            (normalizedStatus == ConsultationStatus.Confirmed || normalizedStatus == ConsultationStatus.Rejected))
+        {
+            detail.EmailNotificationSent = await consultationEmailService.SendStatusNotificationAsync(
+                detail,
+                cancellationToken);
+        }
+
+        return Result.Success(detail);
     }
 }

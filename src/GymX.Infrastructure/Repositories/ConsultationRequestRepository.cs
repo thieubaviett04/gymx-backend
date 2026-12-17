@@ -80,9 +80,9 @@ public class ConsultationRequestRepository(ApplicationDbContext context)
         return actor is null ? (null, null) : (actor.EmployeeId, actor.FullName);
     }
 
-    public Task<ConsultationRequestDto?> GetDetailByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    public async Task<ConsultationRequestDto?> GetDetailByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        return DbSet.AsNoTracking()
+        var detail = await DbSet.AsNoTracking()
             .Where(request => request.Id == id && !request.IsDeleted)
             .Select(request => new ConsultationRequestDto
             {
@@ -96,6 +96,8 @@ public class ConsultationRequestRepository(ApplicationDbContext context)
                 InterestedTrainerId = request.InterestedTrainerId,
                 InterestedTrainerName = request.InterestedTrainerName,
                 PreferredTimeSlot = request.PreferredTimeSlot,
+                AppointmentAt = request.AppointmentAt,
+                Source = request.Source,
                 Note = request.Note,
                 Status = request.Status,
                 HandledByEmployeeId = request.HandledByEmployeeId,
@@ -105,6 +107,13 @@ public class ConsultationRequestRepository(ApplicationDbContext context)
                 CreatedDate = request.CreatedDate
             })
             .FirstOrDefaultAsync(cancellationToken);
+
+        if (detail is not null)
+        {
+            detail.Status = ConsultationStatus.Normalize(detail.Status);
+        }
+
+        return detail;
     }
 
     public async Task<ConsultationPagedResponseDto> GetPagedAsync(
@@ -116,9 +125,15 @@ public class ConsultationRequestRepository(ApplicationDbContext context)
     {
         var baseQuery = DbSet.AsNoTracking().Where(request => !request.IsDeleted);
 
-        var newCount = await baseQuery.CountAsync(request => request.Status == ConsultationStatus.New, cancellationToken);
-        var contactedCount = await baseQuery.CountAsync(request => request.Status == ConsultationStatus.Contacted, cancellationToken);
-        var convertedCount = await baseQuery.CountAsync(request => request.Status == ConsultationStatus.Converted, cancellationToken);
+        var pendingCount = await baseQuery.CountAsync(
+            request => ConsultationStatus.PendingAliases.Contains(request.Status),
+            cancellationToken);
+        var confirmedCount = await baseQuery.CountAsync(
+            request => ConsultationStatus.ConfirmedAliases.Contains(request.Status),
+            cancellationToken);
+        var rejectedCount = await baseQuery.CountAsync(
+            request => ConsultationStatus.RejectedAliases.Contains(request.Status),
+            cancellationToken);
 
         var filteredQuery = baseQuery;
 
@@ -136,12 +151,18 @@ public class ConsultationRequestRepository(ApplicationDbContext context)
 
         if (!string.IsNullOrWhiteSpace(status) && !status.Trim().Equals("ALL", StringComparison.OrdinalIgnoreCase))
         {
-            var normalizedStatus = status.Trim().ToUpperInvariant();
-            filteredQuery = filteredQuery.Where(request => request.Status == normalizedStatus);
+            var normalizedStatus = ConsultationStatus.Normalize(status);
+            filteredQuery = normalizedStatus switch
+            {
+                ConsultationStatus.Pending => filteredQuery.Where(request => ConsultationStatus.PendingAliases.Contains(request.Status)),
+                ConsultationStatus.Confirmed => filteredQuery.Where(request => ConsultationStatus.ConfirmedAliases.Contains(request.Status)),
+                ConsultationStatus.Rejected => filteredQuery.Where(request => ConsultationStatus.RejectedAliases.Contains(request.Status)),
+                _ => filteredQuery.Where(request => request.Status == normalizedStatus)
+            };
         }
 
         var orderedQuery = filteredQuery
-            .OrderBy(request => request.Status == ConsultationStatus.New ? 0 : 1)
+            .OrderBy(request => ConsultationStatus.PendingAliases.Contains(request.Status) ? 0 : 1)
             .ThenByDescending(request => request.CreatedDate);
 
         var totalCount = await orderedQuery.LongCountAsync(cancellationToken);
@@ -164,6 +185,8 @@ public class ConsultationRequestRepository(ApplicationDbContext context)
                 InterestedTrainerId = request.InterestedTrainerId,
                 InterestedTrainerName = request.InterestedTrainerName,
                 PreferredTimeSlot = request.PreferredTimeSlot,
+                AppointmentAt = request.AppointmentAt,
+                Source = request.Source,
                 Note = request.Note,
                 Status = request.Status,
                 HandledByEmployeeId = request.HandledByEmployeeId,
@@ -174,6 +197,11 @@ public class ConsultationRequestRepository(ApplicationDbContext context)
             })
             .ToListAsync(cancellationToken);
 
+        foreach (var item in items)
+        {
+            item.Status = ConsultationStatus.Normalize(item.Status);
+        }
+
         return new ConsultationPagedResponseDto
         {
             Items = items,
@@ -183,9 +211,9 @@ public class ConsultationRequestRepository(ApplicationDbContext context)
             TotalPages = totalPages,
             HasPreviousPage = safePageIndex > 1,
             HasNextPage = safePageIndex < totalPages,
-            NewCount = newCount,
-            ContactedCount = contactedCount,
-            ConvertedCount = convertedCount
+            PendingCount = pendingCount,
+            ConfirmedCount = confirmedCount,
+            RejectedCount = rejectedCount
         };
     }
 }

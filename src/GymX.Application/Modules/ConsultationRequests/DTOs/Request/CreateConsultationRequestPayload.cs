@@ -8,5 +8,7 @@ public class CreateConsultationRequestPayload
     public Guid? InterestedPackageId { get; set; }
     public Guid? InterestedTrainerId { get; set; }
     public string? PreferredTimeSlot { get; set; }
+    public DateTime? AppointmentAt { get; set; }
+    public string? Source { get; set; }
     public string? Note { get; set; }
 }
