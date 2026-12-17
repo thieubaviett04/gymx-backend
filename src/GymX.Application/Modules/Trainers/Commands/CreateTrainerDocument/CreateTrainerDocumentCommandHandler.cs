@@ -77,7 +77,7 @@ public class CreateTrainerDocumentCommandHandler(
             {
                 await notificationService.SendNotificationAsync(
                     trainerUserId.Value,
-                    "Chứng chỉ PT mới được cập nhật",
+                    "Chứng chỉ huấn luyện viên mới được cập nhật",
                     $"Quản trị viên đã thêm và xác minh chứng chỉ \"{detail.DocumentName}\" vào hồ sơ của bạn.",
                     NotificationType.Document,
                     cancellationToken);
@@ -86,8 +86,8 @@ public class CreateTrainerDocumentCommandHandler(
         else
         {
             await notificationService.SendToAdminsAsync(
-                "Chứng chỉ PT mới chờ duyệt",
-                $"HLV {detail.TrainerName} ({detail.EmployeeCode}) vừa gửi chứng chỉ \"{detail.DocumentName}\" chờ phê duyệt.",
+                "Chứng chỉ huấn luyện viên mới chờ duyệt",
+                $"Huấn luyện viên {detail.TrainerName} ({detail.EmployeeCode}) vừa gửi chứng chỉ \"{detail.DocumentName}\" chờ phê duyệt.",
                 NotificationType.Document,
                 cancellationToken);
         }

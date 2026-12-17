@@ -21,7 +21,7 @@ public static class TrainerDocumentTypes
 
     public static string GetDisplayLabel(string? documentType) => documentType?.ToUpperInvariant() switch
     {
-        PtCertificate => "Chứng chỉ HLV chuyên môn",
+        PtCertificate => "Chứng chỉ huấn luyện viên chuyên môn",
         Nutrition => "Dinh dưỡng thể thao",
         FirstAid => "Sơ cấp cứu & CPR",
         Specialized => "Chứng chỉ chuyên sâu",

@@ -19,7 +19,7 @@ public sealed class AiConsultationContextCoordinator(
         "Bạn đang gửi tin nhắn hơi nhanh. Vui lòng đợi một lát rồi hỏi tiếp, hoặc để lại thông tin tại trang Đặt lịch (/contact) hay gọi hotline 0334841260 nhé.";
 
     private const string GuardBlockedReply =
-        "Mình chỉ hỗ trợ tư vấn gói tập, HLV và đặt lịch ghé quầy tại GymX Training Club. Bạn đang quan tâm mục tiêu tập luyện nào để mình gợi ý nhanh nhé?";
+        "Mình chỉ hỗ trợ tư vấn gói tập, huấn luyện viên và đặt lịch ghé quầy tại GymX Training Club. Bạn đang quan tâm mục tiêu tập luyện nào để mình gợi ý nhanh nhé?";
 
     public string NormalizeSessionId(string sessionId) =>
         string.IsNullOrWhiteSpace(sessionId) ? Guid.NewGuid().ToString("N")[..12] : sessionId.Trim();

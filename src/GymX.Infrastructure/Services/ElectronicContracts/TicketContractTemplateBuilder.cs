@@ -222,7 +222,7 @@ internal static class TicketContractTemplateBuilder
             ? $"{remainingDays} ngày hiệu lực và {remainingSessions.Value} buổi tập kèm Huấn luyện viên cá nhân"
             : $"{remainingDays} ngày hiệu lực còn lại";
         var trainerLine = isPtPackage && !string.IsNullOrWhiteSpace(targetTrainerName)
-            ? $"\nd) Huấn luyện viên phụ trách mới: {targetTrainerName.Trim()}{(!string.IsNullOrWhiteSpace(sourceTrainerName) && !string.Equals(sourceTrainerName, targetTrainerName, StringComparison.OrdinalIgnoreCase) ? $" (chuyển đổi từ HLV {sourceTrainerName.Trim()})" : string.Empty)}."
+            ? $"\nd) Huấn luyện viên phụ trách mới: {targetTrainerName.Trim()}{(!string.IsNullOrWhiteSpace(sourceTrainerName) && !string.Equals(sourceTrainerName, targetTrainerName, StringComparison.OrdinalIgnoreCase) ? $" (chuyển đổi từ huấn luyện viên {sourceTrainerName.Trim()})" : string.Empty)}."
             : string.Empty;
         var feeBreakdown = trainerUpgradeFee > 0
             ? $", bao gồm phí thủ tục chuyển nhượng {formattedTransferFee} VNĐ và phụ thu chênh lệch nâng hạng Huấn luyện viên {formattedUpgradeFee} VNĐ"
