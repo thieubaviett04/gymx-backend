@@ -1,7 +1,7 @@
 using System.Text.Json;
-using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
+using GymX.Application.Common.Utilities;
 using GymX.Application.Modules.Payments.DTOs;
 using GymX.Application.Modules.POS.DTOs;
 using GymX.Application.Modules.POS.Queries.GetPosCatalog;
@@ -24,251 +24,60 @@ public sealed class CheckoutPosCommandHandler(
     ICurrentUserService currentUserService,
     INotificationService notificationService,
     IUnitOfWork unitOfWork,
-    IEmployeeRepository? employeeRepository = null) : IRequestHandler<CheckoutPosCommand, Result<PosCheckoutResponse>>
+    IEmployeeRepository? employeeRepository = null,
+    IDateTimeProvider? dateTimeProvider = null) : IRequestHandler<CheckoutPosCommand, Result<PosCheckoutResponse>>
 {
     public async Task<Result<PosCheckoutResponse>> Handle(CheckoutPosCommand request, CancellationToken cancellationToken)
     {
         var currentUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : (Guid?)null;
         if (!currentUserId.HasValue || currentUserId.Value == Guid.Empty)
-        {
             return Result.Failure<PosCheckoutResponse>(Error.Unauthorized("Auth.Unauthorized", "Không xác định được nhân viên thực hiện thao tác."));
-        }
 
-        // Resolve ticket type + quantity from flat fields first, falling back to legacy Items[0] if provided.
         var ticketCodeInput = !string.IsNullOrWhiteSpace(request.TicketTypeCode)
             ? request.TicketTypeCode.Trim()
             : request.Items?.FirstOrDefault()?.ItemCode;
 
         var catalogItem = GetPosCatalogQueryHandler.FindDayPassItem(ticketCodeInput);
-        if (catalogItem == null)
-        {
-            return Result.Failure<PosCheckoutResponse>(Error.Validation("POS.InvalidTicketType", "Loại vé ngày không hợp lệ hoặc không còn hỗ trợ."));
-        }
+        if (catalogItem is null)
+            return Result.Failure<PosCheckoutResponse>(DayTicketErrors.InvalidTicketType);
 
         var quantity = request.Quantity > 0
             ? request.Quantity
             : (request.Items?.Sum(i => Math.Max(0, i.Quantity)) ?? 0);
-
         if (quantity < 1 || quantity > 100)
-        {
-            return Result.Failure<PosCheckoutResponse>(Error.Validation("POS.InvalidQuantity", "Số lượng vé phải từ 1 đến 100."));
-        }
+            return Result.Failure<PosCheckoutResponse>(DayTicketErrors.InvalidQuantity);
 
-        var nowUtc = DateTime.UtcNow;
-        var vnToday = DateOnly.FromDateTime(nowUtc.AddHours(7));
+        var nowUtc = dateTimeProvider?.UtcNow ?? DateTime.UtcNow;
+        var vnToday = dateTimeProvider?.TodayVietnam ?? DateOnly.FromDateTime(nowUtc.AddHours(7));
         var effectiveTicketDate = request.TicketDate ?? vnToday;
         if (effectiveTicketDate < vnToday)
-        {
-            return Result.Failure<PosCheckoutResponse>(Error.Validation("POS.InvalidTicketDate", "Ngày hiệu lực vé ngày không được nhỏ hơn ngày hiện tại."));
-        }
+            return Result.Failure<PosCheckoutResponse>(DayTicketErrors.InvalidTicketDate);
 
-        var normalizedCustomerType = string.Equals(request.CustomerType, "MEMBER", StringComparison.OrdinalIgnoreCase)
-            ? "MEMBER"
-            : "GUEST";
+        var customerResult = await ResolveCustomerAsync(request, cancellationToken);
+        if (!customerResult.IsSuccess)
+            return Result.Failure<PosCheckoutResponse>(customerResult.Error);
 
-        string customerName;
-        string? customerPhone;
-        string? customerEmail = null;
-        string? memberCode = null;
-        Guid? resolvedMemberId = null;
-
-        if (normalizedCustomerType == "MEMBER")
-        {
-            if (!request.MemberId.HasValue || request.MemberId.Value == Guid.Empty)
-            {
-                return Result.Failure<PosCheckoutResponse>(Error.Validation("POS.MemberRequired", "Vui lòng chọn hội viên."));
-            }
-
-            var member = await memberRepository.GetMemberDetailByIdAsync(request.MemberId.Value, cancellationToken);
-            if (member == null)
-            {
-                return Result.Failure<PosCheckoutResponse>(Error.NotFound("Member.NotFound", "Không tìm thấy hội viên đã chọn."));
-            }
-
-            resolvedMemberId = member.Id;
-            memberCode = member.MemberCode;
-            customerName = !string.IsNullOrWhiteSpace(request.GuestName)
-                ? request.GuestName.Trim()
-                : (string.IsNullOrWhiteSpace(member.FullName) ? "Hội viên" : member.FullName);
-            customerPhone = !string.IsNullOrWhiteSpace(request.GuestPhone)
-                ? request.GuestPhone.Trim()
-                : member.PhoneNumber;
-            customerEmail = member.Email;
-        }
-        else
-        {
-            customerName = !string.IsNullOrWhiteSpace(request.GuestName)
-                ? request.GuestName.Trim()
-                : "Khách vãng lai";
-            customerPhone = string.IsNullOrWhiteSpace(request.GuestPhone) ? null : request.GuestPhone.Trim();
-        }
-
-        var baseSubtotal = catalogItem.Price * quantity;
-        var applyVat = baseSubtotal > 0 && request.ApplyVat;
-        var effectiveVatPercent = applyVat ? request.VatPercent : 0m;
-        var vatPricing = VatPricing.Calculate(
-            baseSubtotal,
-            applyVat,
-            effectiveVatPercent,
-            request.PriceIncludesVat);
-        var (preVatTotal, vatTotal, totalAmount) = (vatPricing.PreVatAmount, vatPricing.VatAmount, vatPricing.TotalWithVat);
-
-        if (totalAmount < 0)
-        {
+        var (normalizedCustomerType, resolvedMemberId, customerName, customerPhone, customerEmail) = customerResult.Value;
+        var (applyVat, effectiveVatPercent, vatPricing) = DayTicket.CalculateOrderPricing(
+            catalogItem.Price, quantity, request.ApplyVat, request.VatPercent, request.PriceIncludesVat);
+        if (vatPricing.TotalWithVat < 0)
             return Result.Failure<PosCheckoutResponse>(DayTicketErrors.InvalidAmount);
-        }
 
-        var effectiveStaffUserId = currentUserId.Value;
-        string? staffName = null;
-        if (request.SalesEmployeeId.HasValue)
-        {
-            if (employeeRepository is not null)
-            {
-                var performer = await employeeRepository.ResolvePerformerAsync(request.SalesEmployeeId.Value, cancellationToken);
-                if (performer is null)
-                {
-                    return Result.Failure<PosCheckoutResponse>(EmployeeErrors.PerformerNotFound);
-                }
-                effectiveStaffUserId = performer.Value.UserId;
-                staffName = performer.Value.FullName;
-            }
-            else
-            {
-                effectiveStaffUserId = request.SalesEmployeeId.Value;
-            }
-        }
+        var staffResult = await ResolveStaffAsync(request.SalesEmployeeId, currentUserId.Value, cancellationToken);
+        if (!staffResult.IsSuccess)
+            return Result.Failure<PosCheckoutResponse>(staffResult.Error);
 
-        if (string.IsNullOrWhiteSpace(staffName))
-        {
-            var staff = await userRepository.GetByIdAsync(effectiveStaffUserId, cancellationToken);
-            staffName = staff != null ? (!string.IsNullOrWhiteSpace(staff.FullName) ? staff.FullName : staff.Email) : null;
-        }
-
-        var isOnlineGateway = totalAmount > 0 && PaymentGatewayHelper.IsOnlineGateway(request.PaymentMethod);
-        var paymentMethod = totalAmount <= 0
-            ? PaymentMethodType.Cash
-            : PaymentGatewayHelper.NormalizePaymentMethod(request.PaymentMethod);
+        var (effectiveStaffUserId, staffName) = staffResult.Value;
+        var totalAmount = vatPricing.TotalWithVat;
+        var isOnlineGateway = totalAmount > 0 && PaymentMethodType.IsOnlineGateway(request.PaymentMethod);
+        var paymentMethod = totalAmount <= 0 ? PaymentMethodType.Cash : PaymentMethodType.NormalizePaymentMethod(request.PaymentMethod);
         var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(vnToday, cancellationToken);
 
-        var dayTicketsToCreate = new List<DayTicket>();
-        var baseTicketCode = await dayTicketRepository.GenerateNextTicketCodeAsync(vnToday, cancellationToken);
-        var nextTicketSequence = int.Parse(baseTicketCode.Split('-')[^1]);
-        var ticketCodePrefix = $"DT-{vnToday:yyyyMMdd}-";
-
-        string NextUniqueTicketCode()
-        {
-            var code = $"{ticketCodePrefix}{nextTicketSequence:D4}";
-            nextTicketSequence++;
-            return code;
-        }
-
-        if (request.IsGrouped)
-        {
-            var ticket = isOnlineGateway
-                ? DayTicket.CreatePendingPayment(
-                    soldBy: effectiveStaffUserId,
-                    priceAtPurchase: totalAmount,
-                    ticketDate: effectiveTicketDate,
-                    memberId: resolvedMemberId,
-                    guestName: customerName,
-                    guestPhone: customerPhone,
-                    ticketCode: NextUniqueTicketCode(),
-                    customerType: normalizedCustomerType,
-                    ticketTypeCode: catalogItem.Code,
-                    ticketTypeName: catalogItem.Name,
-                    quantity: quantity,
-                    isGrouped: true,
-                    unitPrice: catalogItem.Price,
-                    applyVat: applyVat,
-                    vatPercent: effectiveVatPercent,
-                    vatAmount: vatTotal,
-                    priceIncludesVat: applyVat && request.PriceIncludesVat,
-                    paymentMethod: paymentMethod,
-                    soldByName: staffName,
-                    note: request.Note)
-                : DayTicket.Create(
-                    soldBy: effectiveStaffUserId,
-                    priceAtPurchase: totalAmount,
-                    ticketDate: effectiveTicketDate,
-                    memberId: resolvedMemberId,
-                    guestName: customerName,
-                    guestPhone: customerPhone,
-                    ticketCode: NextUniqueTicketCode(),
-                    customerType: normalizedCustomerType,
-                    ticketTypeCode: catalogItem.Code,
-                    ticketTypeName: catalogItem.Name,
-                    quantity: quantity,
-                    isGrouped: true,
-                    unitPrice: catalogItem.Price,
-                    applyVat: applyVat,
-                    vatPercent: effectiveVatPercent,
-                    vatAmount: vatTotal,
-                    priceIncludesVat: applyVat && request.PriceIncludesVat,
-                    paymentMethod: paymentMethod,
-                    soldByName: staffName,
-                    note: request.Note);
-
-            dayTicketsToCreate.Add(ticket);
-        }
-        else
-        {
-            var perTicketPrice = Math.Floor(totalAmount / quantity);
-            var priceRemainder = totalAmount - perTicketPrice * quantity;
-            var perTicketVat = Math.Floor(vatTotal / quantity);
-            var vatRemainder = vatTotal - perTicketVat * quantity;
-
-            for (var index = 0; index < quantity; index++)
-            {
-                var lineTotal = perTicketPrice + (index == 0 ? priceRemainder : 0m);
-                var lineVat = perTicketVat + (index == 0 ? vatRemainder : 0m);
-
-                var ticket = isOnlineGateway
-                    ? DayTicket.CreatePendingPayment(
-                        soldBy: effectiveStaffUserId,
-                        priceAtPurchase: lineTotal,
-                        ticketDate: effectiveTicketDate,
-                        memberId: resolvedMemberId,
-                        guestName: customerName,
-                        guestPhone: customerPhone,
-                        ticketCode: NextUniqueTicketCode(),
-                        customerType: normalizedCustomerType,
-                        ticketTypeCode: catalogItem.Code,
-                        ticketTypeName: catalogItem.Name,
-                        quantity: 1,
-                        isGrouped: false,
-                        unitPrice: catalogItem.Price,
-                        applyVat: applyVat,
-                        vatPercent: effectiveVatPercent,
-                        vatAmount: lineVat,
-                        priceIncludesVat: applyVat && request.PriceIncludesVat,
-                        paymentMethod: paymentMethod,
-                        soldByName: staffName,
-                        note: request.Note)
-                    : DayTicket.Create(
-                        soldBy: effectiveStaffUserId,
-                        priceAtPurchase: lineTotal,
-                        ticketDate: effectiveTicketDate,
-                        memberId: resolvedMemberId,
-                        guestName: customerName,
-                        guestPhone: customerPhone,
-                        ticketCode: NextUniqueTicketCode(),
-                        customerType: normalizedCustomerType,
-                        ticketTypeCode: catalogItem.Code,
-                        ticketTypeName: catalogItem.Name,
-                        quantity: 1,
-                        isGrouped: false,
-                        unitPrice: catalogItem.Price,
-                        applyVat: applyVat,
-                        vatPercent: effectiveVatPercent,
-                        vatAmount: lineVat,
-                        priceIncludesVat: applyVat && request.PriceIncludesVat,
-                        paymentMethod: paymentMethod,
-                        soldByName: staffName,
-                        note: request.Note);
-
-                dayTicketsToCreate.Add(ticket);
-            }
-        }
+        var dayTicketsToCreate = await BuildDayTicketsAsync(
+            request, catalogItem, quantity, effectiveTicketDate, vnToday,
+            normalizedCustomerType, resolvedMemberId, customerName, customerPhone,
+            effectiveStaffUserId, staffName, applyVat, effectiveVatPercent,
+            vatPricing.VatAmount, totalAmount, paymentMethod, isOnlineGateway, cancellationToken);
 
         var referenceId = dayTicketsToCreate.Count == 1 ? dayTicketsToCreate[0].Id : Guid.NewGuid();
         var groupLabel = request.IsGrouped ? " (gộp phiếu)" : string.Empty;
@@ -282,74 +91,28 @@ public sealed class CheckoutPosCommandHandler(
         {
             var orderCode = OrderCodeGenerator.NextOrderCode();
             var gatewayResult = await paymentService.CreatePaymentLinkAsync(
-                new CreatePaymentRequest(
-                    OrderCode: orderCode,
-                    Amount: totalAmount,
-                    Description: $"POS {invoiceNumber}",
-                    BuyerName: customerName,
-                    BuyerEmail: customerEmail,
-                    BuyerPhone: customerPhone),
+                new CreatePaymentRequest(orderCode, totalAmount, $"POS {invoiceNumber}", customerName, customerEmail, customerPhone),
                 cancellationToken);
-
             if (!gatewayResult.IsSuccess)
-            {
                 return Result.Failure<PosCheckoutResponse>(gatewayResult.Error);
-            }
 
             invoice = Invoice.Create(
-                invoiceNumber,
-                InvoiceReferenceType.DayTicket,
-                referenceId,
-                preVatTotal,
-                totalAmount,
-                resolvedMemberId,
-                customerName,
-                customerPhone,
-                effectiveStaffUserId,
-                invoiceDescription);
-
-            var ticketIds = dayTicketsToCreate.Select(ticket => ticket.Id).ToList();
-            var payloadJson = JsonSerializer.Serialize(new PosPaymentPayload(ticketIds));
-
-            payment = Payment.Create(
-                invoice.Id,
-                paymentMethod,
-                totalAmount,
-                orderCode.ToString(),
-                effectiveStaffUserId,
-                payloadJson,
-                gatewayResult.Value.ExpiresAt);
-
-            paymentInfo = PaymentGatewayHelper.ToInfoDto(gatewayResult.Value, invoice, totalAmount);
+                invoiceNumber, InvoiceReferenceType.DayTicket, referenceId, vatPricing.PreVatAmount,
+                totalAmount, resolvedMemberId, customerName, customerPhone, effectiveStaffUserId, invoiceDescription);
+            var payloadJson = JsonSerializer.Serialize(new PosPaymentPayload(dayTicketsToCreate.Select(t => t.Id).ToList()));
+            payment = Payment.Create(invoice.Id, paymentMethod, totalAmount, orderCode.ToString(), effectiveStaffUserId, payloadJson, gatewayResult.Value.ExpiresAt);
+            paymentInfo = PaymentGatewayInfoDto.FromGateway(gatewayResult.Value, invoice, totalAmount);
         }
         else
         {
             invoice = Invoice.CreatePaid(
-                invoiceNumber,
-                InvoiceReferenceType.DayTicket,
-                referenceId,
-                preVatTotal,
-                totalAmount,
-                nowUtc,
-                resolvedMemberId,
-                customerName,
-                customerPhone,
-                effectiveStaffUserId,
-                invoiceDescription);
-
-            payment = Payment.CreateSuccess(
-                invoice.Id,
-                paymentMethod,
-                totalAmount,
-                nowUtc,
-                $"PAY-{invoiceNumber}",
-                effectiveStaffUserId);
+                invoiceNumber, InvoiceReferenceType.DayTicket, referenceId, vatPricing.PreVatAmount,
+                totalAmount, nowUtc, resolvedMemberId, customerName, customerPhone, effectiveStaffUserId, invoiceDescription);
+            payment = Payment.CreateSuccess(invoice.Id, paymentMethod, totalAmount, nowUtc, $"PAY-{invoiceNumber}", effectiveStaffUserId);
         }
 
         foreach (var ticket in dayTicketsToCreate)
-        {
             ticket.AttachInvoice(invoice.Id);
-        }
 
         await unitOfWork.ExecuteInTransactionAsync(async () =>
         {
@@ -365,17 +128,14 @@ public sealed class CheckoutPosCommandHandler(
             NotificationType.Payment,
             cancellationToken: cancellationToken);
 
-        var dayTicketDtos = await dayTicketRepository.GetTicketDetailsByIdsAsync(
-            dayTicketsToCreate.Select(t => t.Id),
-            cancellationToken);
-
+        var dayTicketDtos = await dayTicketRepository.GetTicketDetailsByIdsAsync(dayTicketsToCreate.Select(t => t.Id), cancellationToken);
         return Result.Success(new PosCheckoutResponse
         {
             InvoiceId = invoice.Id,
             InvoiceNumber = invoice.InvoiceNumber,
             InvoiceStatus = invoice.Status,
-            Subtotal = preVatTotal,
-            VatAmount = vatTotal,
+            Subtotal = vatPricing.PreVatAmount,
+            VatAmount = vatPricing.VatAmount,
             TotalAmount = totalAmount,
             PaymentMethod = paymentMethod,
             IssuedAt = invoice.IssuedAt,
@@ -384,5 +144,96 @@ public sealed class CheckoutPosCommandHandler(
             DayTicketsCreated = dayTicketDtos,
             PaymentInfo = paymentInfo
         });
+    }
+
+    private async Task<Result<(string CustomerType, Guid? MemberId, string Name, string? Phone, string? Email)>> ResolveCustomerAsync(
+        CheckoutPosCommand request,
+        CancellationToken cancellationToken)
+    {
+        var normalizedType = string.Equals(request.CustomerType, "MEMBER", StringComparison.OrdinalIgnoreCase) ? "MEMBER" : "GUEST";
+        if (normalizedType != "MEMBER")
+        {
+            var guestName = !string.IsNullOrWhiteSpace(request.GuestName) ? request.GuestName.Trim() : "Khách vãng lai";
+            var guestPhone = string.IsNullOrWhiteSpace(request.GuestPhone) ? null : request.GuestPhone.Trim();
+            return Result.Success<(string, Guid?, string, string?, string?)>((normalizedType, null, guestName, guestPhone, null));
+        }
+
+        if (!request.MemberId.HasValue || request.MemberId.Value == Guid.Empty)
+            return Result.Failure<(string, Guid?, string, string?, string?)>(DayTicketErrors.MemberRequired);
+
+        var member = await memberRepository.GetMemberDetailByIdAsync(request.MemberId.Value, cancellationToken);
+        if (member is null)
+            return Result.Failure<(string, Guid?, string, string?, string?)>(MemberErrors.NotFound);
+
+        var name = !string.IsNullOrWhiteSpace(request.GuestName)
+            ? request.GuestName.Trim()
+            : (string.IsNullOrWhiteSpace(member.FullName) ? "Hội viên" : member.FullName);
+        var phone = !string.IsNullOrWhiteSpace(request.GuestPhone) ? request.GuestPhone.Trim() : member.PhoneNumber;
+        return Result.Success<(string, Guid?, string, string?, string?)>((normalizedType, member.Id, name, phone, member.Email));
+    }
+
+    private async Task<Result<(Guid StaffUserId, string? StaffName)>> ResolveStaffAsync(
+        Guid? salesEmployeeId,
+        Guid currentUserId,
+        CancellationToken cancellationToken)
+    {
+        var effectiveStaffUserId = currentUserId;
+        string? staffName = null;
+        if (salesEmployeeId.HasValue)
+        {
+            if (employeeRepository is not null)
+            {
+                var performer = await employeeRepository.ResolvePerformerAsync(salesEmployeeId.Value, cancellationToken);
+                if (performer is null)
+                    return Result.Failure<(Guid, string?)>(EmployeeErrors.PerformerNotFound);
+
+                effectiveStaffUserId = performer.Value.UserId;
+                staffName = performer.Value.FullName;
+            }
+            else
+            {
+                effectiveStaffUserId = salesEmployeeId.Value;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(staffName))
+        {
+            var staff = await userRepository.GetByIdAsync(effectiveStaffUserId, cancellationToken);
+            staffName = staff is not null ? (!string.IsNullOrWhiteSpace(staff.FullName) ? staff.FullName : staff.Email) : null;
+        }
+
+        return Result.Success((effectiveStaffUserId, staffName));
+    }
+
+    private async Task<List<DayTicket>> BuildDayTicketsAsync(
+        CheckoutPosCommand request,
+        PosCatalogItemDto catalogItem,
+        int quantity,
+        DateOnly effectiveTicketDate,
+        DateOnly vnToday,
+        string normalizedCustomerType,
+        Guid? resolvedMemberId,
+        string customerName,
+        string? customerPhone,
+        Guid effectiveStaffUserId,
+        string? staffName,
+        bool applyVat,
+        decimal effectiveVatPercent,
+        decimal vatTotal,
+        decimal totalAmount,
+        string paymentMethod,
+        bool isOnlineGateway,
+        CancellationToken cancellationToken)
+    {
+        var baseTicketCode = await dayTicketRepository.GenerateNextTicketCodeAsync(vnToday, cancellationToken);
+        var nextTicketSequence = int.Parse(baseTicketCode.Split('-')[^1]);
+        var ticketCodePrefix = $"DT-{vnToday:yyyyMMdd}-";
+
+        return DayTicket.CreateOrderBatch(
+            isOnlineGateway, request.IsGrouped, quantity, catalogItem.Price, totalAmount, vatTotal,
+            applyVat, effectiveVatPercent, request.PriceIncludesVat, effectiveStaffUserId,
+            effectiveTicketDate, resolvedMemberId, customerName, customerPhone,
+            normalizedCustomerType, catalogItem.Code, catalogItem.Name, paymentMethod,
+            staffName, request.Note, () => $"{ticketCodePrefix}{nextTicketSequence++:D4}");
     }
 }

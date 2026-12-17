@@ -62,8 +62,8 @@ public class ReviewTrainerDocumentCommandHandler(
         if (trainerUserId.HasValue)
         {
             var title = request.Approve
-                ? "Chứng chỉ PT đã được phê duyệt"
-                : "Chứng chỉ PT bị từ chối";
+                ? "Chứng chỉ huấn luyện viên đã được phê duyệt"
+                : "Chứng chỉ huấn luyện viên bị từ chối";
             var content = request.Approve
                 ? $"Chứng chỉ \"{detail.DocumentName}\" của bạn đã được phê duyệt và hiển thị công khai trên hệ thống."
                 : $"Chứng chỉ \"{detail.DocumentName}\" chưa đạt yêu cầu. Lý do: {detail.RejectionReason}";

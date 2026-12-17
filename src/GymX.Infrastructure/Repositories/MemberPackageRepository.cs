@@ -70,6 +70,7 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
             .Where(memberPackage => memberPackage.MemberId == memberId &&
                 (memberPackage.Status == MemberPackageStatus.Active ||
                  memberPackage.Status == MemberPackageStatus.Pending ||
+                 memberPackage.Status == MemberPackageStatus.PendingSignature ||
                  memberPackage.Status == MemberPackageStatus.PendingPayment ||
                  memberPackage.Status == MemberPackageStatus.Suspended))
             .OrderByDescending(memberPackage => memberPackage.CreatedDate)
@@ -280,6 +281,10 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
                         mp.PackageId,
                         PackageName = p.Name,
                         p.PackageCode,
+                        PackageDurationMonths = p.DurationMonths,
+                        PackageDurationDays = p.DurationDays,
+                        PackageTotalSessions = p.TotalSessions,
+                        PackageBasePrice = p.Price,
                         CategoryName = cat != null ? cat.Name : null,
                         mp.Status,
                         mp.StartDate,
@@ -296,6 +301,7 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
                         mp.TransferredAt,
                         mp.TrainerId,
                         TrainerName = trainerUser != null ? trainerUser.FullName : null,
+                        TrainerPricePerSession = trainer != null ? (decimal?)trainer.PricePerSession : null,
                         mp.ContractNumber,
                         mp.ContractDate,
                         mp.DiscountPercent,
@@ -331,18 +337,35 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
 
         if (!string.IsNullOrWhiteSpace(status))
         {
-            var normalizedStatus = status.Trim().ToUpperInvariant();
-            if (normalizedStatus == MemberPackageStatus.Active)
+            var requestedStatuses = status
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(s => s.ToUpperInvariant())
+                .Distinct()
+                .ToList();
+
+            if (requestedStatuses.Count == 1)
             {
-                query = query.Where(x => x.Status == MemberPackageStatus.Active && x.StartDate <= todayVn);
+                var normalizedStatus = requestedStatuses[0];
+                if (normalizedStatus == MemberPackageStatus.Active)
+                {
+                    query = query.Where(x => x.Status == MemberPackageStatus.Active && x.StartDate <= todayVn);
+                }
+                else if (normalizedStatus == MemberPackageStatus.Pending)
+                {
+                    query = query.Where(x => x.Status == MemberPackageStatus.Pending || (x.Status == MemberPackageStatus.Active && x.StartDate > todayVn));
+                }
+                else
+                {
+                    query = query.Where(x => x.Status == normalizedStatus);
+                }
             }
-            else if (normalizedStatus == MemberPackageStatus.Pending)
+            else if (requestedStatuses.Count > 1)
             {
-                query = query.Where(x => x.Status == MemberPackageStatus.Pending || (x.Status == MemberPackageStatus.Active && x.StartDate > todayVn));
-            }
-            else
-            {
-                query = query.Where(x => x.Status == normalizedStatus);
+                var includePending = requestedStatuses.Contains(MemberPackageStatus.Pending);
+                var includeActive = requestedStatuses.Contains(MemberPackageStatus.Active);
+                query = query.Where(x =>
+                    requestedStatuses.Contains(x.Status) &&
+                    (includePending || !includeActive || x.Status != MemberPackageStatus.Active || x.StartDate <= todayVn));
             }
         }
 
@@ -409,7 +432,12 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
             x.TransferFee,
             x.FeePayer,
             x.NoteForAdmin,
-            x.CreatedDate)).ToList();
+            x.CreatedDate,
+            x.PackageDurationMonths,
+            x.PackageDurationDays,
+            x.PackageTotalSessions,
+            x.PackageBasePrice,
+            x.TrainerPricePerSession)).ToList();
 
         return new PagedResult<AdminMemberPackageSummaryDto>(items, totalCount, page, pageSize);
     }
@@ -447,7 +475,10 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
                              mp.PackageId,
                              PackageName = p.Name,
                              p.PackageCode,
+                             p.DurationMonths,
                              p.DurationDays,
+                             PackageTotalSessions = p.TotalSessions,
+                             PackageBasePrice = p.Price,
                              CategoryName = cat != null ? cat.Name : null,
                              mp.Status,
                              mp.StartDate,
@@ -464,6 +495,7 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
                              mp.TransferredAt,
                              mp.TrainerId,
                              TrainerName = trainerUser != null ? trainerUser.FullName : null,
+                             TrainerPricePerSession = trainer != null ? (decimal?)trainer.PricePerSession : null,
                              mp.ContractNumber,
                              mp.ContractDate,
                              mp.DiscountPercent,
@@ -566,7 +598,12 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
             raw.TransferFee,
             raw.FeePayer,
             raw.NoteForAdmin,
-            raw.CreatedDate);
+            raw.CreatedDate,
+            raw.DurationMonths,
+            raw.DurationDays,
+            raw.PackageTotalSessions,
+            raw.PackageBasePrice,
+            raw.TrainerPricePerSession);
 
         var freezeHistoryRaw = await Context.MemberPackageFreezeHistories.AsNoTracking()
             .Where(f => f.MemberPackageId == id)
@@ -818,6 +855,32 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
 
         return await query
             .OrderByDescending(x => x.EndDate)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<MemberPackage?> ResolveRenewalTargetAsync(
+        Guid memberId,
+        Guid? requestedPackageId,
+        CancellationToken cancellationToken = default)
+    {
+        if (requestedPackageId.HasValue)
+        {
+            var requestedPackage = await GetByIdAndMemberIdAsync(requestedPackageId.Value, memberId, cancellationToken);
+            if (requestedPackage is not null)
+            {
+                return requestedPackage;
+            }
+        }
+
+        var activePackage = await GetActiveByMemberIdAsync(memberId, cancellationToken);
+        if (activePackage is not null)
+        {
+            return activePackage;
+        }
+
+        return await DbSet
+            .Where(memberPackage => memberPackage.MemberId == memberId)
+            .OrderByDescending(memberPackage => memberPackage.CreatedDate)
             .FirstOrDefaultAsync(cancellationToken);
     }
 }

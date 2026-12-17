@@ -17,7 +17,7 @@ public static class MemberPackageErrors
         Error.Conflict("MemberPackage.NotSuspended", "Gói tập không ở trạng thái bảo lưu.");
 
     public static readonly Error TrainerRequired =
-        Error.Validation("MemberPackage.TrainerRequired", "Vui lòng chọn huấn luyện viên (PT) cho gói tập PT.");
+        Error.Validation("MemberPackage.TrainerRequired", "Vui lòng chọn huấn luyện viên cho gói tập PT.");
 
     public static readonly Error InvalidStartDate =
         Error.Validation("MemberPackage.InvalidStartDate", "Ngày bắt đầu phải từ ngày hiện tại trở đi.");
@@ -60,4 +60,13 @@ public static class MemberPackageErrors
 
     public static readonly Error CannotReinstateViolationSuspended =
         Error.Conflict("MemberPackage.CannotReinstateViolationSuspended", "Gói tập đang bị tạm ngưng do vi phạm. Vui lòng mở khóa từ hồ sơ hội viên.");
+
+    public static readonly Error CannotRenewPendingOrInactive =
+        Error.Conflict("MemberPackage.CannotRenewPendingOrInactive", "Không thể gia hạn hợp đồng đang chờ ký, chờ thanh toán, đã hủy hoặc đã sang nhượng.");
+
+    public static readonly Error CannotActivateUnpaid =
+        Error.Conflict("MemberPackage.CannotActivateUnpaid", "Không thể kích hoạt hợp đồng chưa ký hoặc chưa hoàn tất thanh toán.");
+
+    public static readonly Error CannotChangePackageAfterSigning =
+        Error.Conflict("MemberPackage.CannotChangePackageAfterSigning", "Chỉ có thể đổi gói tập khi hợp đồng đang ở trạng thái chờ ký.");
 }

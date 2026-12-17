@@ -1,6 +1,6 @@
-using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
+using GymX.Application.Common.Utilities;
 using GymX.Application.Modules.Contracts.DTOs.Response;
 using GymX.Application.Modules.Payments.DTOs;
 using GymX.Domain.Common.Models;
@@ -20,7 +20,8 @@ public sealed class PayMemberPackageCommandHandler(
     IPaymentService paymentService,
     ICurrentUserService currentUserService,
     INotificationService notificationService,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    IElectronicContractRepository? electronicContractRepository = null)
     : IRequestHandler<PayMemberPackageCommand, Result<MemberPackageDetailDto>>
 {
     public async Task<Result<MemberPackageDetailDto>> Handle(PayMemberPackageCommand command, CancellationToken cancellationToken)
@@ -29,6 +30,20 @@ public sealed class PayMemberPackageCommandHandler(
         if (mp is null)
             return Result.Failure<MemberPackageDetailDto>(MemberPackageErrors.NotFound);
 
+        if (mp.Status == MemberPackageStatus.PendingSignature)
+        {
+            return Result.Failure<MemberPackageDetailDto>(ElectronicContractErrors.SignatureRequiredBeforePayment);
+        }
+
+        if (electronicContractRepository is not null)
+        {
+            var hasUnsignedContract = await electronicContractRepository.HasUnsignedRegistrationContractAsync(mp.Id, cancellationToken);
+            if (hasUnsignedContract)
+            {
+                return Result.Failure<MemberPackageDetailDto>(ElectronicContractErrors.SignatureRequiredBeforePayment);
+            }
+        }
+
         var package = await packageRepository.GetByIdAsync(mp.PackageId, cancellationToken);
         var memberDetail = await memberRepository.GetMemberDetailByIdAsync(command.MemberId, cancellationToken);
         var customerName = memberDetail?.FullName ?? mp.MemberId.ToString()[..8];
@@ -36,13 +51,7 @@ public sealed class PayMemberPackageCommandHandler(
         var currentUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : (Guid?)null;
 
         var invoices = await invoiceRepository.GetByReferenceIdAsync(mp.Id, cancellationToken);
-        var totalPaid = invoices
-            .Where(i =>
-                string.Equals(i.Status, InvoiceStatus.Paid, StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(i.ReferenceType, InvoiceReferenceType.PackageFreeze, StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(i.ReferenceType, InvoiceReferenceType.PackageTransfer, StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(i.ReferenceType, InvoiceReferenceType.PackageCancellation, StringComparison.OrdinalIgnoreCase))
-            .Sum(i => i.TotalAmount);
+        var totalPaid = await invoiceRepository.GetPaidCoreAmountByPackageIdAsync(mp.Id, cancellationToken);
         var remainingDebt = Math.Max(0m, mp.PriceAtPurchase + mp.VatAmount - totalPaid);
         var payAmount = command.Amount > 0 ? command.Amount : remainingDebt;
 
@@ -71,9 +80,9 @@ public sealed class PayMemberPackageCommandHandler(
 
         var nowUtc = DateTime.UtcNow;
         var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(DateOnly.FromDateTime(nowUtc.AddHours(7)), cancellationToken);
-        var referenceType = await PaymentGatewayHelper.ResolvePackageReferenceTypeAsync(packageRepository, package, cancellationToken);
+        var referenceType = await packageRepository.ResolveInvoiceReferenceTypeAsync(package, cancellationToken);
 
-        var isOnlineGateway = PaymentGatewayHelper.IsOnlineGateway(command.PaymentMethod);
+        var isOnlineGateway = PaymentMethodType.IsOnlineGateway(command.PaymentMethod);
         PaymentGatewayInfoDto? paymentInfo = null;
         Invoice invoice;
         Payment payment;
@@ -96,7 +105,7 @@ public sealed class PayMemberPackageCommandHandler(
 
             invoice = Invoice.Create(invoiceNumber, referenceType, mp.Id, payAmount, payAmount, mp.MemberId, customerName, customerPhone, currentUserId, description: $"Thanh toán hợp đồng {mp.ContractNumber ?? package?.Name ?? mp.Id.ToString()[..8]}");
             payment = Payment.Create(invoice.Id, PaymentMethodType.VietQr, payAmount, orderCode.ToString(), currentUserId, null, gatewayResult.Value.ExpiresAt);
-            paymentInfo = PaymentGatewayHelper.ToInfoDto(gatewayResult.Value, invoice, payAmount);
+            paymentInfo = PaymentGatewayInfoDto.FromGateway(gatewayResult.Value, invoice, payAmount);
         }
         else
         {

@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using GymX.Application.Common.Exceptions;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
@@ -11,117 +10,61 @@ using MediatR;
 
 namespace GymX.Application.Modules.ConsultationRequests.Commands.CreateConsultationRequest;
 
-public partial class CreateConsultationRequestCommandHandler(
+public sealed class CreateConsultationRequestCommandHandler(
     IConsultationRequestRepository consultationRepository,
     INotificationService notificationService,
     IUnitOfWork unitOfWork)
     : IRequestHandler<CreateConsultationRequestCommand, Result<ConsultationRequestDto>>
 {
-    [GeneratedRegex(@"^0[35789]\d{8}$")]
-    private static partial Regex VnPhoneRegex();
-
-    private static string NormalizePhoneNumber(string rawPhone)
-    {
-        var cleaned = rawPhone.Trim()
-            .Replace(" ", string.Empty)
-            .Replace(".", string.Empty)
-            .Replace("-", string.Empty);
-
-        if (cleaned.StartsWith("+84", StringComparison.Ordinal))
-        {
-            cleaned = "0" + cleaned[3..];
-        }
-        else if (cleaned.StartsWith("84", StringComparison.Ordinal) && cleaned.Length == 11)
-        {
-            cleaned = "0" + cleaned[2..];
-        }
-
-        return cleaned;
-    }
-
     public async Task<Result<ConsultationRequestDto>> Handle(
         CreateConsultationRequestCommand request,
         CancellationToken cancellationToken)
     {
-        var normalizedPhone = NormalizePhoneNumber(request.PhoneNumber);
-        if (!VnPhoneRegex().IsMatch(normalizedPhone))
+        var phoneResult = ConsultationRequest.NormalizeAndValidatePhone(request.PhoneNumber);
+        if (!phoneResult.IsSuccess)
         {
-            return Result.Failure<ConsultationRequestDto>(
-                Error.Validation("Consultation.InvalidPhoneNumber", "Số điện thoại phải đúng định dạng di động Việt Nam (10 chữ số, bắt đầu bằng 03, 05, 07, 08 hoặc 09)."));
+            return Result.Failure<ConsultationRequestDto>(phoneResult.Error);
         }
 
-        var normalizedTimeSlot = string.IsNullOrWhiteSpace(request.PreferredTimeSlot)
-            ? ConsultationTimeSlot.Flexible
-            : request.PreferredTimeSlot.Trim().ToUpperInvariant();
-
-        if (!ConsultationTimeSlot.IsValid(normalizedTimeSlot))
+        var utcNow = DateTime.UtcNow;
+        var scheduleResult = ConsultationRequest.ResolveSchedule(
+            request.AppointmentAt,
+            request.PreferredTimeSlot,
+            utcNow);
+        if (!scheduleResult.IsSuccess)
         {
-            return Result.Failure<ConsultationRequestDto>(ConsultationErrors.InvalidTimeSlot);
+            return Result.Failure<ConsultationRequestDto>(scheduleResult.Error);
         }
 
-        var fiveMinutesAgoUtc = DateTime.UtcNow.AddMinutes(-5);
-        var hasRecentDuplicate = await consultationRepository.HasRecentByPhoneAsync(
-            normalizedPhone,
-            fiveMinutesAgoUtc,
-            cancellationToken);
+        var normalizedPhone = phoneResult.Value;
+        var (appointmentAtUtc, normalizedTimeSlot) = scheduleResult.Value;
 
-        if (hasRecentDuplicate)
+        if (await consultationRepository.HasRecentByPhoneAsync(normalizedPhone, utcNow.AddMinutes(-5), cancellationToken))
         {
             return Result.Failure<ConsultationRequestDto>(ConsultationErrors.DuplicateRecentRequest);
         }
 
-        string? packageName = null;
-        if (request.InterestedPackageId.HasValue && request.InterestedPackageId.Value != Guid.Empty)
-        {
-            packageName = await consultationRepository.GetActivePackageNameAsync(
-                request.InterestedPackageId.Value,
-                cancellationToken);
-        }
+        var packageName = request.InterestedPackageId is { } pkgId && pkgId != Guid.Empty
+            ? await consultationRepository.GetActivePackageNameAsync(pkgId, cancellationToken)
+            : null;
 
-        string? trainerName = null;
-        if (request.InterestedTrainerId.HasValue && request.InterestedTrainerId.Value != Guid.Empty)
-        {
-            trainerName = await consultationRepository.GetActiveTrainerNameAsync(
-                request.InterestedTrainerId.Value,
-                cancellationToken);
-        }
+        var trainerName = request.InterestedTrainerId is { } trainerId && trainerId != Guid.Empty
+            ? await consultationRepository.GetActiveTrainerNameAsync(trainerId, cancellationToken)
+            : null;
 
-        var nowVn = DateTime.UtcNow.AddHours(7);
-        var createdId = Guid.Empty;
-
-        const int maxRetryAttempts = 3;
-        for (var attempt = 0; attempt < maxRetryAttempts; attempt++)
-        {
-            var nextCode = await consultationRepository.GenerateNextCodeAsync(nowVn, cancellationToken);
-            var consultation = ConsultationRequest.Create(
-                nextCode,
-                request.FullName.Trim(),
-                normalizedPhone,
-                string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim(),
-                string.IsNullOrEmpty(packageName) ? null : request.InterestedPackageId,
-                packageName,
-                string.IsNullOrEmpty(trainerName) ? null : request.InterestedTrainerId,
-                trainerName,
-                normalizedTimeSlot,
-                string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim());
-
-            try
-            {
-                await consultationRepository.AddAsync(consultation, cancellationToken);
-                await unitOfWork.SaveChangesAsync(cancellationToken);
-                createdId = consultation.Id;
-                break;
-            }
-            catch (UniqueConstraintException) when (attempt < maxRetryAttempts - 1)
-            {
-                consultationRepository.Delete(consultation);
-            }
-        }
+        var createdId = await CreateWithRetryAsync(
+            request,
+            normalizedPhone,
+            packageName,
+            trainerName,
+            normalizedTimeSlot,
+            appointmentAtUtc,
+            utcNow.AddHours(7),
+            cancellationToken);
 
         if (createdId == Guid.Empty)
         {
-            return Result.Failure<ConsultationRequestDto>(
-                Error.Failure("Consultation.CreateFailed", "Không thể ghi nhận yêu cầu tư vấn lúc này. Vui lòng thử lại."));
+            return Result.Failure<ConsultationRequestDto>(ConsultationErrors.CreateFailed);
         }
 
         var detail = await consultationRepository.GetDetailByIdAsync(createdId, cancellationToken);
@@ -130,28 +73,84 @@ public partial class CreateConsultationRequestCommandHandler(
             return Result.Failure<ConsultationRequestDto>(ConsultationErrors.NotFound);
         }
 
+        await NotifyReceptionAsync(detail, cancellationToken);
+        return Result.Success(detail);
+    }
+
+    private async Task<Guid> CreateWithRetryAsync(
+        CreateConsultationRequestCommand request,
+        string normalizedPhone,
+        string? packageName,
+        string? trainerName,
+        string normalizedTimeSlot,
+        DateTime? appointmentAtUtc,
+        DateTime nowVn,
+        CancellationToken cancellationToken)
+    {
+        const int maxRetryAttempts = 3;
+        for (var attempt = 0; attempt < maxRetryAttempts; attempt++)
+        {
+            var nextCode = await consultationRepository.GenerateNextCodeAsync(nowVn, cancellationToken);
+            var consultation = ConsultationRequest.Create(
+                nextCode,
+                request.FullName,
+                normalizedPhone,
+                request.Email,
+                request.InterestedPackageId,
+                packageName,
+                request.InterestedTrainerId,
+                trainerName,
+                normalizedTimeSlot,
+                appointmentAtUtc,
+                request.Note,
+                request.Source ?? ConsultationSource.Website);
+
+            try
+            {
+                await consultationRepository.AddAsync(consultation, cancellationToken);
+                await unitOfWork.SaveChangesAsync(cancellationToken);
+                return consultation.Id;
+            }
+            catch (UniqueConstraintException) when (attempt < maxRetryAttempts - 1)
+            {
+                consultationRepository.Delete(consultation);
+            }
+        }
+
+        return Guid.Empty;
+    }
+
+    private async Task NotifyReceptionAsync(
+        ConsultationRequestDto detail,
+        CancellationToken cancellationToken)
+    {
         var interestSuffix = !string.IsNullOrWhiteSpace(detail.InterestedPackageName)
             ? $" quan tâm gói \"{detail.InterestedPackageName}\""
             : !string.IsNullOrWhiteSpace(detail.InterestedTrainerName)
-            ? $" quan tâm HLV {detail.InterestedTrainerName}"
+            ? $" quan tâm huấn luyện viên {detail.InterestedTrainerName}"
             : string.Empty;
 
-        var notifyContent = $"Khách {detail.FullName} ({detail.PhoneNumber}){interestSuffix} vừa gửi yêu cầu tư vấn tại quầy ({detail.RequestCode}).";
+        var appointmentSuffix = detail.AppointmentAt.HasValue
+            ? $" lúc {detail.AppointmentAt.Value.AddHours(7):HH:mm dd/MM/yyyy}"
+            : string.Empty;
 
-        await notificationService.SendToRoleAsync(
-            RoleCode.Admin,
-            "Yêu cầu tư vấn mới",
-            notifyContent,
-            NotificationType.Consultation,
-            cancellationToken);
+        var notifyContent = $"Khách {detail.FullName} ({detail.PhoneNumber}){interestSuffix} vừa đặt lịch hẹn tư vấn{appointmentSuffix} ({detail.RequestCode}).";
 
-        await notificationService.SendToRoleAsync(
+        var sent = await notificationService.SendToRoleAsync(
             RoleCode.Receptionist,
-            "Yêu cầu tư vấn mới",
+            "Lịch hẹn tư vấn mới",
             notifyContent,
             NotificationType.Consultation,
             cancellationToken);
 
-        return Result.Success(detail);
+        if (sent.Count == 0)
+        {
+            await notificationService.SendToRoleAsync(
+                RoleCode.Admin,
+                "Lịch hẹn tư vấn mới",
+                notifyContent,
+                NotificationType.Consultation,
+                cancellationToken);
+        }
     }
 }

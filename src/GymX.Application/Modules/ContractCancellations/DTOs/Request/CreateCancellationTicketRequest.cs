@@ -9,4 +9,6 @@ public sealed record CreateCancellationTicketRequest(
     string? TicketCode,
     string? Reason,
     string? Note,
-    Guid? SalesEmployeeId = null);
+    Guid? SalesEmployeeId = null,
+    string? PaymentMethod = null,
+    decimal? PaidAmount = null);

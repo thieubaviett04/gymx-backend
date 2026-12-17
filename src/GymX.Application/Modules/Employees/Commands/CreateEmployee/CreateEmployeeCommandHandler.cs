@@ -1,5 +1,4 @@
 using GymX.Application.Common.Exceptions;
-using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Authencation;
 using GymX.Application.Common.Interfaces.Repositories;
@@ -96,11 +95,11 @@ public class CreateEmployeeCommandHandler(
                 Error.Conflict("Employee.CodeCollision", "Không thể tạo tài khoản nhân viên do xung đột dữ liệu duy nhất. Vui lòng thử lại."));
         }
 
-        var emailSubject = "Chào mừng bạn đến với GymFitness - Thông tin tài khoản nhân viên";
+        var emailSubject = "[GymX] Thông tin tài khoản nhân sự";
         var emailBody = EmailTemplates.BuildEmployeeWelcomeEmail(
             fullName: command.FullName,
             employeeCode: employeeCode,
-            position: command.Position,
+            position: NotificationFormatter.RoleOrPosition(command.Position),
             email: command.Email,
             temporaryPassword: rawPassword);
 

@@ -10,5 +10,4 @@ public sealed record CreatePayrollBonusCommand(
     string TargetType,
     string? Position,
     List<Guid>? EmployeeIds,
-    decimal Amount,
-    string Reason) : IRequest<Result<int>>;
+    decimal Amount) : IRequest<Result<int>>;

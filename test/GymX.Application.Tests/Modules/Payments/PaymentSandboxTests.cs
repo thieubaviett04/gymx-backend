@@ -1,6 +1,8 @@
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Modules.Contracts.Commands.RegisterMemberPackage;
+using GymX.Application.Modules.ContractRenewals.Commands.PayRenewalTicket;
 using GymX.Application.Modules.ContractRenewals.Commands.RenewMemberPackage;
+using GymX.Application.Modules.Contracts.Commands.PayContractTicket;
 using GymX.Application.Modules.Payments.Commands.HandleWebhook;
 using GymX.Application.Modules.Payments.Commands.ProcessWebhookPayload;
 using GymX.Application.Modules.Payments.Queries.GetPaymentStatus;
@@ -185,27 +187,74 @@ public class PaymentSandboxTests
         memberPackageRepo.SavedMemberPackages.Add(existingPackage);
 
         var renewalRepo = new FakeRenewalHistoryRepo();
+        var electronicContractRepo = new FakeElectronicContractRepo();
+        var eContractFakes = new FakeElectronicContractDependencies();
+        var dateTimeProvider = new FakeDateTimeProvider();
         var renewHandler = new RenewMemberPackageCommandHandler(
             memberRepo,
             memberPackageRepo,
             packageRepo,
-            invoiceRepo,
             renewalRepo,
-            new FakePaymentService(),
             currentUserService,
             new FakeNotificationService(),
-            unitOfWork);
+            unitOfWork,
+            FakeEmployeeRepoFactory.Create(),
+            electronicContractRepo,
+            eContractFakes,
+            eContractFakes,
+            eContractFakes,
+            eContractFakes,
+            eContractFakes,
+            dateTimeProvider);
 
         var renewResult = await renewHandler.Handle(
             new RenewMemberPackageCommand(memberId, 30, 10, 700000m, PaymentMethodType.VietQr, null, memberPackageId),
             CancellationToken.None);
 
         Assert.True(renewResult.IsSuccess);
-        Assert.NotNull(renewResult.Value.PaymentInfo);
         Assert.Equal(originalEndDate, existingPackage.EndDate);
         Assert.Equal(700000m, existingPackage.PriceAtPurchase);
+        var renewalTicket = renewalRepo.Items[0];
+        Assert.Equal(RenewalTicketStatus.PendingSignature, renewalTicket.Status);
+        Assert.Empty(invoiceRepo.SavedInvoices);
 
-        var orderCode = renewResult.Value.PaymentInfo!.OrderCode;
+        electronicContractRepo.SavedContracts[0].MarkSigned(
+            DateTime.UtcNow,
+            DateTime.UtcNow,
+            "sig.png",
+            "signed.pdf",
+            "hash",
+            "CN=GymX",
+            "CN=GymX",
+            "thumb",
+            "serial",
+            ElectronicContractDefaults.SignatureAlgorithm,
+            "127.0.0.1",
+            "test");
+        renewalTicket.MarkSignedAwaitingPayment();
+        var lifecycle = new FakeSimpleTicketLifecycleService(memberPackageRepo);
+        var payTicketHandler = new PayRenewalTicketCommandHandler(
+            memberRepo,
+            memberPackageRepo,
+            renewalRepo,
+            invoiceRepo,
+            lifecycle,
+            new FakePaymentService(),
+            currentUserService,
+            new FakeNotificationService(),
+            unitOfWork,
+            electronicContractRepo,
+            dateTimeProvider,
+            sender: null!,
+            NullLogger<PayRenewalTicketCommandHandler>.Instance);
+        var payTicketResult = await payTicketHandler.Handle(
+            new PayRenewalTicketCommand(renewalTicket.Id, PaymentMethodType.VietQr, 700000m),
+            CancellationToken.None);
+
+        Assert.True(payTicketResult.IsSuccess);
+        Assert.NotNull(payTicketResult.Value.PaymentInfo);
+
+        var orderCode = payTicketResult.Value.PaymentInfo!.OrderCode;
         var webhookHandler = new HandlePaymentWebhookCommandHandler(
             invoiceRepo,
             memberPackageRepo,
@@ -213,7 +262,9 @@ public class PaymentSandboxTests
             unitOfWork,
             notifier,
             new FakeNotificationService(),
-            NullLogger<HandlePaymentWebhookCommandHandler>.Instance);
+            NullLogger<HandlePaymentWebhookCommandHandler>.Instance,
+            renewalHistoryRepository: renewalRepo,
+            contractTicketLifecycleService: lifecycle);
 
         var firstCall = await webhookHandler.Handle(new HandlePaymentWebhookCommand(orderCode, true), CancellationToken.None);
         var secondCall = await webhookHandler.Handle(new HandlePaymentWebhookCommand(orderCode, true), CancellationToken.None);
@@ -259,23 +310,67 @@ public class PaymentSandboxTests
         memberPackageRepo.SavedMemberPackages.Add(existingPackage);
 
         var renewalRepo = new FakeRenewalHistoryRepo();
+        var electronicContractRepo = new FakeElectronicContractRepo();
+        var eContractFakes = new FakeElectronicContractDependencies();
+        var dateTimeProvider = new FakeDateTimeProvider();
         var renewHandler = new RenewMemberPackageCommandHandler(
             memberRepo,
             memberPackageRepo,
             packageRepo,
-            invoiceRepo,
             renewalRepo,
-            new FakePaymentService(),
             currentUserService,
             new FakeNotificationService(),
-            unitOfWork);
+            unitOfWork,
+            FakeEmployeeRepoFactory.Create(),
+            electronicContractRepo,
+            eContractFakes,
+            eContractFakes,
+            eContractFakes,
+            eContractFakes,
+            eContractFakes,
+            dateTimeProvider);
 
         var renewResult = await renewHandler.Handle(
             new RenewMemberPackageCommand(memberId, 30, null, 700000m, "VIETQR", null, memberPackageId),
             CancellationToken.None);
 
         Assert.True(renewResult.IsSuccess);
-        Assert.NotNull(renewResult.Value.PaymentInfo);
+        var renewalTicket = renewalRepo.Items[0];
+        electronicContractRepo.SavedContracts[0].MarkSigned(
+            DateTime.UtcNow,
+            DateTime.UtcNow,
+            "sig.png",
+            "signed.pdf",
+            "hash",
+            "CN=GymX",
+            "CN=GymX",
+            "thumb",
+            "serial",
+            ElectronicContractDefaults.SignatureAlgorithm,
+            "127.0.0.1",
+            "test");
+        renewalTicket.MarkSignedAwaitingPayment();
+        var lifecycle = new FakeSimpleTicketLifecycleService(memberPackageRepo);
+        var payTicketHandler = new PayRenewalTicketCommandHandler(
+            memberRepo,
+            memberPackageRepo,
+            renewalRepo,
+            invoiceRepo,
+            lifecycle,
+            new FakePaymentService(),
+            currentUserService,
+            new FakeNotificationService(),
+            unitOfWork,
+            electronicContractRepo,
+            dateTimeProvider,
+            sender: null!,
+            NullLogger<PayRenewalTicketCommandHandler>.Instance);
+        var payTicketResult = await payTicketHandler.Handle(
+            new PayRenewalTicketCommand(renewalTicket.Id, "VIETQR", 700000m),
+            CancellationToken.None);
+
+        Assert.True(payTicketResult.IsSuccess);
+        Assert.NotNull(payTicketResult.Value.PaymentInfo);
 
         var webhookHandler = new HandlePaymentWebhookCommandHandler(
             invoiceRepo,
@@ -287,7 +382,7 @@ public class PaymentSandboxTests
             NullLogger<HandlePaymentWebhookCommandHandler>.Instance);
 
         var cancelResult = await webhookHandler.Handle(
-            new HandlePaymentWebhookCommand(renewResult.Value.PaymentInfo!.OrderCode, false),
+            new HandlePaymentWebhookCommand(payTicketResult.Value.PaymentInfo!.OrderCode, false),
             CancellationToken.None);
 
         Assert.True(cancelResult.IsSuccess);
@@ -426,23 +521,71 @@ public class PaymentSandboxTests
         Assert.Equal(InvoiceReferenceType.PtSession, invoiceRepo.SavedInvoices[0].ReferenceType);
         Assert.Equal(InvoiceStatus.Paid, invoiceRepo.SavedInvoices[0].Status);
 
+        var onlineRenewRepo = new FakeRenewalHistoryRepo();
+        var electronicContractRepo = new FakeElectronicContractRepo();
+        var eContractFakes = new FakeElectronicContractDependencies();
+        var dateTimeProvider = new FakeDateTimeProvider();
         var onlineRenewHandler = new RenewMemberPackageCommandHandler(
             memberRepo,
             memberPackageRepo,
             packageRepo,
-            invoiceRepo,
-            new FakeRenewalHistoryRepo(),
-            new FakePaymentService(),
+            onlineRenewRepo,
             currentUserService,
             new FakeNotificationService(),
-            unitOfWork);
+            unitOfWork,
+            FakeEmployeeRepoFactory.Create(),
+            electronicContractRepo,
+            eContractFakes,
+            eContractFakes,
+            eContractFakes,
+            eContractFakes,
+            eContractFakes,
+            dateTimeProvider);
 
         var onlineRenewResult = await onlineRenewHandler.Handle(
             new RenewMemberPackageCommand(memberId, 30, 5, 2000000m, "VIETQR", null, cashRegisterResult.Value.Id),
             CancellationToken.None);
 
         Assert.True(onlineRenewResult.IsSuccess);
-        Assert.NotNull(onlineRenewResult.Value.PaymentInfo);
+        Assert.Single(invoiceRepo.SavedInvoices);
+
+        var onlineRenewTicket = onlineRenewRepo.Items[0];
+        electronicContractRepo.SavedContracts[0].MarkSigned(
+            DateTime.UtcNow,
+            DateTime.UtcNow,
+            "sig.png",
+            "signed.pdf",
+            "hash",
+            "CN=GymX",
+            "CN=GymX",
+            "thumb",
+            "serial",
+            ElectronicContractDefaults.SignatureAlgorithm,
+            "127.0.0.1",
+            "test");
+        onlineRenewTicket.MarkSignedAwaitingPayment();
+        var lifecycle = new FakeSimpleTicketLifecycleService(memberPackageRepo);
+        var payTicketHandler = new PayRenewalTicketCommandHandler(
+            memberRepo,
+            memberPackageRepo,
+            onlineRenewRepo,
+            invoiceRepo,
+            lifecycle,
+            new FakePaymentService(),
+            currentUserService,
+            new FakeNotificationService(),
+            unitOfWork,
+            electronicContractRepo,
+            dateTimeProvider,
+            sender: null!,
+            NullLogger<PayRenewalTicketCommandHandler>.Instance);
+        var payTicketResult = await payTicketHandler.Handle(
+            new PayRenewalTicketCommand(onlineRenewTicket.Id, "VIETQR", 2000000m),
+            CancellationToken.None);
+
+        Assert.True(payTicketResult.IsSuccess);
+        Assert.NotNull(payTicketResult.Value.PaymentInfo);
+        Assert.Equal(2, invoiceRepo.SavedInvoices.Count);
         Assert.Equal(InvoiceReferenceType.PackageRenewal, invoiceRepo.SavedInvoices[1].ReferenceType);
         Assert.Equal(InvoiceStatus.Pending, invoiceRepo.SavedInvoices[1].Status);
 
@@ -453,10 +596,12 @@ public class PaymentSandboxTests
             unitOfWork,
             notifier,
             new FakeNotificationService(),
-            NullLogger<HandlePaymentWebhookCommandHandler>.Instance);
+            NullLogger<HandlePaymentWebhookCommandHandler>.Instance,
+            renewalHistoryRepository: onlineRenewRepo,
+            contractTicketLifecycleService: lifecycle);
 
         var webhookResult = await webhookHandler.Handle(
-            new HandlePaymentWebhookCommand(onlineRenewResult.Value.PaymentInfo!.OrderCode, true),
+            new HandlePaymentWebhookCommand(payTicketResult.Value.PaymentInfo!.OrderCode, true),
             CancellationToken.None);
 
         Assert.True(webhookResult.IsSuccess);

@@ -1,4 +1,4 @@
-using GymX.Application.Common.Helpers;
+using GymX.Application.Common.Utilities;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Notifications.DTOs;
@@ -27,7 +27,7 @@ public class NotificationService(
         CancellationToken cancellationToken = default)
     {
         var cleanTitle = NotificationFormatter.NormalizeText(title);
-        var cleanContent = EnsureSentencePunctuation(NotificationFormatter.NormalizeText(content));
+        var cleanContent = EnsureSentencePunctuation(NotificationFormatter.CompactContent(content));
         var notification = Notification.Create(userId, cleanTitle, cleanContent, notificationType);
 
         await notificationRepository.AddAsync(notification, cancellationToken);
@@ -53,7 +53,7 @@ public class NotificationService(
         }
 
         var cleanTitle = NotificationFormatter.NormalizeText(title);
-        var cleanContent = EnsureSentencePunctuation(NotificationFormatter.NormalizeText(content));
+        var cleanContent = EnsureSentencePunctuation(NotificationFormatter.CompactContent(content));
         var notifications = idList.Select(uid => Notification.Create(uid, cleanTitle, cleanContent, notificationType)).ToList();
 
         await notificationRepository.AddRangeAsync(notifications, cancellationToken);
@@ -140,12 +140,7 @@ public class NotificationService(
             return "Hệ thống";
         }
 
-        var roleLabel = ResolvePrimaryRoleLabel(actor.Value.Roles);
-        var actorName = string.IsNullOrWhiteSpace(actor.Value.FullName)
-            ? currentUserService.Email ?? "Nhân sự"
-            : actor.Value.FullName.Trim();
-
-        return $"{actorName} ({roleLabel})";
+        return ResolvePrimaryRoleLabel(actor.Value.Roles);
     }
 
     private static string EnsureSentencePunctuation(string content)
@@ -174,7 +169,7 @@ public class NotificationService(
 
         if (roles.Contains(RoleCode.Trainer, StringComparer.OrdinalIgnoreCase))
         {
-            return "HLV";
+            return "Huấn luyện viên";
         }
 
         if (roles.Contains(RoleCode.Member, StringComparer.OrdinalIgnoreCase))

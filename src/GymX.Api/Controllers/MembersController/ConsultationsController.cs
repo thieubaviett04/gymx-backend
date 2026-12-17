@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using GymX.Api.Common.Controllers;
 using GymX.Application.Modules.ConsultationRequests.Commands.CreateConsultationRequest;
+using GymX.Application.Modules.ConsultationRequests.Commands.DeleteConsultationRequest;
 using GymX.Application.Modules.ConsultationRequests.Commands.UpdateConsultationStatus;
 using GymX.Application.Modules.ConsultationRequests.DTOs.Request;
 using GymX.Application.Modules.ConsultationRequests.Queries.GetConsultationRequestById;
@@ -65,4 +66,11 @@ public class ConsultationsController : ApiControllerBase
             new UpdateConsultationStatusCommand(id, payload.Status, payload.StaffNote, actorUserId),
             cancellationToken));
     }
+
+    [HttpDelete("/api/v1/admin/consultations/{id:guid}")]
+    [Authorize(Roles = $"{RoleCode.Admin},{RoleCode.Receptionist}")]
+    public async Task<IActionResult> DeleteConsultation(
+        [FromRoute] Guid id,
+        CancellationToken cancellationToken = default)
+        => HandleResult(await Sender.Send(new DeleteConsultationRequestCommand(id), cancellationToken));
 }

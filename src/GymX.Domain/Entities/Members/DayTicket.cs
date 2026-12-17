@@ -181,6 +181,78 @@ public class DayTicket : EntityAuditBase
         };
     }
 
+    public static (bool EffectiveApplyVat, decimal EffectiveVatPercent, VatPricing Pricing) CalculateOrderPricing(
+        decimal unitPrice,
+        int quantity,
+        bool applyVat,
+        decimal vatPercent,
+        bool priceIncludesVat)
+    {
+        var baseSubtotal = unitPrice * quantity;
+        var effectiveApplyVat = baseSubtotal > 0 && applyVat;
+        var effectiveVatPercent = effectiveApplyVat ? vatPercent : 0m;
+        var pricing = VatPricing.Calculate(baseSubtotal, effectiveApplyVat, effectiveVatPercent, priceIncludesVat);
+        return (effectiveApplyVat, effectiveVatPercent, pricing);
+    }
+
+    public static List<DayTicket> CreateOrderBatch(
+        bool isOnlineGateway,
+        bool isGrouped,
+        int quantity,
+        decimal unitPrice,
+        decimal totalAmount,
+        decimal vatTotal,
+        bool applyVat,
+        decimal vatPercent,
+        bool priceIncludesVat,
+        Guid soldBy,
+        DateOnly ticketDate,
+        Guid? memberId,
+        string customerName,
+        string? customerPhone,
+        string customerType,
+        string ticketTypeCode,
+        string ticketTypeName,
+        string paymentMethod,
+        string? soldByName,
+        string? note,
+        Func<string> nextTicketCode)
+    {
+        var status = isOnlineGateway ? TicketStatus.PendingPayment : TicketStatus.Active;
+        if (isGrouped)
+        {
+            return
+            [
+                BuildTicket(
+                    status, soldBy, totalAmount, ticketDate, memberId, customerName, customerPhone,
+                    nextTicketCode(), customerType, ticketTypeCode, ticketTypeName, quantity, true,
+                    unitPrice, applyVat, vatPercent, vatTotal, applyVat && priceIncludesVat,
+                    paymentMethod, null, soldByName, note)
+            ];
+        }
+
+        var perTicketPrice = Math.Floor(totalAmount / quantity);
+        var priceRemainder = totalAmount - perTicketPrice * quantity;
+        var perTicketVat = Math.Floor(vatTotal / quantity);
+        var vatRemainder = vatTotal - perTicketVat * quantity;
+
+        var tickets = new List<DayTicket>(quantity);
+        for (var index = 0; index < quantity; index++)
+        {
+            tickets.Add(BuildTicket(
+                status, soldBy,
+                perTicketPrice + (index == 0 ? priceRemainder : 0m),
+                ticketDate, memberId, customerName, customerPhone,
+                nextTicketCode(), customerType, ticketTypeCode, ticketTypeName, 1, false,
+                unitPrice, applyVat, vatPercent,
+                perTicketVat + (index == 0 ? vatRemainder : 0m),
+                applyVat && priceIncludesVat,
+                paymentMethod, null, soldByName, note));
+        }
+
+        return tickets;
+    }
+
     public void AttachInvoice(Guid invoiceId)
     {
         InvoiceId = invoiceId;

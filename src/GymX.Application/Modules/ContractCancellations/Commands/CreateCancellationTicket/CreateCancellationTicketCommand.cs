@@ -15,4 +15,6 @@ public sealed record CreateCancellationTicketCommand(
     string? TicketCode = null,
     string? Reason = null,
     string? Note = null,
-    Guid? SalesEmployeeId = null) : IRequest<Result<CancellationTicketDetailDto>>;
+    Guid? SalesEmployeeId = null,
+    string? PaymentMethod = null,
+    decimal? PaidAmount = null) : IRequest<Result<CancellationTicketDetailDto>>;

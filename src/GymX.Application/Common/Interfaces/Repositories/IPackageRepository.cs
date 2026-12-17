@@ -22,6 +22,7 @@ public interface IPackageRepository : IGenericRepository<Package>
         bool enforceEffectiveDates = false,
         CancellationToken cancellationToken = default);
     Task<PackageDetailDto?> GetPackageDetailByIdAsync(Guid packageId, CancellationToken cancellationToken = default);
+    Task<string> ResolveInvoiceReferenceTypeAsync(Package? package, CancellationToken cancellationToken = default);
     Task<PagedResult<PackageActiveMemberDto>> GetPackageActiveMembersPagedAsync(
         Guid packageId,
         int pageIndex,

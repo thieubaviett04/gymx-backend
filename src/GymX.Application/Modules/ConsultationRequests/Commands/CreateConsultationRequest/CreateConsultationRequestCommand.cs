@@ -12,7 +12,9 @@ public record CreateConsultationRequestCommand(
     Guid? InterestedPackageId,
     Guid? InterestedTrainerId,
     string? PreferredTimeSlot,
-    string? Note) : IRequest<Result<ConsultationRequestDto>>
+    string? Note,
+    DateTime? AppointmentAt = null,
+    string? Source = null) : IRequest<Result<ConsultationRequestDto>>
 {
     public static CreateConsultationRequestCommand FromPayload(CreateConsultationRequestPayload payload) =>
         new(
@@ -22,5 +24,7 @@ public record CreateConsultationRequestCommand(
             payload.InterestedPackageId,
             payload.InterestedTrainerId,
             payload.PreferredTimeSlot,
-            payload.Note);
+            payload.Note,
+            payload.AppointmentAt,
+            payload.Source);
 }

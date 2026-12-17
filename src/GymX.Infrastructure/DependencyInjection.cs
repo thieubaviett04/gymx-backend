@@ -1,8 +1,13 @@
 using GymX.Application.Common.Interfaces;
+using GymX.Application.Common.Interfaces.Ai;
+using GymX.Application.Common.Interfaces.ElectronicContracts;
 using GymX.Infrastructure.Options;
 using GymX.Infrastructure.Persistence;
 using GymX.Infrastructure.Persistence.Interceptors;
 using GymX.Infrastructure.Services;
+using GymX.Infrastructure.Services.Ai;
+using GymX.Infrastructure.Services.ElectronicContracts;
+using GymX.Infrastructure.Services.ElectronicContracts.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,6 +17,7 @@ using GymX.Infrastructure.Repositories;
 using GymX.Infrastructure.Services.Authentication;
 using Microsoft.Extensions.Options;
 using PayOS;
+using StackExchange.Redis;
 
 namespace GymX.Infrastructure
 {
@@ -24,7 +30,9 @@ namespace GymX.Infrastructure
             services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
             services.Configure<RedisOptions>(configuration.GetSection(RedisOptions.SectionName));
             services.Configure<MailOptions>(configuration.GetSection(MailOptions.SectionName));
+            services.Configure<DigitalSigningOptions>(configuration.GetSection(DigitalSigningOptions.SectionName));
             services.AddMemoryCache();
+            services.AddDistributedMemoryCache();
             services.AddHttpContextAccessor();
             services.AddScoped<ICurrentUserService, CurrentUserService>();
             services.AddSingleton<IDateTimeProvider, DateTimeProvider>();
@@ -45,8 +53,6 @@ namespace GymX.Infrastructure
                 });
                 options.ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
             });
-            services.AddScoped<IApplicationDbContext>(sp =>
-                sp.GetRequiredService<ApplicationDbContext>());
 
             services.AddScoped<IUnitOfWork, UnitOfWork>();
             services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepository<>));
@@ -79,20 +85,33 @@ namespace GymX.Infrastructure
             services.AddScoped<IFinancialAnalyticsRepository, FinancialAnalyticsRepository>();
             services.AddScoped<IAnalyticsRealtimeNotifier, SignalRAnalyticsRealtimeNotifier>();
             services.AddScoped<INotificationRepository, NotificationRepository>();
+            services.AddScoped<IElectronicContractRepository, ElectronicContractRepository>();
+            services.AddScoped<IElectronicContractSnapshotRepository, ElectronicContractSnapshotRepository>();
+            services.AddScoped<IPrivateContractStorage, PrivateContractStorage>();
+            services.AddScoped<IElectronicContractTokenService, ElectronicContractTokenService>();
+            services.AddScoped<IElectronicContractTemplateBuilder, ElectronicContractTemplateBuilder>();
+            services.AddScoped<IElectronicContractPdfGenerator, ElectronicContractPdfGenerator>();
+            services.AddSingleton<IPdfDigitalSigner, PdfDigitalSigner>();
+            services.AddScoped<IContractPdfSealingService, ContractPdfSealingService>();
+            services.AddScoped<IElectronicContractEmailComposer, ElectronicContractEmailComposer>();
+            services.AddSingleton<IContractLockProvider, ElectronicContractLockRegistry>();
+            services.AddScoped<IContractResendCooldownStore, ElectronicContractResendCooldown>();
+            services.AddScoped<IContractNotificationDispatcher, ElectronicContractNotificationDispatcher>();
             services.AddScoped<INotificationService, NotificationService>();
             services.AddScoped<IGoogleAuthService, GoogleAuthService>();    
             services.AddScoped<IJwtService, JwtService>();
             services.AddScoped<IPasswordHasher, PasswordHasher>();
             services.AddScoped<IEmailService, EmailService>();
+            services.AddScoped<IConsultationEmailNotificationService, ConsultationEmailNotificationService>();
             services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
             services.AddScoped<IFileStorageService, LocalFileStorageService>();
 
-            // Face++ Face Recognition
             services.Configure<FacePlusPlusOptions>(configuration.GetSection(FacePlusPlusOptions.SectionName));
             services.AddHttpClient<IFaceRecognitionService, FaceRecognitionService>(client =>
             {
                 client.Timeout = TimeSpan.FromSeconds(30);
             });
+            services.AddScoped<IFaceEnrollmentService, FaceEnrollmentService>();
 
             var payOsSection = configuration.GetSection(GymX.Infrastructure.Options.PayOSOptions.SectionName);
             services.Configure<GymX.Infrastructure.Options.PayOSOptions>(payOsSection);
@@ -108,6 +127,40 @@ namespace GymX.Infrastructure
 
             services.AddHostedService<ExpiredPaymentCleanupService>();
             services.AddHostedService<ViolationSuspensionExpiryService>();
+            services.AddHostedService<ScheduledContractTicketService>();
+
+            services.Configure<GeminiOptions>(configuration.GetSection(GeminiOptions.SectionName));
+            var redisConnStr = configuration.GetSection(RedisOptions.SectionName).GetValue<string>("ConnectionString");
+            if (!string.IsNullOrWhiteSpace(redisConnStr))
+            {
+                services.AddSingleton<IConnectionMultiplexer>(_ =>
+                {
+                    var configOptions = ConfigurationOptions.Parse(redisConnStr);
+                    configOptions.AbortOnConnectFail = false;
+                    configOptions.ConnectTimeout = 1500;
+                    configOptions.SyncTimeout = 1500;
+                    return ConnectionMultiplexer.Connect(configOptions);
+                });
+            }
+
+            services.AddSingleton<IAiCacheStore, ResilientRedisCacheStore>();
+            services.AddSingleton<IAiTraceRecorder, FileAndRedisTraceRecorder>();
+            services.AddSingleton<IAiRateLimiter, AiRateLimiter>();
+            services.AddSingleton<IPromptInjectionGuard, PromptInjectionGuard>();
+            services.AddSingleton<IAiModelRouter, AiModelRouter>();
+            services.AddSingleton<IAiSystemPromptBuilder, AiSystemPromptBuilder>();
+            services.AddSingleton<IAiResponseBuilder, AiResponseBuilder>();
+            services.AddScoped<IAiKnowledgeIndexBuilder, AiKnowledgeIndexBuilder>();
+            services.AddScoped<IAiKnowledgeRetriever, AiKnowledgeRetriever>();
+            services.AddScoped<IAiToolExecutor, AiConsultationToolExecutor>();
+            services.AddScoped<AiConsultationContextCoordinator>();
+            services.AddScoped<AiConsultationStreamRunner>();
+            services.AddScoped<IAiConsultationOrchestrator, AiConsultationOrchestrator>();
+            services.AddHttpClient<IGeminiClient, GeminiClient>((serviceProvider, client) =>
+            {
+                var geminiOptions = serviceProvider.GetRequiredService<IOptions<GeminiOptions>>().Value;
+                client.Timeout = TimeSpan.FromSeconds(Math.Clamp(geminiOptions.TimeoutSeconds, 5, 60));
+            });
 
             return services;
         }

@@ -1,20 +1,28 @@
 using System.Linq.Expressions;
 using GymX.Application.Common.Interfaces;
+using GymX.Application.Common.Interfaces.ElectronicContracts;
 using GymX.Application.Common.Interfaces.Repositories;
+using GymX.Application.Modules.Contracts.Commands.PayContractTicket;
 using GymX.Application.Modules.Contracts.Commands.RegisterMemberPackage;
 using GymX.Application.Modules.Contracts.DTOs.Response;
+using GymX.Application.Modules.ContractRenewals.Commands.PayRenewalTicket;
 using GymX.Application.Modules.ContractRenewals.Commands.RenewMemberPackage;
+using GymX.Application.Modules.ElectronicContracts.DTOs.Response;
+using GymX.Application.Modules.Payments.DTOs;
 using GymX.Application.Modules.ContractTransfers.DTOs.Response;
 using GymX.Application.Modules.Invoices.DTOs.Response;
 using GymX.Application.Modules.Members.DTOs.Response;
 using GymX.Application.Modules.Packages.DTOs.Response;
+using GymX.Application.Tests.Modules.ElectronicContracts;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
 using GymX.Domain.Constants.Contracts;
 using GymX.Domain.Constants.Finance;
+using GymX.Domain.Entities.Contracts;
 using GymX.Domain.Entities.Finance;
 using GymX.Domain.Entities.Members;
 using GymX.Domain.Entities.Packages;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace GymX.Application.Tests.Modules.Members;
 
@@ -227,16 +235,27 @@ public class RegisterAndRenewMemberPackageTests
         typeof(MemberPackage).GetProperty("Id")?.SetValue(existingPackage, packageInstanceId);
         memberPackageRepo.SavedMemberPackages.Add(existingPackage);
 
+        var renewalRepo = new FakeRenewalHistoryRepo();
+        var electronicContractRepo = new FakeElectronicContractRepo();
+        var eContractFakes = new FakeElectronicContractDependencies();
+        var employeeRepo = FakeEmployeeRepoFactory.Create();
+        var dateTimeProvider = new FakeDateTimeProvider();
         var handler = new RenewMemberPackageCommandHandler(
             memberRepo,
             memberPackageRepo,
             packageRepo,
-            invoiceRepo,
-            new FakeRenewalHistoryRepo(),
-            new FakePaymentService(),
+            renewalRepo,
             currentUserService,
             new FakeNotificationService(),
-            unitOfWork);
+            unitOfWork,
+            employeeRepo,
+            electronicContractRepo,
+            eContractFakes,
+            eContractFakes,
+            eContractFakes,
+            eContractFakes,
+            eContractFakes,
+            dateTimeProvider);
 
         var command = new RenewMemberPackageCommand(
             memberId,
@@ -250,15 +269,60 @@ public class RegisterAndRenewMemberPackageTests
         var result = await handler.Handle(command, CancellationToken.None);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(1100000, result.Value.Price);
+        Assert.Equal(500000, result.Value.Price);
         Assert.Equal(MemberPackageStatus.Active, result.Value.Status);
+        Assert.Single(renewalRepo.Items);
+        var ticket = renewalRepo.Items[0];
+        Assert.Equal(RenewalTicketStatus.PendingSignature, ticket.Status);
+        Assert.Null(ticket.InvoiceId);
+        Assert.Single(electronicContractRepo.SavedContracts);
+        Assert.Empty(invoiceRepo.SavedInvoices);
+        Assert.Empty(invoiceRepo.SavedPayments);
 
+        var savedContract = electronicContractRepo.SavedContracts[0];
+        savedContract.MarkSigned(
+            DateTime.UtcNow,
+            DateTime.UtcNow,
+            "sig.png",
+            "signed.pdf",
+            "hash",
+            "CN=GymX",
+            "CN=GymX",
+            "thumb",
+            "serial",
+            ElectronicContractDefaults.SignatureAlgorithm,
+            "127.0.0.1",
+            "test");
+        ticket.MarkSignedAwaitingPayment();
+        var lifecycle = new FakeSimpleTicketLifecycleService(memberPackageRepo);
+        var payHandler = new PayRenewalTicketCommandHandler(
+            memberRepo,
+            memberPackageRepo,
+            renewalRepo,
+            invoiceRepo,
+            lifecycle,
+            new FakePaymentService(),
+            currentUserService,
+            new FakeNotificationService(),
+            unitOfWork,
+            electronicContractRepo,
+            dateTimeProvider,
+            sender: null!,
+            NullLogger<PayRenewalTicketCommandHandler>.Instance);
+
+        var payResult = await payHandler.Handle(
+            new PayRenewalTicketCommand(ticket.Id, PaymentMethodType.Cash, 600000m),
+            CancellationToken.None);
+
+        Assert.True(payResult.IsSuccess);
+        Assert.Equal(RenewalTicketStatus.Active, ticket.Status);
+        Assert.Equal(1100000m, existingPackage.PriceAtPurchase);
         Assert.Single(invoiceRepo.SavedInvoices);
         var invoice = invoiceRepo.SavedInvoices[0];
         Assert.Equal(InvoiceStatus.Paid, invoice.Status);
         Assert.Equal(600000, invoice.TotalAmount);
         Assert.Equal(staffUserId, invoice.CreatorId);
-
+        Assert.Equal(invoice.Id, ticket.InvoiceId);
         Assert.Single(invoiceRepo.SavedPayments);
         var payment = invoiceRepo.SavedPayments[0];
         Assert.Equal(PaymentTransactionStatus.Success, payment.Status);
@@ -319,6 +383,7 @@ public class FakeMemberRepo : IMemberRepository
                 Id = m.Id,
                 MemberCode = m.MemberCode,
                 FullName = "Hoi Vien Test",
+                Email = "hoivien@example.com",
                 PhoneNumber = "0901234567"
             });
         }
@@ -405,6 +470,19 @@ public class FakeMemberPackageRepo : IMemberPackageRepository
     {
         var pkg = SavedMemberPackages.FirstOrDefault(p => p.Id == id && p.MemberId == memberId);
         return Task.FromResult(pkg);
+    }
+
+    public async Task<MemberPackage?> ResolveRenewalTargetAsync(Guid memberId, Guid? requestedPackageId, CancellationToken cancellationToken = default)
+    {
+        if (requestedPackageId.HasValue)
+        {
+            var requested = await GetByIdAndMemberIdAsync(requestedPackageId.Value, memberId, cancellationToken);
+            if (requested is not null)
+                return requested;
+        }
+
+        return await GetActiveByMemberIdAsync(memberId, cancellationToken)
+            ?? SavedMemberPackages.Where(p => p.MemberId == memberId).OrderByDescending(p => p.CreatedDate).FirstOrDefault();
     }
 
     public Task<PagedResult<AdminMemberPackageSummaryDto>> GetMemberPackagesPagedAsync(
@@ -542,6 +620,14 @@ public class FakePackageRepo : IPackageRepository
             CreatedDate = package.CreatedDate
         });
     }
+    public async Task<string> ResolveInvoiceReferenceTypeAsync(Package? package, CancellationToken cancellationToken = default)
+    {
+        if (package is null) return InvoiceReferenceType.Package;
+        var detail = await GetPackageDetailByIdAsync(package.Id, cancellationToken);
+        return Package.IsPersonalTrainingPackage(detail?.CategoryCode, detail?.CategoryName, package.PackageCode, package.Name)
+            ? InvoiceReferenceType.PtSession
+            : InvoiceReferenceType.Package;
+    }
     public Task<PagedResult<PackageActiveMemberDto>> GetPackageActiveMembersPagedAsync(
         Guid packageId,
         int pageIndex,
@@ -606,6 +692,15 @@ public class FakeInvoiceRepo : IInvoiceRepository
     public Task<Invoice?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) => Task.FromResult(SavedInvoices.FirstOrDefault(x => x.Id == id));
     public Task<IReadOnlyList<Invoice>> GetByReferenceIdAsync(Guid referenceId, CancellationToken cancellationToken = default)
         => Task.FromResult<IReadOnlyList<Invoice>>(SavedInvoices.Where(x => x.ReferenceId == referenceId).ToList());
+
+    public Task<decimal> GetPaidCoreAmountByPackageIdAsync(Guid memberPackageId, CancellationToken cancellationToken = default)
+        => Task.FromResult(SavedInvoices
+            .Where(x => x.ReferenceId == memberPackageId &&
+                        x.Status == InvoiceStatus.Paid &&
+                        x.ReferenceType != InvoiceReferenceType.PackageFreeze &&
+                        x.ReferenceType != InvoiceReferenceType.PackageTransfer &&
+                        x.ReferenceType != InvoiceReferenceType.PackageCancellation)
+            .Sum(x => x.TotalAmount));
     public Task<Invoice?> GetByInvoiceNumberAsync(string invoiceNumber, CancellationToken cancellationToken = default) => Task.FromResult(SavedInvoices.FirstOrDefault(x => x.InvoiceNumber == invoiceNumber));
     public Task UpdateAsync(Invoice invoice, CancellationToken cancellationToken = default) => Task.CompletedTask;
     public Task<InvoiceSummaryDto?> GetInvoiceSummaryByIdAsync(Guid id, CancellationToken cancellationToken = default) => Task.FromResult<InvoiceSummaryDto?>(null);
@@ -618,6 +713,11 @@ public class FakeCurrentUser : ICurrentUserService
 {
     public string? UserId { get; set; }
     public string? Email { get; set; }
+}
+
+public sealed class FakeDateTimeProvider : IDateTimeProvider
+{
+    public DateTime UtcNow { get; set; } = DateTime.UtcNow;
 }
 
 public class FakeUow : IUnitOfWork
@@ -650,4 +750,272 @@ public class FakePaymentService : IPaymentService
 
     public Task<Result<PaymentWebhookVerificationResult>> VerifyWebhookAsync(string rawPayload, CancellationToken cancellationToken = default)
         => Task.FromResult(Result<PaymentWebhookVerificationResult>.Success(new PaymentWebhookVerificationResult(0, true, "PAID")));
+}
+
+public class FakeSimpleTicketLifecycleService(IMemberPackageRepository memberPackageRepository) : IContractTicketLifecycleService
+{
+    public void ActivateFreezeTicket(MemberPackageFreezeHistory freezeTicket, MemberPackage memberPackage, decimal paidAmount, bool activateImmediately) { }
+
+    public void ActivateRenewalTicket(MemberPackageRenewalHistory renewalTicket, MemberPackage memberPackage, decimal paidAmount, PackageRenewalPaymentPayload? payload)
+    {
+        var newEndDate = payload?.NewEndDate ?? renewalTicket.NewEndDate;
+        var additionalSessions = payload?.AdditionalSessions ?? (renewalTicket.AddedSessions > 0 ? renewalTicket.AddedSessions : (int?)null);
+        var preVat = Math.Max(0m, renewalTicket.TotalAmount - renewalTicket.VatAmount);
+        memberPackage.Renew(newEndDate, additionalSessions, preVat, renewalTicket.VatAmount);
+        memberPackageRepository.Update(memberPackage);
+        renewalTicket.MarkActive(paidAmount);
+    }
+
+    public void RevertRenewalOnCancel(MemberPackageRenewalHistory renewalTicket, MemberPackage? memberPackage, string? reason, string? cancelledByName)
+    {
+        if (memberPackage is not null && renewalTicket.Status == RenewalTicketStatus.Active)
+        {
+            var preVat = renewalTicket.GetPreVatAmount();
+            var targetStatus = !string.IsNullOrWhiteSpace(renewalTicket.PreviousPackageStatus)
+                ? renewalTicket.PreviousPackageStatus
+                : MemberPackageStatus.Active;
+            memberPackage.Renew(
+                renewalTicket.PreviousEndDate,
+                renewalTicket.AddedSessions > 0 ? -renewalTicket.AddedSessions : null,
+                -preVat,
+                -renewalTicket.VatAmount,
+                targetStatus);
+            memberPackageRepository.Update(memberPackage);
+        }
+
+        renewalTicket.Cancel(reason, cancelledByName);
+    }
+
+    public Task<bool> MaterializeOrActivateTransferTicketAsync(MemberPackageTransferHistory transferTicket, MemberPackage sourcePackage, decimal paidAmount, Guid? actingUserId, string? actorName, CancellationToken cancellationToken)
+        => Task.FromResult(true);
+
+    public Task RevertTransferOnCancelAsync(MemberPackageTransferHistory transferTicket, string? reason, string? cancelledByName, CancellationToken cancellationToken)
+    {
+        transferTicket.Cancel(reason, cancelledByName);
+        return Task.CompletedTask;
+    }
+
+    public Task ActivateCancellationTicketAsync(MemberPackageCancellationHistory cancellationTicket, MemberPackage memberPackage, decimal paidAmount, string? paymentMethod, string? actorName, CancellationToken cancellationToken)
+    {
+        cancellationTicket.MarkActive(paidAmount, paymentMethod);
+        return ExecutePackageCancellationAsync(memberPackage, cancellationTicket.Reason, actorName, cancellationTicket.InvoiceId, cancellationToken);
+    }
+
+    public Task ExecutePackageCancellationAsync(MemberPackage memberPackage, string? reason, string? actorName, Guid? excludedInvoiceId, CancellationToken cancellationToken)
+    {
+        memberPackage.Cancel(reason, actorName);
+        memberPackageRepository.Update(memberPackage);
+        return Task.CompletedTask;
+    }
+}
+
+public static class FakeEmployeeRepoFactory
+{
+    public static IEmployeeRepository Create()
+    {
+        return ElectronicContractHandlerTests.MethodStubProxy<IEmployeeRepository>.Create((method, args) =>
+        {
+            if (method.Name == nameof(IEmployeeRepository.ResolvePerformerAsync))
+                return Task.FromResult<(Guid UserId, string FullName)?>(null);
+            if (method.Name == nameof(IEmployeeRepository.ResolveActorAsync))
+            {
+                var currentUserId = args?[1] as string;
+                var fallbackName = args?[2] as string ?? "System";
+                var parsedId = Guid.TryParse(currentUserId, out var userId) ? userId : (Guid?)null;
+                return Task.FromResult<(Guid? UserId, string Name)?>((parsedId, fallbackName));
+            }
+            throw new NotImplementedException(method.Name);
+        });
+    }
+}
+
+public class FakeElectronicContractRepo : IElectronicContractRepository
+{
+    public List<ElectronicContract> SavedContracts { get; } = [];
+
+    public Task<ElectronicContract?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+        => Task.FromResult(SavedContracts.FirstOrDefault(contract => contract.Id == id));
+
+    public Task<IReadOnlyList<ElectronicContract>> GetAllAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<ElectronicContract>>(SavedContracts);
+
+    public Task<IReadOnlyList<ElectronicContract>> FindAsync(Expression<Func<ElectronicContract, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<ElectronicContract>>(SavedContracts.Where(predicate.Compile()).ToList());
+
+    public Task<ElectronicContract?> FirstOrDefaultAsync(Expression<Func<ElectronicContract, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(SavedContracts.FirstOrDefault(predicate.Compile()));
+
+    public Task<int> CountAsync(Expression<Func<ElectronicContract, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(SavedContracts.Count(predicate.Compile()));
+
+    public Task<bool> AnyAsync(Expression<Func<ElectronicContract, bool>> predicate, CancellationToken cancellationToken = default)
+        => Task.FromResult(SavedContracts.Any(predicate.Compile()));
+
+    public Task AddAsync(ElectronicContract entity, CancellationToken cancellationToken = default)
+    {
+        SavedContracts.Add(entity);
+        return Task.CompletedTask;
+    }
+
+    public Task AddRangeAsync(IEnumerable<ElectronicContract> entities, CancellationToken cancellationToken = default)
+    {
+        SavedContracts.AddRange(entities);
+        return Task.CompletedTask;
+    }
+
+    public void Update(ElectronicContract entity) { }
+
+    public void Delete(ElectronicContract entity) => SavedContracts.Remove(entity);
+
+    public Task<ElectronicContract?> GetBySigningTokenHashAsync(string signingTokenHash, CancellationToken cancellationToken = default)
+        => Task.FromResult(SavedContracts.FirstOrDefault(contract =>
+            contract.SigningTokenHash == signingTokenHash ||
+            contract.SecondarySigningTokenHash == signingTokenHash));
+
+    public Task<ElectronicContract?> GetByReferenceAsync(string documentType, Guid referenceId, CancellationToken cancellationToken = default)
+        => Task.FromResult(SavedContracts.FirstOrDefault(contract =>
+            contract.DocumentType == documentType && contract.ReferenceId == referenceId));
+
+    public Task<ElectronicContract?> GetByContractNumberAsync(string contractNumber, CancellationToken cancellationToken = default)
+        => Task.FromResult(SavedContracts.FirstOrDefault(contract => contract.ContractNumber == contractNumber));
+
+    public Task<ElectronicContract?> GetByDocumentHashAsync(string documentHashSha256, CancellationToken cancellationToken = default)
+        => Task.FromResult(SavedContracts.FirstOrDefault(contract => contract.DocumentHashSha256 == documentHashSha256));
+
+    public Task<bool> HasUnsignedRegistrationContractAsync(Guid memberPackageId, CancellationToken cancellationToken = default)
+        => HasUnsignedContractAsync(ElectronicContractDocumentType.Registration, memberPackageId, cancellationToken);
+
+    public Task<bool> HasSignedRegistrationContractAsync(Guid memberPackageId, CancellationToken cancellationToken = default)
+        => HasSignedContractAsync(ElectronicContractDocumentType.Registration, memberPackageId, cancellationToken);
+
+    public Task<bool> HasUnsignedContractAsync(string documentType, Guid referenceId, CancellationToken cancellationToken = default)
+        => Task.FromResult(SavedContracts.Any(contract =>
+            contract.DocumentType == documentType &&
+            contract.ReferenceId == referenceId &&
+            !contract.IsSigned() &&
+            !contract.IsCancelled()));
+
+    public Task<bool> HasSignedContractAsync(string documentType, Guid referenceId, CancellationToken cancellationToken = default)
+        => Task.FromResult(SavedContracts.Any(contract =>
+            contract.DocumentType == documentType &&
+            contract.ReferenceId == referenceId &&
+            contract.IsSigned()));
+
+    public Task ReloadAsync(ElectronicContract contract, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
+}
+
+public sealed class FakeElectronicContractDependencies :
+    IElectronicContractSnapshotRepository,
+    IElectronicContractTemplateBuilder,
+    IElectronicContractTokenService,
+    IContractResendCooldownStore,
+    IContractNotificationDispatcher
+{
+    public int DispatchedInvitations { get; private set; }
+
+    public Task<Result<LoadedContractRegistrationContext>> LoadForMemberPackageAsync(Guid memberPackageId, CancellationToken cancellationToken = default)
+        => throw new NotImplementedException();
+
+    public Task<Result<LoadedContractRenewalContext>> LoadForRenewalTicketAsync(Guid renewalTicketId, CancellationToken cancellationToken = default)
+        => throw new NotImplementedException();
+
+    public Task<Result<LoadedContractRenewalContext>> LoadForRenewalEntityAsync(MemberPackageRenewalHistory renewalTicket, CancellationToken cancellationToken = default)
+    {
+        var snapshot = new ElectronicContractSnapshot(
+            TemplateVersion: ElectronicContractDefaults.CurrentTemplateVersion,
+            DocumentType: ElectronicContractDocumentType.Renewal,
+            ContractNumber: renewalTicket.TicketCode,
+            ContractDate: renewalTicket.ExtensionDate.ToString("dd/MM/yyyy"),
+            OrganizationName: "GymX",
+            OrganizationAddress: "Ha Noi",
+            OrganizationHotline: "0900000000",
+            OrganizationEmail: "support@gymx.vn",
+            RepresentativeName: "Admin",
+            RepresentativeTitle: "Giam doc",
+            MemberCode: "HV0002",
+            MemberFullName: "Hoi Vien Test",
+            MemberEmail: "hoivien@example.com",
+            MemberPhone: "0901234567",
+            MemberNationalId: null,
+            MemberAddress: null,
+            MemberHealthNote: null,
+            PackageName: "Silver 1M",
+            PackageCode: "SLV-1M",
+            IsPtPackage: false,
+            TrainerName: null,
+            StartDate: renewalTicket.NewStartDate.ToString("dd/MM/yyyy"),
+            EndDate: renewalTicket.NewEndDate.ToString("dd/MM/yyyy"),
+            TotalSessions: renewalTicket.AddedSessions > 0 ? renewalTicket.AddedSessions : null,
+            BonusMonths: 0,
+            BonusDays: 0,
+            BonusSessions: 0,
+            BasePrice: renewalTicket.BasePrice,
+            DiscountPercent: renewalTicket.DiscountPercent,
+            DiscountAmount: renewalTicket.DiscountAmount,
+            EffectivePrice: renewalTicket.GetPreVatAmount(),
+            ApplyVat: renewalTicket.ApplyVat,
+            VatPercent: renewalTicket.VatPercent,
+            VatAmount: renewalTicket.VatAmount,
+            FinalTotalAmount: renewalTicket.TotalAmount,
+            PromotionName: null,
+            CouponCode: null,
+            AdditionalTerms: renewalTicket.Note,
+            Clauses: []);
+
+        return Task.FromResult(Result.Success(new LoadedContractRenewalContext(
+            renewalTicket, null!, snapshot, "hoivien@example.com", "Hoi Vien Test", "HV0002", "Silver 1M")));
+    }
+
+    public Task<Result<LoadedContractTransferContext>> LoadForTransferTicketAsync(Guid transferTicketId, CancellationToken cancellationToken = default)
+        => throw new NotImplementedException();
+
+    public Task<Result<LoadedContractTransferContext>> LoadForTransferEntityAsync(MemberPackageTransferHistory transferTicket, CancellationToken cancellationToken = default)
+        => throw new NotImplementedException();
+
+    public ElectronicContractSnapshot BuildRegistrationSnapshot(string contractNumber, DateOnly contractDate, string memberCode, string memberFullName, string memberEmail, string? memberPhoneNumber, string? memberNationalId, string? memberAddress, string? memberHealthNote, string? memberDateOfBirth, string? memberGender, string packageName, string packageCode, bool isPtPackage, string? trainerName, DateOnly startDate, DateOnly endDate, int? totalSessions, int bonusMonths, int bonusDays, int bonusSessions, decimal basePrice, decimal discountPercent, decimal discountAmount, decimal effectivePrice, bool applyVat, decimal vatPercent, decimal vatAmount, decimal finalTotalAmount, string? promotionName, string? couponCode, string? customTerms)
+        => throw new NotImplementedException();
+
+    public ElectronicContractSnapshot BuildRenewalSnapshot(string ticketCode, string originalContractNumber, int renewalNumber, DateOnly extensionDate, string memberCode, string memberFullName, string memberEmail, string? memberPhoneNumber, string? memberNationalId, string? memberAddress, string? memberHealthNote, string? memberDateOfBirth, string? memberGender, string packageName, string packageCode, bool isPtPackage, string? trainerName, DateOnly previousStartDate, DateOnly previousEndDate, DateOnly newStartDate, DateOnly newEndDate, int addedMonths, int addedDays, int addedSessions, decimal basePrice, decimal discountPercent, decimal discountAmount, decimal effectivePrice, bool applyVat, decimal vatPercent, decimal vatAmount, decimal finalTotalAmount, string? note)
+        => throw new NotImplementedException();
+
+    public ElectronicContractSnapshot BuildTransferSnapshot(string ticketCode, string sourceContractNumber, string newContractNumber, DateOnly transferDate, string sourceMemberCode, string sourceMemberFullName, string sourceMemberEmail, string? sourceMemberPhoneNumber, string? sourceMemberNationalId, string? sourceMemberAddress, string? sourceMemberHealthNote, string targetMemberCode, string targetMemberFullName, string targetMemberEmail, string? targetMemberPhoneNumber, string? targetMemberNationalId, string? targetMemberAddress, string? targetMemberHealthNote, string packageName, string packageCode, bool isPtPackage, string? sourceTrainerName, string? targetTrainerName, DateOnly newStartDate, DateOnly newEndDate, int remainingDays, int? remainingSessions, decimal transferFee, decimal trainerUpgradeFee, decimal transferredDebtAmount, string feePayer, bool applyVat, decimal vatPercent, decimal vatAmount, decimal finalTotalAmount, string? note)
+        => throw new NotImplementedException();
+
+    public string SerializeSnapshot(ElectronicContractSnapshot snapshot) => "{}";
+    public ElectronicContractSnapshot? DeserializeSnapshot(string snapshotJson) => null;
+
+    public GeneratedSigningToken GenerateToken(DateTime utcNow)
+    {
+        var raw = $"token-{Guid.NewGuid():N}";
+        return new GeneratedSigningToken(raw, $"hash-{raw}", utcNow.AddHours(48), $"http://localhost:3000/vi/sign-contract/{raw}");
+    }
+
+    public string HashToken(string rawToken) => $"hash-{rawToken}";
+    public string BuildSigningUrl(string rawToken) => $"http://localhost:3000/vi/sign-contract/{rawToken}";
+    public string BuildVerifyUrl(string contractNumber) => $"http://localhost:3000/vi/verify-contract?code={contractNumber}";
+
+    public Task<bool> IsActiveAsync(string documentType, Guid referenceId, string signerRole, CancellationToken cancellationToken = default)
+        => Task.FromResult(false);
+
+    public Task SetAsync(string documentType, Guid referenceId, string signerRole, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
+
+    public Task DispatchSingleInvitationAndDisplayAsync(ElectronicContract contract, string memberEmail, string memberFullName, string memberCode, string packageName, decimal finalTotalAmount, string signingUrl, CancellationToken cancellationToken = default)
+    {
+        DispatchedInvitations++;
+        return Task.CompletedTask;
+    }
+
+    public Task DispatchTransferInvitationAndDisplayAsync(ElectronicContract contract, string sourceMemberEmail, string sourceMemberFullName, string sourceMemberCode, string targetMemberEmail, string targetMemberFullName, string targetMemberCode, string packageName, decimal finalTotalAmount, string? primarySigningUrl, string? secondarySigningUrl, bool sendPrimaryEmail, bool sendSecondaryEmail, CancellationToken cancellationToken = default)
+    {
+        DispatchedInvitations++;
+        return Task.CompletedTask;
+    }
+
+    public Task NotifyPartialSigningAsync(ElectronicContract contract, ElectronicContractSnapshot snapshot, string signerRole, string signerFullName, DateTime signedAtUtc, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
+
+    public Task NotifyFullSigningAndDispatchEmailsAsync(ElectronicContract contract, ElectronicContractSnapshot snapshot, string signerRole, DateTime signedAtUtc, string documentHashSha256, string verifyUrl, byte[] signedPdfBytes, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
 }

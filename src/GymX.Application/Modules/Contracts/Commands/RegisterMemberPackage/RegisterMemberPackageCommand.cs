@@ -27,7 +27,8 @@ public sealed record RegisterMemberPackageCommand(
     string? PromotionName = null,
     bool ApplyVat = false,
     decimal VatPercent = 0m,
-    Guid? CreatorEmployeeId = null) : IRequest<Result<MemberPackageDetailDto>>
+    Guid? CreatorEmployeeId = null,
+    bool RequireElectronicSignature = false) : IRequest<Result<MemberPackageDetailDto>>
 {
     public static RegisterMemberPackageCommand FromRequest(Guid memberId, RegisterMemberPackageRequest req) => new(
         memberId,
@@ -51,5 +52,6 @@ public sealed record RegisterMemberPackageCommand(
         string.IsNullOrWhiteSpace(req.PromotionName) ? null : req.PromotionName.Trim(),
         req.ApplyVat,
         req.VatPercent,
-        req.CreatorEmployeeId);
+        req.CreatorEmployeeId,
+        req.RequireElectronicSignature);
 }

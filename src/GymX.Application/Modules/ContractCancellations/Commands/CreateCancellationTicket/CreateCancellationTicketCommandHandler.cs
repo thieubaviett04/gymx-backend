@@ -1,10 +1,12 @@
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
+using GymX.Application.Common.Utilities;
 using GymX.Application.Modules.ContractCancellations.DTOs.Response;
+using GymX.Application.Modules.Payments.DTOs;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
-using GymX.Domain.Constants.Finance;
 using GymX.Domain.Constants.Contracts;
+using GymX.Domain.Constants.Finance;
 using GymX.Domain.Entities.Finance;
 using GymX.Domain.Entities.Members;
 using GymX.Domain.Errors;
@@ -16,14 +18,15 @@ public sealed class CreateCancellationTicketCommandHandler(
     IMemberRepository memberRepository,
     IMemberPackageRepository memberPackageRepository,
     IContractCancellationRepository cancellationRepository,
-    IContractFreezeRepository contractFreezeRepository,
-    IContractRenewalRepository contractRenewalRepository,
     IInvoiceRepository invoiceRepository,
     IExpenseRepository expenseRepository,
+    IContractTicketLifecycleService lifecycleService,
     ICurrentUserService currentUserService,
     INotificationService notificationService,
     IUnitOfWork unitOfWork,
-    IEmployeeRepository? employeeRepository = null)
+    IEmployeeRepository? employeeRepository = null,
+    IDateTimeProvider? dateTimeProvider = null,
+    IPaymentService? paymentService = null)
     : IRequestHandler<CreateCancellationTicketCommand, Result<CancellationTicketDetailDto>>
 {
     public async Task<Result<CancellationTicketDetailDto>> Handle(
@@ -34,65 +37,44 @@ public sealed class CreateCancellationTicketCommandHandler(
         if (memberPackage is null)
             return Result.Failure<CancellationTicketDetailDto>(MemberPackageErrors.NotFound);
 
-        if (memberPackage.Status == MemberPackageStatus.Cancelled ||
-            memberPackage.Status == MemberPackageStatus.TransferredOut ||
-            memberPackage.Status == MemberPackageStatus.Locked)
-            return Result.Failure<CancellationTicketDetailDto>(
-                Error.Conflict(MemberPackageErrors.InvalidStatus.Code, "Hợp đồng đã hủy, đã sang nhượng hoặc đang bị khóa."));
+        if (memberPackage.Status is MemberPackageStatus.Cancelled or MemberPackageStatus.TransferredOut or MemberPackageStatus.Locked)
+            return Result.Failure<CancellationTicketDetailDto>(ContractTicketErrors.CannotCancelTerminalPackage);
 
         if (command.CancelFee < 0 || command.RefundAmount < 0)
             return Result.Failure<CancellationTicketDetailDto>(ContractTicketErrors.CancellationInvalidAmount);
 
-        var invoices = await invoiceRepository.GetByReferenceIdAsync(memberPackage.Id, cancellationToken);
-        var totalPaid = invoices
-            .Where(i =>
-                string.Equals(i.Status, InvoiceStatus.Paid, StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(i.ReferenceType, InvoiceReferenceType.PackageFreeze, StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(i.ReferenceType, InvoiceReferenceType.PackageTransfer, StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(i.ReferenceType, InvoiceReferenceType.PackageCancellation, StringComparison.OrdinalIgnoreCase))
-            .Sum(i => i.TotalAmount);
+        if (memberPackage.Status == MemberPackageStatus.PendingSignature && (command.CancelFee > 0m || command.RefundAmount > 0m))
+            return Result.Failure<CancellationTicketDetailDto>(ContractTicketErrors.CancellationPendingSignatureFeeNotAllowed);
 
-        if (command.RefundAmount > totalPaid)
-            return Result.Failure<CancellationTicketDetailDto>(ContractTicketErrors.CancellationRefundExceedsPaid);
+        var totalPaid = await invoiceRepository.GetPaidCoreAmountByPackageIdAsync(memberPackage.Id, cancellationToken);
+        var maxRefundable = MemberPackageCancellationHistory.CalculateMaxRefundable(totalPaid, command.CancelFee);
+        if (totalPaid > 0m && command.RefundAmount > maxRefundable)
+            return Result.Failure<CancellationTicketDetailDto>(ContractTicketErrors.CancellationRefundExceedsNetPaid(maxRefundable));
 
-        var todayVn = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        var nowUtc = dateTimeProvider?.UtcNow ?? DateTime.UtcNow;
+        var todayVn = dateTimeProvider?.TodayVietnam ?? DateOnly.FromDateTime(nowUtc.AddHours(7));
         var cancelDate = command.CancelDate ?? todayVn;
         if (cancelDate < todayVn)
-        {
             return Result.Failure<CancellationTicketDetailDto>(MemberPackageErrors.PastCancelDateNotAllowed);
-        }
 
-        var usedValue = memberPackage.CalculateUsedValue(todayVn);
+        var actor = await ResolveActorAsync(command.SalesEmployeeId, cancellationToken);
+        if (actor is null)
+            return Result.Failure<CancellationTicketDetailDto>(EmployeeErrors.PerformerNotFound);
+
+        var (effectiveSalesUserId, currentUserName) = actor.Value;
+        var usedValue = memberPackage.CalculateUsedValue(cancelDate);
+        var netCollectableFee = MemberPackageCancellationHistory.CalculateNetCollectableFee(
+            totalPaid, usedValue, command.CancelFee, command.RefundAmount);
+
+        if (netCollectableFee > 0m && await cancellationRepository.HasPendingByPackageIdAsync(memberPackage.Id, cancellationToken))
+            return Result.Failure<CancellationTicketDetailDto>(ContractTicketErrors.CancellationPendingAlreadyExists);
+
         var ticketCode = string.IsNullOrWhiteSpace(command.TicketCode)
             ? await cancellationRepository.GenerateNextCancellationTicketCodeAsync(todayVn, cancellationToken)
             : command.TicketCode.Trim();
 
-        var previousStatus = memberPackage.Status;
-        var currentUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : (Guid?)null;
-        var effectiveSalesUserId = command.SalesEmployeeId ?? currentUserId;
-        var currentUserName = currentUserService.Email ?? "System";
-        if (command.SalesEmployeeId.HasValue && employeeRepository is not null)
-        {
-            var performer = await employeeRepository.ResolvePerformerAsync(command.SalesEmployeeId.Value, cancellationToken);
-            if (performer is null)
-            {
-                return Result.Failure<CancellationTicketDetailDto>(EmployeeErrors.PerformerNotFound);
-            }
-            effectiveSalesUserId = performer.Value.UserId;
-            currentUserName = performer.Value.FullName;
-        }
-        else if (currentUserId.HasValue && employeeRepository is not null)
-        {
-            var currentPerformer = await employeeRepository.ResolvePerformerAsync(currentUserId.Value, cancellationToken);
-            if (currentPerformer is not null)
-            {
-                currentUserName = currentPerformer.Value.FullName;
-            }
-        }
-
-        Guid? expenseId = null;
         Expense? refundExpense = null;
-        if (command.RefundAmount > 0)
+        if (command.RefundAmount > 0m)
         {
             var expenseCode = await expenseRepository.GenerateNextExpenseCodeAsync(todayVn, cancellationToken);
             refundExpense = Expense.Create(
@@ -102,99 +84,33 @@ public sealed class CreateCancellationTicketCommandHandler(
                 command.RefundDate ?? cancelDate,
                 $"Hoàn tiền hủy hợp đồng {memberPackage.ContractNumber ?? memberPackage.Id.ToString()[..8]} - Phiếu {ticketCode}",
                 effectiveSalesUserId ?? Guid.Empty);
-            expenseId = refundExpense.Id;
         }
 
-        var remainingValue = Math.Max(0m, totalPaid - usedValue);
-        Invoice? cancelFeeInvoice = null;
-        Payment? cancelFeePayment = null;
-        if (command.CancelFee > 0m && command.RefundAmount <= 0m)
-        {
-            var netCollectableFee = Math.Max(0m, command.CancelFee - remainingValue);
-            if (netCollectableFee > 0m)
-            {
-                var nowUtc = DateTime.UtcNow;
-                var memberDetail = await memberRepository.GetMemberDetailByIdAsync(memberPackage.MemberId, cancellationToken);
-                var customerName = memberDetail?.FullName ?? memberPackage.MemberId.ToString()[..8];
-                var customerPhone = memberDetail?.PhoneNumber;
-                var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(DateOnly.FromDateTime(nowUtc.AddHours(7)), cancellationToken);
-                cancelFeeInvoice = Invoice.CreatePaid(
-                    invoiceNumber,
-                    InvoiceReferenceType.PackageCancellation,
-                    memberPackage.Id,
-                    netCollectableFee,
-                    netCollectableFee,
-                    nowUtc,
-                    memberPackage.MemberId,
-                    customerName,
-                    customerPhone,
-                    effectiveSalesUserId,
-                    description: $"Phí hủy hợp đồng {memberPackage.ContractNumber ?? memberPackage.Id.ToString()[..8]} - Phiếu {ticketCode}");
-                cancelFeePayment = Payment.CreateSuccess(
-                    cancelFeeInvoice.Id,
-                    PaymentMethodType.Cash,
-                    netCollectableFee,
-                    nowUtc,
-                    $"PAY-{invoiceNumber}",
-                    effectiveSalesUserId);
-            }
-        }
+        var feeOutcome = await PrepareCollectableFeeAsync(
+            memberPackage, ticketCode, netCollectableFee, command.PaymentMethod,
+            nowUtc, todayVn, effectiveSalesUserId, cancellationToken);
+        if (!feeOutcome.IsSuccess)
+            return Result.Failure<CancellationTicketDetailDto>(feeOutcome.Error);
 
+        var (cancelFeeInvoice, cancelFeePayment, paymentInfo, ticketStatus, paidAmount, recordedMethod) = feeOutcome.Value;
         var ticket = MemberPackageCancellationHistory.Create(
-            ticketCode,
-            memberPackage.Id,
-            memberPackage.MemberId,
-            cancelDate,
-            totalPaid,
-            usedValue,
-            command.CancelFee,
-            command.RefundAmount,
-            command.RefundAmount > 0 ? (command.RefundDate ?? cancelDate) : null,
-            command.RefundPaymentMethod ?? PaymentMethodType.Cash,
-            expenseId,
-            command.Reason,
-            command.Note,
-            previousStatus,
-            currentUserName,
-            effectiveSalesUserId);
+            ticketCode, memberPackage.Id, memberPackage.MemberId, cancelDate, totalPaid, usedValue,
+            command.CancelFee, command.RefundAmount, command.RefundAmount > 0 ? (command.RefundDate ?? cancelDate) : null,
+            command.RefundPaymentMethod ?? PaymentMethodType.Cash, refundExpense?.Id, command.Reason, command.Note,
+            memberPackage.Status, currentUserName, effectiveSalesUserId,
+            netCollectableFee, paidAmount, recordedMethod, cancelFeeInvoice?.Id, ticketStatus);
 
-        memberPackage.Cancel(command.Reason, currentUserName);
-
-        var activeOrScheduledFreezes = await contractFreezeRepository.GetOpenByPackageIdAsync(
-            memberPackage.Id,
-            cancellationToken);
-        foreach (var freezeTicket in activeOrScheduledFreezes)
+        if (ticketStatus == CancellationTicketStatus.Active)
         {
-            freezeTicket.Cancel("Hợp đồng đã bị hủy", currentUserName);
-        }
-
-        var pendingRenewals = await contractRenewalRepository.GetPendingByPackageIdAsync(
-            memberPackage.Id,
-            cancellationToken);
-        foreach (var renewalTicket in pendingRenewals)
-        {
-            renewalTicket.Cancel("Hợp đồng đã bị hủy", currentUserName);
-        }
-
-        foreach (var inv in invoices.Where(i => i.Status == InvoiceStatus.Pending))
-        {
-            inv.Cancel();
+            await lifecycleService.ExecutePackageCancellationAsync(
+                memberPackage, command.Reason, currentUserName, cancelFeeInvoice?.Id, cancellationToken);
         }
 
         await unitOfWork.ExecuteInTransactionAsync(async () =>
         {
-            if (cancelFeeInvoice is not null)
-            {
-                await invoiceRepository.AddAsync(cancelFeeInvoice, cancellationToken);
-            }
-            if (cancelFeePayment is not null)
-            {
-                await invoiceRepository.AddPaymentAsync(cancelFeePayment, cancellationToken);
-            }
-            if (refundExpense is not null)
-            {
-                await expenseRepository.AddAsync(refundExpense, cancellationToken);
-            }
+            if (cancelFeeInvoice is not null) await invoiceRepository.AddAsync(cancelFeeInvoice, cancellationToken);
+            if (cancelFeePayment is not null) await invoiceRepository.AddPaymentAsync(cancelFeePayment, cancellationToken);
+            if (refundExpense is not null) await expenseRepository.AddAsync(refundExpense, cancellationToken);
             await cancellationRepository.AddAsync(ticket, cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }, cancellationToken);
@@ -202,9 +118,16 @@ public sealed class CreateCancellationTicketCommandHandler(
         var detail = await cancellationRepository.GetCancellationTicketDetailAsync(ticket.Id, cancellationToken);
         if (detail is not null)
         {
+            detail.PaymentInfo = paymentInfo;
+            var notifyTitle = ticketStatus == CancellationTicketStatus.PendingPayment
+                ? "Phiếu hủy hợp đồng chờ thanh toán"
+                : "Phiếu hủy hợp đồng";
+            var notifyBody = ticketStatus == CancellationTicketStatus.PendingPayment
+                ? $"Đã lập phiếu hủy {detail.TicketCode} cho hợp đồng {memberPackage.ContractNumber ?? detail.TicketCode}, đang chờ thanh toán phí hủy {NotificationFormatter.Currency(netCollectableFee)}."
+                : $"Đã lập phiếu hủy hợp đồng {memberPackage.ContractNumber ?? detail.TicketCode} (Lý do: {command.Reason}).";
             await notificationService.NotifyActivityAsync(
-                "Phiếu hủy hợp đồng",
-                $"Đã lập phiếu hủy hợp đồng {memberPackage.ContractNumber ?? detail.TicketCode} (Lý do: {command.Reason}).",
+                notifyTitle,
+                notifyBody,
                 NotificationType.Document,
                 cancellationToken: cancellationToken);
         }
@@ -212,5 +135,104 @@ public sealed class CreateCancellationTicketCommandHandler(
         return detail is not null
             ? Result.Success(detail)
             : Result.Failure<CancellationTicketDetailDto>(ContractTicketErrors.CancellationCreateFailed);
+    }
+
+    private async Task<(Guid? UserId, string Name)?> ResolveActorAsync(Guid? salesEmployeeId, CancellationToken cancellationToken)
+    {
+        if (employeeRepository is not null)
+            return await employeeRepository.ResolveActorAsync(salesEmployeeId, currentUserService.UserId, currentUserService.Email, cancellationToken);
+
+        var parsedUserId = Guid.TryParse(currentUserService.UserId, out var uid) ? uid : (Guid?)null;
+        return (salesEmployeeId ?? parsedUserId, currentUserService.Email ?? ElectronicContractDefaults.SystemActorName);
+    }
+
+    private async Task<Result<(Invoice? Invoice, Payment? Payment, PaymentGatewayInfoDto? PaymentInfo, string TicketStatus, decimal PaidAmount, string? PaymentMethod)>> PrepareCollectableFeeAsync(
+        MemberPackage memberPackage,
+        string ticketCode,
+        decimal netCollectableFee,
+        string? requestedPaymentMethod,
+        DateTime nowUtc,
+        DateOnly todayVn,
+        Guid? actorUserId,
+        CancellationToken cancellationToken)
+    {
+        if (netCollectableFee <= 0m)
+            return Result.Success<(Invoice?, Payment?, PaymentGatewayInfoDto?, string, decimal, string?)>((null, null, null, CancellationTicketStatus.Active, 0m, null));
+
+        var memberDetail = await memberRepository.GetMemberDetailByIdAsync(memberPackage.MemberId, cancellationToken);
+        var customerName = memberDetail?.FullName ?? memberPackage.MemberId.ToString()[..8];
+        var invoiceNumber = await invoiceRepository.GenerateNextInvoiceNumberAsync(todayVn, cancellationToken);
+        var description = $"Phí hủy hợp đồng {memberPackage.ContractNumber ?? memberPackage.Id.ToString()[..8]} - Phiếu {ticketCode}";
+        var normalizedMethod = string.IsNullOrWhiteSpace(requestedPaymentMethod)
+            ? null
+            : requestedPaymentMethod.Trim().ToUpperInvariant();
+
+        if (string.Equals(normalizedMethod, PaymentMethodType.Cash, StringComparison.OrdinalIgnoreCase))
+        {
+            var paidInvoice = Invoice.CreatePaid(
+                invoiceNumber,
+                InvoiceReferenceType.PackageCancellation,
+                memberPackage.Id,
+                netCollectableFee,
+                netCollectableFee,
+                nowUtc,
+                memberPackage.MemberId,
+                customerName,
+                memberDetail?.PhoneNumber,
+                actorUserId,
+                description: description);
+            var cashPayment = Payment.CreateSuccess(
+                paidInvoice.Id,
+                PaymentMethodType.Cash,
+                netCollectableFee,
+                nowUtc,
+                $"PAY-{invoiceNumber}",
+                actorUserId);
+            return Result.Success<(Invoice?, Payment?, PaymentGatewayInfoDto?, string, decimal, string?)>(
+                (paidInvoice, cashPayment, null, CancellationTicketStatus.Active, netCollectableFee, PaymentMethodType.Cash));
+        }
+
+        var pendingInvoice = Invoice.Create(
+            invoiceNumber,
+            InvoiceReferenceType.PackageCancellation,
+            memberPackage.Id,
+            netCollectableFee,
+            netCollectableFee,
+            memberPackage.MemberId,
+            customerName,
+            memberDetail?.PhoneNumber,
+            actorUserId,
+            description: description);
+
+        if (normalizedMethod is not null && PaymentMethodType.IsOnlineGateway(normalizedMethod) && paymentService is not null)
+        {
+            var orderCode = OrderCodeGenerator.NextOrderCode();
+            var gatewayResult = await paymentService.CreatePaymentLinkAsync(
+                new CreatePaymentRequest(
+                    orderCode,
+                    netCollectableFee,
+                    $"Phi huy {ticketCode}",
+                    customerName,
+                    memberDetail?.Email,
+                    memberDetail?.PhoneNumber),
+                cancellationToken);
+            if (!gatewayResult.IsSuccess)
+                return Result.Failure<(Invoice?, Payment?, PaymentGatewayInfoDto?, string, decimal, string?)>(gatewayResult.Error);
+
+            var gatewayPayment = Payment.Create(
+                pendingInvoice.Id,
+                PaymentMethodType.VietQr,
+                netCollectableFee,
+                orderCode.ToString(),
+                actorUserId,
+                null,
+                gatewayResult.Value.ExpiresAt);
+            var paymentInfo = PaymentGatewayInfoDto.FromGateway(gatewayResult.Value, pendingInvoice, netCollectableFee);
+            return Result.Success<(Invoice?, Payment?, PaymentGatewayInfoDto?, string, decimal, string?)>(
+                (pendingInvoice, gatewayPayment, paymentInfo, CancellationTicketStatus.PendingPayment, 0m, PaymentMethodType.VietQr));
+        }
+
+        return Result.Success<(Invoice?, Payment?, PaymentGatewayInfoDto?, string, decimal, string?)>(
+            (pendingInvoice, null, null, CancellationTicketStatus.PendingPayment, 0m, null));
     }
 }

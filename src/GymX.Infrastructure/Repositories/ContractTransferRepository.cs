@@ -76,7 +76,16 @@ public sealed class ContractTransferRepository(ApplicationDbContext context)
         if (!string.IsNullOrWhiteSpace(status))
         {
             var normalized = status.Trim().ToUpperInvariant();
-            query = query.Where(x => x.Status == normalized);
+            if (normalized == TransferTicketStatus.Approved)
+            {
+                query = query.Where(x =>
+                    x.Status == TransferTicketStatus.Approved ||
+                    x.Status == TransferTicketStatus.AutoApproved);
+            }
+            else
+            {
+                query = query.Where(x => x.Status == normalized);
+            }
         }
 
         if (memberPackageId.HasValue)
@@ -125,7 +134,7 @@ public sealed class ContractTransferRepository(ApplicationDbContext context)
             PaidAmount = x.PaidAmount,
             RemainingDebt = Math.Max(0m, x.TotalAmount - x.PaidAmount),
             FeePayer = x.FeePayer,
-            Status = x.Status,
+            Status = NormalizeStatus(x.Status),
             CreatedByName = x.CreatedByName,
             CreatedDate = x.CreatedDate
         }).ToList();
@@ -206,7 +215,7 @@ public sealed class ContractTransferRepository(ApplicationDbContext context)
             SalesEmployeeId = row.t.SalesEmployeeId,
             SalesEmployeeName = row.SalesEmployeeName,
             ActivateImmediately = row.t.ActivateImmediately,
-            Status = row.t.Status,
+            Status = NormalizeStatus(row.t.Status),
             CreatedByName = row.t.CreatedByName,
             CreatedDate = row.t.CreatedDate,
             CancelledAt = row.t.CancelledAt,
@@ -253,7 +262,8 @@ public sealed class ContractTransferRepository(ApplicationDbContext context)
     {
         return Context.MemberPackageTransferHistories
             .Where(t => t.SourceMemberPackageId == sourceMemberPackageId &&
-                        t.Status == GymX.Domain.Constants.Contracts.TransferTicketStatus.PendingPayment)
+                        (t.Status == GymX.Domain.Constants.Contracts.TransferTicketStatus.PendingSignature ||
+                         t.Status == GymX.Domain.Constants.Contracts.TransferTicketStatus.PendingPayment))
             .ToListAsync(cancellationToken);
     }
 
@@ -267,4 +277,8 @@ public sealed class ContractTransferRepository(ApplicationDbContext context)
             .ToListAsync(cancellationToken);
     }
 
+    private static string NormalizeStatus(string status)
+        => string.Equals(status, TransferTicketStatus.AutoApproved, StringComparison.OrdinalIgnoreCase)
+            ? TransferTicketStatus.Approved
+            : status;
 }

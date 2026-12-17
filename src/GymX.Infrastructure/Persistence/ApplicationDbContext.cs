@@ -1,4 +1,3 @@
-using GymX.Application.Common.Interfaces;
 using GymX.Domain.Entities.Identity;
 using GymX.Domain.Entities.Finance;
 using GymX.Domain.Entities.Members;
@@ -7,6 +6,7 @@ using GymX.Domain.Entities.Employees;
 using GymX.Domain.Entities.Attendance;
 using GymX.Domain.Entities.Training;
 using GymX.Domain.Entities.Payroll;
+using GymX.Domain.Entities.Contracts;
 using GymX.Domain.Entities.Notifications;
 using GymX.Infrastructure.Persistence.Interceptors;
 using Microsoft.EntityFrameworkCore;
@@ -18,7 +18,7 @@ namespace GymX.Infrastructure.Persistence
         DbContextOptions<ApplicationDbContext> options,
         AuditableEntityInterceptor auditableEntityInterceptor,
         SoftDeleteInterceptor softDeleteInterceptor,
-        UniqueConstraintInterceptor uniqueConstraintInterceptor) : DbContext(options), IApplicationDbContext
+        UniqueConstraintInterceptor uniqueConstraintInterceptor) : DbContext(options)
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -81,5 +81,6 @@ namespace GymX.Infrastructure.Persistence
         public DbSet<EmployeeKpi> EmployeeKpis => Set<EmployeeKpi>();
 
         public DbSet<Notification> Notifications => Set<Notification>();
+        public DbSet<ElectronicContract> ElectronicContracts => Set<ElectronicContract>();
     }
  }

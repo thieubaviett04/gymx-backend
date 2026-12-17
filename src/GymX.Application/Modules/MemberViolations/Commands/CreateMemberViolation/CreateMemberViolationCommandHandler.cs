@@ -92,9 +92,7 @@ public class CreateMemberViolationCommandHandler(
             if (command.AutoApprove)
             {
                 appliedPolicy = member.ResolveNextSuggestedPolicy();
-                appliedSuspensionDays = appliedPolicy == MemberViolationPolicy.Suspend
-                    ? Math.Clamp(command.SuspensionDays ?? 7, 1, 365)
-                    : null;
+                appliedSuspensionDays = MemberViolation.NormalizeSuspensionDays(appliedPolicy, command.SuspensionDays);
 
                 entity.Approve(command.ReviewedBy ?? effectiveRecordedBy, appliedPolicy, appliedSuspensionDays, null);
                 member.RecordApprovedViolation(appliedPolicy);

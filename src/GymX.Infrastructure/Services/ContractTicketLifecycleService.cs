@@ -9,7 +9,11 @@ namespace GymX.Infrastructure.Services;
 
 public sealed class ContractTicketLifecycleService(
     IMemberPackageRepository memberPackageRepository,
-    IContractFreezeRepository contractFreezeRepository)
+    IContractFreezeRepository contractFreezeRepository,
+    IDateTimeProvider dateTimeProvider,
+    IContractRenewalRepository? contractRenewalRepository = null,
+    IInvoiceRepository? invoiceRepository = null,
+    IElectronicContractRepository? electronicContractRepository = null)
     : IContractTicketLifecycleService
 {
     public void ActivateFreezeTicket(
@@ -23,14 +27,16 @@ public sealed class ContractTicketLifecycleService(
             return;
         }
 
-        var extDays = activateImmediately ? freezeTicket.FreezeDays : 0;
-        var targetStatus = activateImmediately
+        var todayVietnam = dateTimeProvider.TodayVietnam;
+        var shouldActivateNow = activateImmediately && freezeTicket.FreezeStartDate <= todayVietnam;
+        var extensionDays = shouldActivateNow ? freezeTicket.FreezeDays : 0;
+        var targetStatus = shouldActivateNow
             ? FreezeTicketStatus.Active
             : FreezeTicketStatus.Scheduled;
 
-        freezeTicket.MarkActive(paidAmount, extDays, targetStatus);
+        freezeTicket.MarkActive(paidAmount, extensionDays, targetStatus);
 
-        if (activateImmediately && memberPackage.Status != MemberPackageStatus.Suspended)
+        if (shouldActivateNow && memberPackage.Status != MemberPackageStatus.Suspended)
         {
             memberPackage.Suspend(
                 freezeTicket.ResumeDate,
@@ -39,7 +45,7 @@ public sealed class ContractTicketLifecycleService(
                 freezeTicket.TotalAmount,
                 freezeTicket.TicketCode,
                 freezeTicket.Note);
-            memberPackage.AdjustDatesForFreeze(extDays);
+            memberPackage.AdjustDatesForFreeze(extensionDays);
             memberPackageRepository.Update(memberPackage);
         }
     }
@@ -50,23 +56,62 @@ public sealed class ContractTicketLifecycleService(
         decimal paidAmount,
         PackageRenewalPaymentPayload? payload)
     {
-        if (renewalTicket.Status != RenewalTicketStatus.PendingPayment)
+        if (renewalTicket.Status != RenewalTicketStatus.PendingPayment &&
+            renewalTicket.Status != RenewalTicketStatus.PendingSignature)
         {
+            return;
+        }
+
+        var todayVietnam = dateTimeProvider.TodayVietnam;
+        var shouldActivateNow = renewalTicket.ActivateImmediately && renewalTicket.ExtensionDate <= todayVietnam;
+
+        if (!shouldActivateNow)
+        {
+            memberPackage.RecordRenewalMetadata(renewalTicket.TicketCode, renewalTicket.Note);
+            memberPackageRepository.Update(memberPackage);
+            renewalTicket.MarkScheduled(paidAmount);
             return;
         }
 
         var newEndDate = payload?.NewEndDate ?? renewalTicket.NewEndDate;
         var additionalSessions = payload?.AdditionalSessions
             ?? (renewalTicket.AddedSessions > 0 ? renewalTicket.AddedSessions : (int?)null);
-        var preVat = Math.Max(0m, renewalTicket.TotalAmount - renewalTicket.VatAmount);
-        var price = payload is not null
+        var preVatAmount = renewalTicket.GetPreVatAmount();
+        var effectivePrice = payload is not null
             ? Math.Max(0m, payload.Price - renewalTicket.VatAmount)
-            : preVat;
+            : preVatAmount;
 
-        memberPackage.Renew(newEndDate, additionalSessions, price, renewalTicket.VatAmount);
+        memberPackage.Renew(newEndDate, additionalSessions, effectivePrice, renewalTicket.VatAmount);
         memberPackage.RecordRenewalMetadata(renewalTicket.TicketCode, renewalTicket.Note);
         memberPackageRepository.Update(memberPackage);
         renewalTicket.MarkActive(paidAmount);
+    }
+
+    public void RevertRenewalOnCancel(
+        MemberPackageRenewalHistory renewalTicket,
+        MemberPackage? memberPackage,
+        string? reason,
+        string? cancelledByName)
+    {
+        if (memberPackage is not null && renewalTicket.Status == RenewalTicketStatus.Active)
+        {
+            var preVatAmount = renewalTicket.GetPreVatAmount();
+            var targetStatus = !string.IsNullOrWhiteSpace(renewalTicket.PreviousPackageStatus)
+                ? renewalTicket.PreviousPackageStatus
+                : (memberPackage.Status == MemberPackageStatus.Suspended
+                    ? MemberPackageStatus.Suspended
+                    : MemberPackageStatus.Active);
+
+            memberPackage.Renew(
+                renewalTicket.PreviousEndDate,
+                renewalTicket.AddedSessions > 0 ? -renewalTicket.AddedSessions : null,
+                -preVatAmount,
+                -renewalTicket.VatAmount,
+                targetStatus);
+            memberPackageRepository.Update(memberPackage);
+        }
+
+        renewalTicket.Cancel(reason, cancelledByName);
     }
 
     public async Task<bool> MaterializeOrActivateTransferTicketAsync(
@@ -79,10 +124,12 @@ public sealed class ContractTicketLifecycleService(
     {
         if (transferTicket.TargetMemberPackageId.HasValue)
         {
-            if (transferTicket.Status == TransferTicketStatus.PendingPayment)
+            if (transferTicket.Status == TransferTicketStatus.PendingPayment ||
+                transferTicket.Status == TransferTicketStatus.PendingSignature)
             {
-                transferTicket.MarkApproved(paidAmount, autoApproved: true);
+                transferTicket.MarkApproved(paidAmount);
             }
+
             return true;
         }
 
@@ -105,12 +152,12 @@ public sealed class ContractTicketLifecycleService(
 
         foreach (var freezeTicket in pendingSourceFreezes)
         {
-            freezeTicket.Cancel("Hợp đồng đã được sang nhượng", actorName ?? "System");
+            freezeTicket.Cancel("Hợp đồng đã được sang nhượng", actorName ?? ElectronicContractDefaults.SystemActorName);
         }
 
-        var vnToday = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        var todayVietnam = dateTimeProvider.TodayVietnam;
         var contractNumber = string.IsNullOrWhiteSpace(transferTicket.NewContractNumber)
-            ? await memberPackageRepository.GenerateNextContractNumberAsync(vnToday, cancellationToken)
+            ? await memberPackageRepository.GenerateNextContractNumberAsync(todayVietnam, cancellationToken)
             : transferTicket.NewContractNumber;
 
         var newPackage = MemberPackage.Create(
@@ -121,7 +168,7 @@ public sealed class ContractTicketLifecycleService(
             transferTicket.NewEndDate,
             transferTicket.RemainingSessions,
             registeredBy: actingUserId ?? transferTicket.SalesEmployeeId,
-            totalSessions: sourcePackage.TotalSessions,
+            totalSessions: transferTicket.RemainingSessions,
             trainerId: transferTicket.TargetTrainerId ?? sourcePackage.TrainerId);
 
         newPackage.SetContractMetadata(
@@ -132,7 +179,7 @@ public sealed class ContractTicketLifecycleService(
             0,
             0,
             transferTicket.SalesEmployeeId ?? sourcePackage.SalesEmployeeId,
-            null,
+            todayVietnam,
             sourcePackage.Terms,
             transferTicket.Note);
 
@@ -147,7 +194,7 @@ public sealed class ContractTicketLifecycleService(
 
         await memberPackageRepository.AddAsync(newPackage, cancellationToken);
         transferTicket.AttachTargetPackage(newPackage.Id);
-        transferTicket.MarkApproved(paidAmount, autoApproved: true);
+        transferTicket.MarkApproved(paidAmount);
         return true;
     }
 
@@ -157,23 +204,109 @@ public sealed class ContractTicketLifecycleService(
         string? cancelledByName,
         CancellationToken cancellationToken)
     {
-        var sourceMp = await memberPackageRepository.GetByIdAsync(transferTicket.SourceMemberPackageId, cancellationToken);
-        if (sourceMp is not null && sourceMp.Status == MemberPackageStatus.TransferredOut)
+        var sourcePackage = await memberPackageRepository.GetByIdAsync(transferTicket.SourceMemberPackageId, cancellationToken);
+        if (sourcePackage is not null && sourcePackage.Status == MemberPackageStatus.TransferredOut)
         {
-            sourceMp.RevokeTransfer();
-            memberPackageRepository.Update(sourceMp);
+            sourcePackage.RevokeTransfer();
+            memberPackageRepository.Update(sourcePackage);
         }
 
         if (transferTicket.TargetMemberPackageId.HasValue)
         {
-            var targetMp = await memberPackageRepository.GetByIdAsync(transferTicket.TargetMemberPackageId.Value, cancellationToken);
-            if (targetMp is not null && targetMp.Status != MemberPackageStatus.Cancelled)
+            var targetPackage = await memberPackageRepository.GetByIdAsync(transferTicket.TargetMemberPackageId.Value, cancellationToken);
+            if (targetPackage is not null && targetPackage.Status != MemberPackageStatus.Cancelled)
             {
-                targetMp.Cancel(reason ?? $"Hủy phiếu sang nhượng {transferTicket.TicketCode}", cancelledByName ?? "System");
-                memberPackageRepository.Update(targetMp);
+                targetPackage.Cancel(
+                    reason ?? $"Hủy phiếu sang nhượng {transferTicket.TicketCode}",
+                    cancelledByName ?? ElectronicContractDefaults.SystemActorName);
+                memberPackageRepository.Update(targetPackage);
             }
         }
 
         transferTicket.Cancel(reason, cancelledByName);
+    }
+
+    public async Task ActivateCancellationTicketAsync(
+        MemberPackageCancellationHistory cancellationTicket,
+        MemberPackage memberPackage,
+        decimal paidAmount,
+        string? paymentMethod,
+        string? actorName,
+        CancellationToken cancellationToken)
+    {
+        if (cancellationTicket.Status != CancellationTicketStatus.PendingPayment)
+        {
+            return;
+        }
+
+        var effectiveActor = string.IsNullOrWhiteSpace(actorName)
+            ? (cancellationTicket.CreatedByName ?? ElectronicContractDefaults.SystemActorName)
+            : actorName;
+
+        cancellationTicket.MarkActive(paidAmount, paymentMethod);
+        await ExecutePackageCancellationAsync(
+            memberPackage,
+            cancellationTicket.Reason,
+            effectiveActor,
+            cancellationTicket.InvoiceId,
+            cancellationToken);
+    }
+
+    public async Task ExecutePackageCancellationAsync(
+        MemberPackage memberPackage,
+        string? reason,
+        string? actorName,
+        Guid? excludedInvoiceId,
+        CancellationToken cancellationToken)
+    {
+        var effectiveActor = string.IsNullOrWhiteSpace(actorName)
+            ? ElectronicContractDefaults.SystemActorName
+            : actorName;
+
+        memberPackage.Cancel(reason, effectiveActor);
+        memberPackageRepository.Update(memberPackage);
+
+        foreach (var freezeTicket in await contractFreezeRepository.GetOpenByPackageIdAsync(memberPackage.Id, cancellationToken))
+        {
+            freezeTicket.Cancel("Hợp đồng đã bị hủy", effectiveActor);
+        }
+
+        if (contractRenewalRepository is not null)
+        {
+            foreach (var renewalTicket in await contractRenewalRepository.GetPendingByPackageIdAsync(memberPackage.Id, cancellationToken))
+            {
+                renewalTicket.Cancel("Hợp đồng đã bị hủy", effectiveActor);
+                await RevokePendingElectronicContractAsync(ElectronicContractDocumentType.Renewal, renewalTicket.Id, cancellationToken);
+            }
+        }
+
+        if (invoiceRepository is not null)
+        {
+            foreach (var invoice in (await invoiceRepository.GetByReferenceIdAsync(memberPackage.Id, cancellationToken))
+                         .Where(i => i.Status == InvoiceStatus.Pending && i.Id != excludedInvoiceId))
+            {
+                invoice.Cancel();
+            }
+        }
+
+        await RevokePendingElectronicContractAsync(ElectronicContractDocumentType.Registration, memberPackage.Id, cancellationToken);
+    }
+
+    private async Task RevokePendingElectronicContractAsync(
+        string documentType,
+        Guid referenceId,
+        CancellationToken cancellationToken)
+    {
+        if (electronicContractRepository is null)
+        {
+            return;
+        }
+
+        var pendingContract = await electronicContractRepository.GetByReferenceAsync(documentType, referenceId, cancellationToken);
+        if (pendingContract is not null && !pendingContract.IsSigned() && !pendingContract.IsCancelled())
+        {
+            pendingContract.MarkCancelled();
+            electronicContractRepository.Update(pendingContract);
+        }
     }
 }

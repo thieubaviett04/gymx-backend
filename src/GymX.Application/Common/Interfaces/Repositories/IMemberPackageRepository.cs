@@ -21,6 +21,7 @@ public interface IMemberPackageRepository : IGenericRepository<MemberPackage>
         bool isPtPackage,
         CancellationToken cancellationToken = default);
     Task<MemberPackage?> GetByIdAndMemberIdAsync(Guid id, Guid memberId, CancellationToken cancellationToken = default);
+    Task<MemberPackage?> ResolveRenewalTargetAsync(Guid memberId, Guid? requestedPackageId, CancellationToken cancellationToken = default);
     Task<PagedResult<AdminMemberPackageSummaryDto>> GetMemberPackagesPagedAsync(
         string? search,
         string? status,

@@ -52,7 +52,7 @@ public class FakeRenewalHistoryRepo : IContractRenewalRepository
     public Task<string> GenerateNextRenewalTicketCodeAsync(DateOnly date, CancellationToken cancellationToken = default)
         => Task.FromResult($"GH-{date:yyyyMMdd}-{Items.Count + 1:D4}");
     public Task<List<MemberPackageRenewalHistory>> GetPendingByPackageIdAsync(Guid memberPackageId, CancellationToken cancellationToken = default)
-        => Task.FromResult(Items.Where(r => r.MemberPackageId == memberPackageId && r.Status == RenewalTicketStatus.PendingPayment).ToList());
+        => Task.FromResult(Items.Where(r => r.MemberPackageId == memberPackageId && (r.Status == RenewalTicketStatus.PendingSignature || r.Status == RenewalTicketStatus.PendingPayment)).ToList());
     public Task<List<MemberPackageRenewalHistory>> GetPendingByInvoiceIdAsync(Guid invoiceId, CancellationToken cancellationToken = default)
         => Task.FromResult(Items.Where(r => r.InvoiceId == invoiceId && r.Status == RenewalTicketStatus.PendingPayment).ToList());
     public Task<int> CountByPackageIdAsync(Guid memberPackageId, CancellationToken cancellationToken = default)

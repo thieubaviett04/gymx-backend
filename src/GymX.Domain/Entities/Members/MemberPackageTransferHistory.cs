@@ -1,4 +1,5 @@
 using GymX.Domain.Common.Models;
+using GymX.Domain.Constants;
 using GymX.Domain.Constants.Contracts;
 
 namespace GymX.Domain.Entities.Members;
@@ -24,7 +25,7 @@ public class MemberPackageTransferHistory : EntityAuditBase
     public DateOnly NewEndDate { get; private set; }
     public decimal TransferFee { get; private set; }
     public decimal TrainerUpgradeFee { get; private set; }
-    public string FeePayer { get; private set; } = "RECIPIENT";
+    public string FeePayer { get; private set; } = TransferFeePayer.Recipient;
     public bool ApplyVat { get; private set; }
     public decimal VatPercent { get; private set; }
     public decimal VatAmount { get; private set; }
@@ -37,7 +38,7 @@ public class MemberPackageTransferHistory : EntityAuditBase
     public bool ActivateImmediately { get; private set; }
     public string? Reason { get; private set; }
     public string? Note { get; private set; }
-    public string Status { get; private set; } = TransferTicketStatus.AutoApproved;
+    public string Status { get; private set; } = TransferTicketStatus.Approved;
     public string? CreatedByName { get; private set; }
     public DateTime? CancelledAt { get; private set; }
     public string? CancelReason { get; private set; }
@@ -102,7 +103,7 @@ public class MemberPackageTransferHistory : EntityAuditBase
             NewEndDate = newEndDate,
             TransferFee = transferFee,
             TrainerUpgradeFee = trainerUpgradeFee,
-            FeePayer = string.IsNullOrWhiteSpace(feePayer) ? "RECIPIENT" : feePayer,
+            FeePayer = string.IsNullOrWhiteSpace(feePayer) ? TransferFeePayer.Recipient : feePayer,
             ApplyVat = applyVat,
             VatPercent = vatPercent,
             VatAmount = vatAmount,
@@ -120,6 +121,60 @@ public class MemberPackageTransferHistory : EntityAuditBase
         };
     }
 
+    public static MemberPackageTransferHistory CreateForSignature(
+        string ticketCode,
+        MemberPackage sourcePackage,
+        Guid? sequentialPackageId,
+        Guid targetMemberId,
+        DateOnly transferDate,
+        string newContractNumber,
+        decimal sourcePaid,
+        DateOnly newStartDate,
+        decimal? requestedTransferFee,
+        decimal trainerUpgradeFee,
+        string? requestedFeePayer,
+        bool applyVat,
+        decimal vatPercent,
+        bool priceIncludesVat,
+        string? paymentMethod,
+        Guid? salesEmployeeId,
+        bool activateImmediately,
+        string? createdByName,
+        Guid? targetTrainerId)
+    {
+        var remainingDays = sourcePackage.GetRemainingDays(transferDate);
+        var transferredDebt = Math.Max(0m, sourcePackage.PriceAtPurchase + sourcePackage.VatAmount - sourcePaid);
+        var usedValue = sourcePackage.CalculateUsedValue(transferDate);
+        var remainingValue = Math.Max(0m, sourcePackage.PriceAtPurchase - usedValue);
+        var transferFeeAmount = Math.Max(0m, requestedTransferFee ?? 0m);
+        var vatPricing = VatPricing.Calculate(transferFeeAmount + trainerUpgradeFee, applyVat, vatPercent, priceIncludesVat);
+        var feePayer = string.IsNullOrWhiteSpace(requestedFeePayer) ? TransferFeePayer.Recipient : requestedFeePayer;
+
+        return Create(
+            ticketCode, sourcePackage.Id, null, sequentialPackageId, sourcePackage.MemberId, targetMemberId,
+            transferDate, newContractNumber, remainingDays, sourcePackage.RemainingCheckins,
+            sourcePaid, usedValue, remainingValue, transferredDebt,
+            newStartDate, newStartDate.AddDays(remainingDays),
+            transferFeeAmount, feePayer, applyVat, vatPercent, vatPricing.VatAmount,
+            priceIncludesVat, vatPricing.TotalWithVat, 0m, paymentMethod ?? PaymentMethodType.Cash,
+            null, salesEmployeeId, activateImmediately, null, null,
+            TransferTicketStatus.PendingSignature, createdByName, targetTrainerId, trainerUpgradeFee);
+    }
+
+    public decimal GetPreVatAmount() => Math.Max(0m, TotalAmount - VatAmount);
+
+    public Guid ResolvePayerMemberId() =>
+        string.Equals(FeePayer, TransferFeePayer.Sender, StringComparison.OrdinalIgnoreCase)
+            ? SourceMemberId
+            : TargetMemberId;
+
+    public string BuildInvoiceDescription() =>
+        TrainerUpgradeFee > 0m && TransferFee > 0m
+            ? $"Phí sang nhượng & chênh lệch nâng hạng huấn luyện viên - Phiếu {TicketCode}"
+            : TrainerUpgradeFee > 0m
+                ? $"Phụ thu chênh lệch nâng hạng huấn luyện viên - Phiếu {TicketCode}"
+                : $"Phí sang nhượng hợp đồng - Phiếu {TicketCode}";
+
     public void AttachTargetPackage(Guid targetMemberPackageId)
     {
         TargetMemberPackageId = targetMemberPackageId;
@@ -130,10 +185,18 @@ public class MemberPackageTransferHistory : EntityAuditBase
         InvoiceId = invoiceId;
     }
 
-    public void MarkApproved(decimal paidAmount, bool autoApproved = true)
+    public void MarkSignedAwaitingPayment()
+    {
+        if (Status == TransferTicketStatus.PendingSignature)
+        {
+            Status = TransferTicketStatus.PendingPayment;
+        }
+    }
+
+    public void MarkApproved(decimal paidAmount, bool autoApproved = false)
     {
         PaidAmount = paidAmount;
-        Status = autoApproved ? TransferTicketStatus.AutoApproved : TransferTicketStatus.Approved;
+        Status = TransferTicketStatus.Approved;
     }
 
     public void UpdateDetails(string? reason, string? note, string? feePayer)

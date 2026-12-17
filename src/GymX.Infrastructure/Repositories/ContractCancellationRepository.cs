@@ -45,6 +45,10 @@ public sealed class ContractCancellationRepository(ApplicationDbContext context)
                         c.TotalPaidSnapshot,
                         c.UsedValueSnapshot,
                         c.CancelFee,
+                        c.NetCollectableFee,
+                        c.PaidAmount,
+                        c.PaymentMethod,
+                        c.InvoiceId,
                         c.RefundAmount,
                         c.RefundDate,
                         c.Reason,
@@ -99,6 +103,10 @@ public sealed class ContractCancellationRepository(ApplicationDbContext context)
             TotalPaidSnapshot = x.TotalPaidSnapshot,
             UsedValueSnapshot = x.UsedValueSnapshot,
             CancelFee = x.CancelFee,
+            NetCollectableFee = x.NetCollectableFee,
+            PaidAmount = x.PaidAmount,
+            PaymentMethod = x.PaymentMethod,
+            InvoiceId = x.InvoiceId,
             RefundAmount = x.RefundAmount,
             RefundDate = x.RefundDate?.ToString("yyyy-MM-dd"),
             Reason = x.Reason,
@@ -136,6 +144,8 @@ public sealed class ContractCancellationRepository(ApplicationDbContext context)
 
         if (row == null) return null;
 
+        var invoices = await MemberPackageRepository.GetTicketInvoicesAsync(Context, row.c.InvoiceId, cancellationToken);
+
         return new CancellationTicketDetailDto
         {
             Id = row.c.Id,
@@ -151,6 +161,10 @@ public sealed class ContractCancellationRepository(ApplicationDbContext context)
             TotalPaidSnapshot = row.c.TotalPaidSnapshot,
             UsedValueSnapshot = row.c.UsedValueSnapshot,
             CancelFee = row.c.CancelFee,
+            NetCollectableFee = row.c.NetCollectableFee,
+            PaidAmount = row.c.PaidAmount,
+            PaymentMethod = row.c.PaymentMethod,
+            InvoiceId = row.c.InvoiceId,
             RefundAmount = row.c.RefundAmount,
             RefundDate = row.c.RefundDate?.ToString("yyyy-MM-dd"),
             RefundPaymentMethod = row.c.RefundPaymentMethod,
@@ -179,13 +193,13 @@ public sealed class ContractCancellationRepository(ApplicationDbContext context)
                 PreviousTotalAmount = row.mp.PriceAtPurchase + row.mp.VatAmount,
                 NewTotalAmount = row.mp.PriceAtPurchase + row.mp.VatAmount,
                 PreviousRemainingDebt = Math.Max(0m, row.mp.PriceAtPurchase + row.mp.VatAmount - row.c.TotalPaidSnapshot),
-                NewRemainingDebt = row.c.Status == GymX.Domain.Constants.Contracts.CancellationTicketStatus.Revoked
-                    ? Math.Max(0m, row.mp.PriceAtPurchase + row.mp.VatAmount - row.c.TotalPaidSnapshot)
-                    : 0m,
+                NewRemainingDebt = row.c.Status == GymX.Domain.Constants.Contracts.CancellationTicketStatus.Active
+                    ? 0m
+                    : Math.Max(0m, row.mp.PriceAtPurchase + row.mp.VatAmount - row.c.TotalPaidSnapshot),
                 PreviousStatus = row.c.PreviousPackageStatus,
                 NewStatus = row.mp.Status
             },
-            Invoices = []
+            Invoices = invoices
         };
     }
 
@@ -200,6 +214,26 @@ public sealed class ContractCancellationRepository(ApplicationDbContext context)
             .ToListAsync(cancellationToken);
 
         return MemberPackageRepository.BuildNextSequentialCode(prefix, existingCodes);
+    }
+
+    public Task<bool> HasPendingByPackageIdAsync(Guid memberPackageId, CancellationToken cancellationToken = default)
+    {
+        return Context.MemberPackageCancellationHistories
+            .AsNoTracking()
+            .AnyAsync(
+                c => c.MemberPackageId == memberPackageId &&
+                     c.Status == GymX.Domain.Constants.Contracts.CancellationTicketStatus.PendingPayment,
+                cancellationToken);
+    }
+
+    public Task<List<MemberPackageCancellationHistory>> GetPendingByInvoiceIdAsync(
+        Guid invoiceId,
+        CancellationToken cancellationToken = default)
+    {
+        return Context.MemberPackageCancellationHistories
+            .Where(c => c.InvoiceId == invoiceId &&
+                        c.Status == GymX.Domain.Constants.Contracts.CancellationTicketStatus.PendingPayment)
+            .ToListAsync(cancellationToken);
     }
 
 }

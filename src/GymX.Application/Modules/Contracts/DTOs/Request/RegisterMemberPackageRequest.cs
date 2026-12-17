@@ -24,6 +24,7 @@ public class RegisterMemberPackageRequest
     public Guid? CreatorEmployeeId { get; set; }
     public DateOnly? CustomerSignedDate { get; set; }
     public string? Terms { get; set; }
+    public bool RequireElectronicSignature { get; set; }
 
     public decimal? EffectivePrice => Price ?? CustomPrice;
 }

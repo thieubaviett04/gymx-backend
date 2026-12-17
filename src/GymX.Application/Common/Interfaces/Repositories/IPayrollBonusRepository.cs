@@ -24,13 +24,11 @@ public interface IPayrollBonusRepository : IGenericRepository<PayrollBonus>
         string? position,
         List<Guid>? employeeIds,
         decimal amount,
-        string reason,
         CancellationToken cancellationToken = default);
 
     Task<Result<PayrollBonusDto>> UpdateBonusAsync(
         Guid id,
         decimal amount,
-        string reason,
         string bonusType,
         CancellationToken cancellationToken = default);
 

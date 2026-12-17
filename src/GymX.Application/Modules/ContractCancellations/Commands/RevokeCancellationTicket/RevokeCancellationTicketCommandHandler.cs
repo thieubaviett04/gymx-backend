@@ -35,23 +35,27 @@ public sealed class RevokeCancellationTicketCommandHandler(
         if (memberPackage is null)
             return Result.Failure<CancellationTicketDetailDto>(MemberPackageErrors.NotFound);
 
+        var wasPendingPayment = ticket.Status == CancellationTicketStatus.PendingPayment;
         ticket.Revoke(currentUserService.Email ?? "System", command.Reason);
-        memberPackage.RevokeCancel(ticket.PreviousPackageStatus);
-
-        if (memberPackage.Status == MemberPackageStatus.Suspended)
+        if (!wasPendingPayment)
         {
-            var autoCancelledFreeze = await contractFreezeRepository.GetLatestAutoCancelledByPackageIdAsync(
-                memberPackage.Id,
-                "Hợp đồng đã bị hủy",
-                cancellationToken);
+            memberPackage.RevokeCancel(ticket.PreviousPackageStatus);
 
-            if (autoCancelledFreeze is not null)
+            if (memberPackage.Status == MemberPackageStatus.Suspended)
             {
-                autoCancelledFreeze.RevokeCancel();
-            }
-            else
-            {
-                memberPackage.Reinstate(0);
+                var autoCancelledFreeze = await contractFreezeRepository.GetLatestAutoCancelledByPackageIdAsync(
+                    memberPackage.Id,
+                    "Hợp đồng đã bị hủy",
+                    cancellationToken);
+
+                if (autoCancelledFreeze is not null)
+                {
+                    autoCancelledFreeze.RevokeCancel();
+                }
+                else
+                {
+                    memberPackage.Reinstate(0);
+                }
             }
         }
 

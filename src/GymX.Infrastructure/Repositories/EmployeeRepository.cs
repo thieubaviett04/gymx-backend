@@ -690,4 +690,32 @@ public class EmployeeRepository(ApplicationDbContext context) : GenericRepositor
 
         return employeeUserInfo is null ? null : (employeeUserInfo.Id, employeeUserInfo.FullName);
     }
+
+    public async Task<(Guid? UserId, string Name)?> ResolveActorAsync(
+        Guid? requestedEmployeeOrUserId,
+        string? currentUserId,
+        string? fallbackName,
+        CancellationToken cancellationToken = default)
+    {
+        if (requestedEmployeeOrUserId.HasValue)
+        {
+            var resolvedPerformer = await ResolvePerformerAsync(requestedEmployeeOrUserId.Value, cancellationToken);
+            return resolvedPerformer is null
+                ? null
+                : (resolvedPerformer.Value.UserId, resolvedPerformer.Value.FullName);
+        }
+
+        var parsedCurrentUserId = Guid.TryParse(currentUserId, out var userId) ? userId : (Guid?)null;
+        var actorName = string.IsNullOrWhiteSpace(fallbackName) ? "System" : fallbackName;
+        if (parsedCurrentUserId.HasValue)
+        {
+            var currentPerformer = await ResolvePerformerAsync(parsedCurrentUserId.Value, cancellationToken);
+            if (currentPerformer is not null)
+            {
+                actorName = currentPerformer.Value.FullName;
+            }
+        }
+
+        return (parsedCurrentUserId, actorName);
+    }
 }

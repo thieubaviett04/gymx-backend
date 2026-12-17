@@ -13,7 +13,8 @@ public sealed class ActivateMemberPackageCommandHandler(
     IPackageRepository packageRepository,
     IDateTimeProvider dateTimeProvider,
     INotificationService notificationService,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    IElectronicContractRepository? electronicContractRepository = null)
     : IRequestHandler<ActivateMemberPackageCommand, Result<MemberPackageDetailDto>>
 {
     public async Task<Result<MemberPackageDetailDto>> Handle(
@@ -26,6 +27,29 @@ public sealed class ActivateMemberPackageCommandHandler(
         if (memberPackage is null)
         {
             return Result.Failure<MemberPackageDetailDto>(MemberPackageErrors.NotFound);
+        }
+
+        if (memberPackage.Status == MemberPackageStatus.PendingSignature ||
+            memberPackage.Status == MemberPackageStatus.PendingPayment)
+        {
+            return Result.Failure<MemberPackageDetailDto>(MemberPackageErrors.CannotActivateUnpaid);
+        }
+
+        if (memberPackage.Status != MemberPackageStatus.Pending &&
+            memberPackage.Status != MemberPackageStatus.Active)
+        {
+            return Result.Failure<MemberPackageDetailDto>(MemberPackageErrors.InvalidStatus);
+        }
+
+        if (electronicContractRepository is not null)
+        {
+            var hasUnsignedContract = await electronicContractRepository.HasUnsignedRegistrationContractAsync(
+                memberPackage.Id,
+                cancellationToken);
+            if (hasUnsignedContract)
+            {
+                return Result.Failure<MemberPackageDetailDto>(MemberPackageErrors.CannotActivateUnpaid);
+            }
         }
 
         var today = DateOnly.FromDateTime(dateTimeProvider.UtcNow.AddHours(7));

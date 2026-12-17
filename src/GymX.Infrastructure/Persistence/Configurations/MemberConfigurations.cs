@@ -145,6 +145,7 @@ public class MemberPackageRenewalHistoryConfiguration : IEntityTypeConfiguration
         builder.Property(r => r.PaidAmount).HasColumnType("numeric(12,2)");
         builder.Property(r => r.PaymentMethod).HasMaxLength(30);
         builder.Property(r => r.ReceiptCode).HasMaxLength(50);
+        builder.Property(r => r.ActivateImmediately).HasDefaultValue(true);
         builder.Property(r => r.PreviousPackageStatus).HasMaxLength(30);
         builder.Property(r => r.Status).IsRequired().HasMaxLength(30);
         builder.Property(r => r.CreatedByName).HasMaxLength(200);
@@ -230,6 +231,9 @@ public class MemberPackageCancellationHistoryConfiguration : IEntityTypeConfigur
         builder.Property(c => c.TotalPaidSnapshot).HasColumnType("numeric(12,2)");
         builder.Property(c => c.UsedValueSnapshot).HasColumnType("numeric(12,2)");
         builder.Property(c => c.CancelFee).HasColumnType("numeric(12,2)");
+        builder.Property(c => c.NetCollectableFee).HasColumnType("numeric(12,2)");
+        builder.Property(c => c.PaidAmount).HasColumnType("numeric(12,2)");
+        builder.Property(c => c.PaymentMethod).HasMaxLength(30);
         builder.Property(c => c.RefundAmount).HasColumnType("numeric(12,2)");
         builder.Property(c => c.RefundPaymentMethod).HasMaxLength(30);
         builder.Property(c => c.Reason).HasMaxLength(500);
@@ -240,6 +244,7 @@ public class MemberPackageCancellationHistoryConfiguration : IEntityTypeConfigur
         builder.Property(c => c.RevokeReason).HasMaxLength(500);
         builder.HasIndex(c => c.MemberPackageId);
         builder.HasIndex(c => c.MemberId);
+        builder.HasIndex(c => c.InvoiceId);
         builder.HasIndex(c => c.SalesEmployeeId);
         builder.HasIndex(c => c.Status);
         builder.HasIndex(c => c.CreatedDate);

@@ -1,9 +1,10 @@
-using GymX.Application.Common.Helpers;
+using GymX.Application.Common.Utilities;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.PayrollBonuses.DTOs;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
+using GymX.Domain.Constants.Payroll;
 using MediatR;
 
 namespace GymX.Application.Modules.PayrollBonuses.Commands.UpdatePayrollBonus;
@@ -19,16 +20,15 @@ public sealed class UpdatePayrollBonusCommandHandler(
         var result = await bonusRepository.UpdateBonusAsync(
             request.Id,
             request.Amount,
-            request.Reason,
             request.BonusType,
             cancellationToken);
 
         if (result.IsSuccess)
         {
-            var reasonSuffix = string.IsNullOrWhiteSpace(request.Reason) ? string.Empty : $" - {request.Reason.Trim()}";
+            var reason = PayrollBonusTypes.GetDefaultReason(request.BonusType);
             await notificationService.NotifyActivityAsync(
                 "Cập nhật khoản thưởng",
-                $"đã cập nhật khoản thưởng ({NotificationFormatter.Currency(request.Amount)}){reasonSuffix}.",
+                $"đã cập nhật khoản thưởng ({NotificationFormatter.Currency(request.Amount)}) - {reason}.",
                 NotificationType.Payroll,
                 cancellationToken: cancellationToken);
         }

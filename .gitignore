@@ -34,4 +34,7 @@ docs/
 .agents/
 .agent/
 skills/
+logs/
+certs/
+storage/
 

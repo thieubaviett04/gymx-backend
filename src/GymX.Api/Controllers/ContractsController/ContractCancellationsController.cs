@@ -2,6 +2,7 @@ using GymX.Api.Common.Controllers;
 using GymX.Application.Modules.ContractCancellations.Commands.CancelMemberPackage;
 using GymX.Application.Modules.ContractCancellations.Commands.CreateCancellationTicket;
 using GymX.Application.Modules.ContractCancellations.Commands.DeleteCancellationTicket;
+using GymX.Application.Modules.ContractCancellations.Commands.PayCancellationTicket;
 using GymX.Application.Modules.ContractCancellations.Commands.RevokeCancellationTicket;
 using GymX.Application.Modules.ContractCancellations.Commands.UpdateCancellationTicket;
 using GymX.Application.Modules.ContractCancellations.DTOs.Request;
@@ -52,7 +53,9 @@ public class ContractCancellationsController : ApiControllerBase
                 request.TicketCode,
                 request.Reason,
                 request.Note,
-                request.SalesEmployeeId),
+                request.SalesEmployeeId,
+                request.PaymentMethod,
+                request.PaidAmount),
             cancellationToken));
 
     [HttpGet("package-cancellations")]
@@ -95,6 +98,18 @@ public class ContractCancellationsController : ApiControllerBase
         [FromBody] TicketReasonRequest? request,
         CancellationToken cancellationToken = default)
         => HandleResult(await Sender.Send(new RevokeCancellationTicketCommand(ticketId, request?.Reason), cancellationToken));
+
+    [HttpPost("package-cancellations/{ticketId:guid}/pay")]
+    public async Task<IActionResult> PayCancellationTicket(
+        [FromRoute] Guid ticketId,
+        [FromBody] PayContractTicketRequest? request,
+        CancellationToken cancellationToken = default)
+        => HandleResult(await Sender.Send(
+            new PayCancellationTicketCommand(
+                ticketId,
+                request?.PaymentMethod ?? PaymentMethodType.Cash,
+                request?.PaidAmount),
+            cancellationToken));
 
     [HttpDelete("package-cancellations/{ticketId:guid}")]
     public async Task<IActionResult> DeleteCancellationTicket(

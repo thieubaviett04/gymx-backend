@@ -1,4 +1,5 @@
 using FluentValidation;
+using GymX.Domain.Constants.Payroll;
 
 namespace GymX.Application.Modules.PayrollBonuses.Commands.CreatePayrollBonus;
 
@@ -8,7 +9,9 @@ public sealed class CreatePayrollBonusCommandValidator : AbstractValidator<Creat
     {
         RuleFor(x => x.BonusType)
             .NotEmpty()
-            .WithMessage("Vui lòng chọn hình thức thưởng.");
+            .WithMessage("Vui lòng chọn hình thức thưởng.")
+            .Must(PayrollBonusTypes.IsValid)
+            .WithMessage("Hình thức thưởng chỉ hỗ trợ Thưởng KPI hoặc Thưởng lễ tết.");
 
         RuleFor(x => x.Month)
             .InclusiveBetween(1, 12)
@@ -46,18 +49,13 @@ public sealed class CreatePayrollBonusCommandValidator : AbstractValidator<Creat
 
         RuleFor(x => x.EmployeeIds)
             .Must(ids => ids != null && ids.Count > 0)
-            .When(x => string.Equals(x.BonusType, "KPI", StringComparison.OrdinalIgnoreCase) ||
-                       string.Equals(x.TargetType, "INDIVIDUAL", StringComparison.OrdinalIgnoreCase))
+            .When(x => string.Equals(x.BonusType, PayrollBonusTypes.Kpi, StringComparison.OrdinalIgnoreCase) ||
+                       string.Equals(x.TargetType, PayrollBonusTargetTypes.Individual, StringComparison.OrdinalIgnoreCase))
             .WithMessage("Vui lòng chọn nhân viên khen thưởng.");
 
         RuleFor(x => x.Amount)
             .GreaterThan(0)
             .WithMessage("Số tiền khen thưởng phải lớn hơn 0.");
-
-        RuleFor(x => x.Reason)
-            .MaximumLength(500)
-            .When(x => !string.IsNullOrEmpty(x.Reason))
-            .WithMessage("Nội dung khen thưởng không vượt quá 500 ký tự.");
     }
 }
 

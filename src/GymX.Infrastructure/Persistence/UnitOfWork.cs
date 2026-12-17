@@ -1,9 +1,14 @@
+using GymX.Application.Common.Exceptions;
 using GymX.Application.Common.Interfaces;
+using GymX.Application.Common.Models;
+using GymX.Domain.Common.Models;
+using GymX.Infrastructure.Services;
 using GymX.Domain.Entities.Employees;
 using GymX.Domain.Entities.Finance;
 using GymX.Domain.Entities.Members;
 using GymX.Domain.Entities.Packages;
 using GymX.Domain.Entities.Payroll;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -11,7 +16,8 @@ namespace GymX.Infrastructure.Persistence
 {
     public class UnitOfWork(
         ApplicationDbContext context,
-        IAnalyticsRealtimeNotifier? analyticsNotifier = null) : IUnitOfWork
+        IAnalyticsRealtimeNotifier? analyticsNotifier = null,
+        IPublisher? publisher = null) : IUnitOfWork
     {
         private IDbContextTransaction? currentTransaction;
         private int transactionDepth;
@@ -19,8 +25,18 @@ namespace GymX.Infrastructure.Persistence
 
         public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {
+            await DispatchDomainEventsAsync(cancellationToken);
+
             var detectedScope = DetectAnalyticsScope();
-            var result = await context.SaveChangesAsync(cancellationToken);
+            int result;
+            try
+            {
+                result = await context.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException concurrencyException)
+            {
+                throw new ConcurrencyException("Dữ liệu đã được cập nhật đồng thời.", concurrencyException);
+            }
 
             if (detectedScope is not null)
             {
@@ -127,6 +143,38 @@ namespace GymX.Infrastructure.Persistence
                     }
                 }
             });
+        }
+
+        private async Task DispatchDomainEventsAsync(CancellationToken cancellationToken)
+        {
+            if (publisher is null)
+                return;
+
+            while (true)
+            {
+                var aggregatesWithEvents = context.ChangeTracker
+                    .Entries<AggregateRoot>()
+                    .Select(entry => entry.Entity)
+                    .Where(entity => entity.DomainEvents.Count > 0)
+                    .ToList();
+
+                if (aggregatesWithEvents.Count == 0)
+                    break;
+
+                var domainEvents = aggregatesWithEvents
+                    .SelectMany(entity => entity.DomainEvents)
+                    .ToList();
+
+                foreach (var aggregate in aggregatesWithEvents)
+                    aggregate.ClearDomainEvents();
+
+                foreach (var domainEvent in domainEvents)
+                {
+                    var notificationType = typeof(DomainEventNotification<>).MakeGenericType(domainEvent.GetType());
+                    var notification = Activator.CreateInstance(notificationType, domainEvent)!;
+                    await publisher.Publish(notification, cancellationToken);
+                }
+            }
         }
 
         private string? DetectAnalyticsScope()
