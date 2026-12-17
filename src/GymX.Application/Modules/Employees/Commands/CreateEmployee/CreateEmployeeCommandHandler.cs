@@ -1,5 +1,4 @@
 using GymX.Application.Common.Exceptions;
-using GymX.Application.Common.Helpers;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Authencation;
 using GymX.Application.Common.Interfaces.Repositories;

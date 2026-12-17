@@ -12,7 +12,8 @@ public interface IPrivateContractStorage
         string contractNumber,
         Guid contractId,
         byte[] pngBytes,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        string? roleSuffix = null);
 
     Task<byte[]?> ReadFileAsync(string relativeStoragePath, CancellationToken cancellationToken = default);
 }

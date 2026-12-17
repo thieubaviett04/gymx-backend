@@ -3,9 +3,8 @@ using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.ContractTransfers.DTOs.Response;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
-using GymX.Domain.Constants.Finance;
 using GymX.Domain.Constants.Contracts;
-using GymX.Domain.Entities.Members;
+using GymX.Domain.Constants.Finance;
 using GymX.Domain.Errors;
 using MediatR;
 
@@ -17,47 +16,68 @@ public sealed class CancelTransferTicketCommandHandler(
     IContractTicketLifecycleService lifecycleService,
     ICurrentUserService currentUserService,
     INotificationService notificationService,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    IElectronicContractRepository electronicContractRepository)
     : IRequestHandler<CancelTransferTicketCommand, Result<TransferTicketDetailDto>>
 {
-    public async Task<Result<TransferTicketDetailDto>> Handle(CancelTransferTicketCommand command, CancellationToken cancellationToken)
+    public async Task<Result<TransferTicketDetailDto>> Handle(
+        CancelTransferTicketCommand command,
+        CancellationToken cancellationToken)
     {
-        var ticket = await transferRepository.GetByIdAsync(command.TicketId, cancellationToken);
-        if (ticket is null)
-            return Result.Failure<TransferTicketDetailDto>(ContractTicketErrors.TransferNotFound);
-
-        if (ticket.Status == TransferTicketStatus.Cancelled)
-            return Result.Failure<TransferTicketDetailDto>(ContractTicketErrors.TransferAlreadyCancelled);
-
-        await lifecycleService.RevertTransferOnCancelAsync(
-            ticket,
-            command.Reason,
-            currentUserService.Email ?? "System",
-            cancellationToken);
-
-        if (ticket.InvoiceId.HasValue)
+        var transferTicket = await transferRepository.GetByIdAsync(command.TicketId, cancellationToken);
+        if (transferTicket is null)
         {
-            var invoice = await invoiceRepository.GetByIdAsync(ticket.InvoiceId.Value, cancellationToken);
-            if (invoice is not null && invoice.Status == InvoiceStatus.Pending)
-            {
-                invoice.Cancel();
-            }
+            return Result.Failure<TransferTicketDetailDto>(ContractTicketErrors.TransferNotFound);
         }
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        if (transferTicket.Status == TransferTicketStatus.Cancelled)
+        {
+            return Result.Failure<TransferTicketDetailDto>(ContractTicketErrors.TransferAlreadyCancelled);
+        }
 
-        var detail = await transferRepository.GetTransferTicketDetailAsync(ticket.Id, cancellationToken);
-        if (detail is not null)
+        var electronicContract = await electronicContractRepository.GetByReferenceAsync(
+            ElectronicContractDocumentType.Transfer,
+            transferTicket.Id,
+            cancellationToken);
+
+        var pendingInvoice = transferTicket.InvoiceId.HasValue
+            ? await invoiceRepository.GetByIdAsync(transferTicket.InvoiceId.Value, cancellationToken)
+            : null;
+
+        await unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            await lifecycleService.RevertTransferOnCancelAsync(
+                transferTicket,
+                command.Reason,
+                currentUserService.Email ?? ElectronicContractDefaults.SystemActorName,
+                cancellationToken);
+
+            if (electronicContract is not null && !electronicContract.IsSigned() && !electronicContract.IsCancelled())
+            {
+                electronicContract.MarkCancelled();
+                electronicContractRepository.Update(electronicContract);
+            }
+
+            if (pendingInvoice is not null && pendingInvoice.Status == InvoiceStatus.Pending)
+            {
+                pendingInvoice.Cancel();
+            }
+
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }, cancellationToken);
+
+        var detailDto = await transferRepository.GetTransferTicketDetailAsync(transferTicket.Id, cancellationToken);
+        if (detailDto is not null)
         {
             await notificationService.NotifyActivityAsync(
                 "Hủy phiếu chuyển nhượng",
-                $"Đã hủy phiếu chuyển nhượng {ticket.TicketCode}.",
+                $"Đã hủy phiếu chuyển nhượng {transferTicket.TicketCode}.",
                 NotificationType.Document,
                 cancellationToken: cancellationToken);
         }
 
-        return detail is not null
-            ? Result.Success(detail)
+        return detailDto is not null
+            ? Result.Success(detailDto)
             : Result.Failure<TransferTicketDetailDto>(ContractTicketErrors.TransferCancelFailed);
     }
 }

@@ -7,6 +7,7 @@ using GymX.Infrastructure.Persistence.Interceptors;
 using GymX.Infrastructure.Services;
 using GymX.Infrastructure.Services.Ai;
 using GymX.Infrastructure.Services.ElectronicContracts;
+using GymX.Infrastructure.Services.ElectronicContracts.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -52,8 +53,6 @@ namespace GymX.Infrastructure
                 });
                 options.ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
             });
-            services.AddScoped<IApplicationDbContext>(sp =>
-                sp.GetRequiredService<ApplicationDbContext>());
 
             services.AddScoped<IUnitOfWork, UnitOfWork>();
             services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepository<>));
@@ -87,16 +86,17 @@ namespace GymX.Infrastructure
             services.AddScoped<IAnalyticsRealtimeNotifier, SignalRAnalyticsRealtimeNotifier>();
             services.AddScoped<INotificationRepository, NotificationRepository>();
             services.AddScoped<IElectronicContractRepository, ElectronicContractRepository>();
+            services.AddScoped<IElectronicContractSnapshotRepository, ElectronicContractSnapshotRepository>();
             services.AddScoped<IPrivateContractStorage, PrivateContractStorage>();
             services.AddScoped<IElectronicContractTokenService, ElectronicContractTokenService>();
             services.AddScoped<IElectronicContractTemplateBuilder, ElectronicContractTemplateBuilder>();
             services.AddScoped<IElectronicContractPdfGenerator, ElectronicContractPdfGenerator>();
             services.AddSingleton<IPdfDigitalSigner, PdfDigitalSigner>();
+            services.AddScoped<IContractPdfSealingService, ContractPdfSealingService>();
             services.AddScoped<IElectronicContractEmailComposer, ElectronicContractEmailComposer>();
-            services.AddScoped<IContractOtpService, ContractOtpService>();
-            services.AddScoped<ElectronicContractSnapshotLoader>();
-            services.AddScoped<ElectronicContractVerificationService>();
-            services.AddScoped<IElectronicContractWorkflowService, ElectronicContractWorkflowService>();
+            services.AddSingleton<IContractLockProvider, ElectronicContractLockRegistry>();
+            services.AddScoped<IContractResendCooldownStore, ElectronicContractResendCooldown>();
+            services.AddScoped<IContractNotificationDispatcher, ElectronicContractNotificationDispatcher>();
             services.AddScoped<INotificationService, NotificationService>();
             services.AddScoped<IGoogleAuthService, GoogleAuthService>();    
             services.AddScoped<IJwtService, JwtService>();
@@ -105,12 +105,12 @@ namespace GymX.Infrastructure
             services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
             services.AddScoped<IFileStorageService, LocalFileStorageService>();
 
-            // Face++ Face Recognition
             services.Configure<FacePlusPlusOptions>(configuration.GetSection(FacePlusPlusOptions.SectionName));
             services.AddHttpClient<IFaceRecognitionService, FaceRecognitionService>(client =>
             {
                 client.Timeout = TimeSpan.FromSeconds(30);
             });
+            services.AddScoped<IFaceEnrollmentService, FaceEnrollmentService>();
 
             var payOsSection = configuration.GetSection(GymX.Infrastructure.Options.PayOSOptions.SectionName);
             services.Configure<GymX.Infrastructure.Options.PayOSOptions>(payOsSection);

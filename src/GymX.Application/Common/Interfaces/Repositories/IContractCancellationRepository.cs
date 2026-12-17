@@ -16,4 +16,6 @@ public interface IContractCancellationRepository : IGenericRepository<MemberPack
         CancellationToken cancellationToken = default);
     Task<CancellationTicketDetailDto?> GetCancellationTicketDetailAsync(Guid ticketId, CancellationToken cancellationToken = default);
     Task<string> GenerateNextCancellationTicketCodeAsync(DateOnly date, CancellationToken cancellationToken = default);
+    Task<bool> HasPendingByPackageIdAsync(Guid memberPackageId, CancellationToken cancellationToken = default);
+    Task<List<MemberPackageCancellationHistory>> GetPendingByInvoiceIdAsync(Guid invoiceId, CancellationToken cancellationToken = default);
 }

@@ -1,5 +1,4 @@
 using GymX.Api.Common.Controllers;
-using GymX.Application.Modules.ElectronicContracts.Commands.RequestContractOtp;
 using GymX.Application.Modules.ElectronicContracts.Commands.SignElectronicContract;
 using GymX.Application.Modules.ElectronicContracts.Commands.VerifyElectronicContractPdf;
 using GymX.Application.Modules.ElectronicContracts.DTOs.Request;
@@ -22,12 +21,6 @@ public sealed class PublicElectronicContractsController : ApiControllerBase
         CancellationToken cancellationToken = default) =>
         HandleResult(await Sender.Send(new GetContractForSigningByTokenQuery(token), cancellationToken));
 
-    [HttpPost("{token}/request-otp")]
-    public async Task<IActionResult> RequestOtp(
-        [FromRoute] string token,
-        CancellationToken cancellationToken = default) =>
-        HandleResult(await Sender.Send(new RequestContractOtpCommand(token), cancellationToken));
-
     [HttpPost("{token}/sign")]
     public async Task<IActionResult> SignContract(
         [FromRoute] string token,
@@ -40,7 +33,6 @@ public sealed class PublicElectronicContractsController : ApiControllerBase
         var result = await Sender.Send(
             new SignElectronicContractCommand(
                 SigningToken: token,
-                OtpCode: request.OtpCode,
                 SignatureImageBase64: request.SignatureImageBase64,
                 AcceptedTerms: request.AcceptedTerms,
                 SignerIpAddress: signerIp,

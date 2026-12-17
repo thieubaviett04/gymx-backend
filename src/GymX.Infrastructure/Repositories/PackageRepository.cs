@@ -2,6 +2,7 @@ using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Packages.DTOs.Response;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
+using GymX.Domain.Constants.Finance;
 using GymX.Domain.Entities.Packages;
 using GymX.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -185,6 +186,21 @@ public class PackageRepository(ApplicationDbContext context)
             CreatedDate = package.CreatedDate,
             LastModifiedDate = package.LastModifiedDate
         };
+    }
+
+    public async Task<string> ResolveInvoiceReferenceTypeAsync(Package? package, CancellationToken cancellationToken = default)
+    {
+        if (package is null)
+            return InvoiceReferenceType.Package;
+
+        var packageDetail = await GetPackageDetailByIdAsync(package.Id, cancellationToken);
+        return Package.IsPersonalTrainingPackage(
+            packageDetail?.CategoryCode,
+            packageDetail?.CategoryName,
+            package.PackageCode,
+            package.Name)
+            ? InvoiceReferenceType.PtSession
+            : InvoiceReferenceType.Package;
     }
 
     public async Task<PagedResult<PackageActiveMemberDto>> GetPackageActiveMembersPagedAsync(

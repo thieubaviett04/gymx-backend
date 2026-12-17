@@ -54,6 +54,11 @@ public class MemberViolation : EntityAuditBase
         };
     }
 
+    public static int? NormalizeSuspensionDays(string appliedPolicy, int? requestedSuspensionDays) =>
+        string.Equals(appliedPolicy, MemberViolationPolicy.Suspend, StringComparison.OrdinalIgnoreCase)
+            ? Math.Clamp(requestedSuspensionDays ?? 7, 1, 365)
+            : null;
+
     public void Approve(
         Guid reviewedBy,
         string appliedPolicy,

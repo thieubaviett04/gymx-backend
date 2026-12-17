@@ -12,6 +12,10 @@ public class MemberPackageCancellationHistory : EntityAuditBase
     public decimal TotalPaidSnapshot { get; private set; }
     public decimal UsedValueSnapshot { get; private set; }
     public decimal CancelFee { get; private set; }
+    public decimal NetCollectableFee { get; private set; }
+    public decimal PaidAmount { get; private set; }
+    public string? PaymentMethod { get; private set; }
+    public Guid? InvoiceId { get; private set; }
     public decimal RefundAmount { get; private set; }
     public DateOnly? RefundDate { get; private set; }
     public string? RefundPaymentMethod { get; private set; }
@@ -44,7 +48,12 @@ public class MemberPackageCancellationHistory : EntityAuditBase
         string? note,
         string previousPackageStatus,
         string? createdByName = null,
-        Guid? salesEmployeeId = null)
+        Guid? salesEmployeeId = null,
+        decimal netCollectableFee = 0m,
+        decimal paidAmount = 0m,
+        string? paymentMethod = null,
+        Guid? invoiceId = null,
+        string? status = null)
     {
         return new MemberPackageCancellationHistory
         {
@@ -55,6 +64,10 @@ public class MemberPackageCancellationHistory : EntityAuditBase
             TotalPaidSnapshot = totalPaidSnapshot,
             UsedValueSnapshot = usedValueSnapshot,
             CancelFee = cancelFee,
+            NetCollectableFee = Math.Max(0m, netCollectableFee),
+            PaidAmount = Math.Max(0m, paidAmount),
+            PaymentMethod = paymentMethod,
+            InvoiceId = invoiceId,
             RefundAmount = refundAmount,
             RefundDate = refundDate,
             RefundPaymentMethod = refundPaymentMethod,
@@ -62,10 +75,34 @@ public class MemberPackageCancellationHistory : EntityAuditBase
             Reason = reason,
             Note = note,
             PreviousPackageStatus = previousPackageStatus,
-            Status = CancellationTicketStatus.Active,
+            Status = string.IsNullOrWhiteSpace(status) ? CancellationTicketStatus.Active : status,
             SalesEmployeeId = salesEmployeeId,
             CreatedByName = createdByName
         };
+    }
+
+    public void MarkActive(decimal paidAmount, string? paymentMethod = null)
+    {
+        PaidAmount = Math.Max(0m, paidAmount);
+        if (!string.IsNullOrWhiteSpace(paymentMethod))
+            PaymentMethod = paymentMethod;
+        Status = CancellationTicketStatus.Active;
+    }
+
+    public static decimal CalculateMaxRefundable(decimal totalPaid, decimal cancelFee) =>
+        Math.Max(0m, totalPaid - cancelFee);
+
+    public static decimal CalculateNetCollectableFee(
+        decimal totalPaid,
+        decimal usedValue,
+        decimal cancelFee,
+        decimal refundAmount)
+    {
+        if (cancelFee <= 0m || refundAmount > 0m)
+            return 0m;
+
+        var remainingValue = Math.Max(0m, totalPaid - usedValue);
+        return Math.Max(0m, cancelFee - remainingValue);
     }
 
     public void UpdateDetails(decimal cancelFee, decimal refundAmount, DateOnly? refundDate, string? reason, string? note)

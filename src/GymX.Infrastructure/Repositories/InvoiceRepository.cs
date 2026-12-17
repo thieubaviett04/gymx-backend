@@ -2,6 +2,7 @@ using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Invoices.DTOs.Response;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
+using GymX.Domain.Constants.Finance;
 using GymX.Domain.Entities.Finance;
 using GymX.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -18,6 +19,19 @@ public class InvoiceRepository(ApplicationDbContext context) : IInvoiceRepositor
     public async Task<Invoice?> GetByInvoiceNumberAsync(string invoiceNumber, CancellationToken cancellationToken = default)
     {
         return await context.Invoices.FirstOrDefaultAsync(x => x.InvoiceNumber == invoiceNumber, cancellationToken);
+    }
+
+    public async Task<decimal> GetPaidCoreAmountByPackageIdAsync(Guid memberPackageId, CancellationToken cancellationToken = default)
+    {
+        return await context.Invoices
+            .AsNoTracking()
+            .Where(invoice =>
+                invoice.ReferenceId == memberPackageId &&
+                invoice.Status == InvoiceStatus.Paid &&
+                invoice.ReferenceType != InvoiceReferenceType.PackageFreeze &&
+                invoice.ReferenceType != InvoiceReferenceType.PackageTransfer &&
+                invoice.ReferenceType != InvoiceReferenceType.PackageCancellation)
+            .SumAsync(invoice => invoice.TotalAmount, cancellationToken);
     }
 
     public async Task AddAsync(Invoice invoice, CancellationToken cancellationToken = default)

@@ -10,4 +10,7 @@ public interface IElectronicContractRepository : IGenericRepository<ElectronicCo
     Task<ElectronicContract?> GetByDocumentHashAsync(string documentHashSha256, CancellationToken cancellationToken = default);
     Task<bool> HasUnsignedRegistrationContractAsync(Guid memberPackageId, CancellationToken cancellationToken = default);
     Task<bool> HasSignedRegistrationContractAsync(Guid memberPackageId, CancellationToken cancellationToken = default);
+    Task<bool> HasUnsignedContractAsync(string documentType, Guid referenceId, CancellationToken cancellationToken = default);
+    Task<bool> HasSignedContractAsync(string documentType, Guid referenceId, CancellationToken cancellationToken = default);
+    Task ReloadAsync(ElectronicContract contract, CancellationToken cancellationToken = default);
 }

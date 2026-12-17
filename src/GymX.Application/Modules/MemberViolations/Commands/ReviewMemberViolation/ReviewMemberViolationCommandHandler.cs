@@ -3,6 +3,7 @@ using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.MemberViolations.DTOs.Response;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
+using GymX.Domain.Entities.Members;
 using GymX.Domain.Errors;
 using MediatR;
 
@@ -41,9 +42,7 @@ public class ReviewMemberViolationCommandHandler(
         if (command.Approve)
         {
             var policy = command.AppliedPolicy!.Trim().ToUpperInvariant();
-            var suspensionDays = policy == MemberViolationPolicy.Suspend
-                ? Math.Clamp(command.SuspensionDays ?? 7, 1, 365)
-                : (int?)null;
+            var suspensionDays = MemberViolation.NormalizeSuspensionDays(policy, command.SuspensionDays);
 
             violation.Approve(command.ReviewedBy, policy, suspensionDays, command.ReviewNote);
             member.RecordApprovedViolation(policy);

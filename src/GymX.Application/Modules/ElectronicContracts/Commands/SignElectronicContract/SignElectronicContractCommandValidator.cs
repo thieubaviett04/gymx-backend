@@ -1,5 +1,4 @@
 using FluentValidation;
-using GymX.Domain.Constants.Contracts;
 
 namespace GymX.Application.Modules.ElectronicContracts.Commands.SignElectronicContract;
 
@@ -10,11 +9,6 @@ public sealed class SignElectronicContractCommandValidator : AbstractValidator<S
         RuleFor(command => command.SigningToken)
             .NotEmpty()
             .WithMessage("Mã liên kết ký hợp đồng không được để trống.");
-
-        RuleFor(command => command.OtpCode)
-            .NotEmpty()
-            .Length(ElectronicContractDefaults.OtpLength)
-            .WithMessage("Mã OTP xác thực phải gồm đúng 6 chữ số.");
 
         RuleFor(command => command.SignatureImageBase64)
             .NotEmpty()

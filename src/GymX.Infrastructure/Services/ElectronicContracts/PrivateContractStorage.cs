@@ -33,13 +33,17 @@ public sealed partial class PrivateContractStorage(IOptions<DigitalSigningOption
         string contractNumber,
         Guid contractId,
         byte[] pngBytes,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? roleSuffix = null)
     {
         var signaturesDirectory = Path.Combine(_storageRoot, "contracts", "signatures");
         Directory.CreateDirectory(signaturesDirectory);
 
         var safeCode = SanitizeSegment(contractNumber);
-        var fileName = $"{safeCode}_{contractId:N}_sig.png";
+        var suffixSegment = string.IsNullOrWhiteSpace(roleSuffix)
+            ? "sig"
+            : $"{SanitizeSegment(roleSuffix.ToLowerInvariant())}_sig";
+        var fileName = $"{safeCode}_{contractId:N}_{suffixSegment}.png";
         var fullPath = Path.Combine(signaturesDirectory, fileName);
 
         await File.WriteAllBytesAsync(fullPath, pngBytes, cancellationToken);

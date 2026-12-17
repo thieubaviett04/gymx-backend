@@ -65,99 +65,77 @@ public sealed class ElectronicContractTemplateBuilder(IOptions<DigitalSigningOpt
         var formattedStartDate = startDate.ToString("dd/MM/yyyy");
         var formattedEndDate = endDate.ToString("dd/MM/yyyy");
         var clauses = BuildStandardClauses(
-            packageName: packageName.Trim(),
-            packageCode: packageCode.Trim(),
-            isPtPackage: isPtPackage,
-            trainerName: trainerName,
-            totalSessions: totalSessions,
-            formattedStartDate: formattedStartDate,
-            formattedEndDate: formattedEndDate,
-            bonusMonths: bonusMonths,
-            bonusDays: bonusDays,
-            bonusSessions: bonusSessions,
-            finalTotalAmount: finalTotalAmount,
-            amountInWords: amountInWords,
-            applyVat: applyVat,
-            vatPercent: vatPercent);
+            packageName.Trim(), packageCode.Trim(), isPtPackage, trainerName, totalSessions,
+            formattedStartDate, formattedEndDate, bonusMonths, bonusDays, bonusSessions,
+            finalTotalAmount, amountInWords, applyVat, vatPercent);
 
         return new ElectronicContractSnapshot(
-            TemplateVersion: ElectronicContractDefaults.CurrentTemplateVersion,
-            DocumentType: ElectronicContractDocumentType.Registration,
-            ContractNumber: contractNumber.Trim(),
-            ContractDate: contractDate.ToString("dd/MM/yyyy"),
-            OrganizationName: _options.OrganizationName,
-            OrganizationAddress: _options.OrganizationAddress,
-            OrganizationHotline: _options.OrganizationHotline,
-            OrganizationEmail: _options.OrganizationEmail,
-            RepresentativeName: _options.RepresentativeName,
-            RepresentativeTitle: _options.RepresentativeTitle,
-            MemberCode: memberCode.Trim(),
-            MemberFullName: memberFullName.Trim(),
-            MemberEmail: memberEmail.Trim(),
-            MemberPhone: string.IsNullOrWhiteSpace(memberPhone) ? null : memberPhone.Trim(),
-            MemberNationalId: string.IsNullOrWhiteSpace(memberNationalId) ? null : memberNationalId.Trim(),
-            MemberAddress: string.IsNullOrWhiteSpace(memberAddress) ? null : memberAddress.Trim(),
-            MemberHealthNote: string.IsNullOrWhiteSpace(memberHealthNote) ? null : memberHealthNote.Trim(),
-            PackageName: packageName.Trim(),
-            PackageCode: packageCode.Trim(),
-            IsPtPackage: isPtPackage,
-            TrainerName: string.IsNullOrWhiteSpace(trainerName) ? null : trainerName.Trim(),
-            StartDate: formattedStartDate,
-            EndDate: formattedEndDate,
-            TotalSessions: totalSessions,
-            BonusMonths: bonusMonths,
-            BonusDays: bonusDays,
-            BonusSessions: bonusSessions,
-            BasePrice: basePrice,
-            DiscountPercent: discountPercent,
-            DiscountAmount: discountAmount,
-            EffectivePrice: effectivePrice,
-            ApplyVat: applyVat,
-            VatPercent: vatPercent,
-            VatAmount: vatAmount,
-            FinalTotalAmount: finalTotalAmount,
-            PromotionName: string.IsNullOrWhiteSpace(promotionName) ? null : promotionName.Trim(),
-            CouponCode: string.IsNullOrWhiteSpace(couponCode) ? null : couponCode.Trim(),
-            AdditionalTerms: string.IsNullOrWhiteSpace(additionalTerms) ? null : additionalTerms.Trim(),
-            Clauses: clauses,
-            OrganizationTaxCode: _options.OrganizationTaxCode,
-            OrganizationWebsite: _options.OrganizationWebsite,
-            MemberDateOfBirth: string.IsNullOrWhiteSpace(memberDateOfBirth) ? null : memberDateOfBirth.Trim(),
-            MemberGender: string.IsNullOrWhiteSpace(memberGender) ? null : memberGender.Trim(),
-            FinalTotalAmountInWords: amountInWords,
-            LegalBases: StandardLegalBases);
+            ElectronicContractDefaults.CurrentTemplateVersion, ElectronicContractDocumentType.Registration,
+            contractNumber.Trim(), contractDate.ToString("dd/MM/yyyy"), _options.OrganizationName,
+            _options.OrganizationAddress, _options.OrganizationHotline, _options.OrganizationEmail,
+            _options.RepresentativeName, _options.RepresentativeTitle, memberCode.Trim(), memberFullName.Trim(),
+            memberEmail.Trim(), TrimOrNull(memberPhone), TrimOrNull(memberNationalId), TrimOrNull(memberAddress),
+            TrimOrNull(memberHealthNote), packageName.Trim(), packageCode.Trim(), isPtPackage, TrimOrNull(trainerName),
+            formattedStartDate, formattedEndDate, totalSessions, bonusMonths, bonusDays, bonusSessions,
+            basePrice, discountPercent, discountAmount, effectivePrice, applyVat, vatPercent, vatAmount,
+            finalTotalAmount, TrimOrNull(promotionName), TrimOrNull(couponCode), TrimOrNull(additionalTerms),
+            clauses, _options.OrganizationTaxCode, _options.OrganizationWebsite,
+            TrimOrNull(memberDateOfBirth), TrimOrNull(memberGender), amountInWords, StandardLegalBases);
     }
 
-    public string SerializeSnapshot(ElectronicContractSnapshot snapshot)
-    {
-        return JsonSerializer.Serialize(snapshot, SerializerOptions);
-    }
+    public ElectronicContractSnapshot BuildRenewalSnapshot(
+        string ticketCode, string originalContractNumber, int renewalNumber, DateOnly extensionDate,
+        string memberCode, string memberFullName, string memberEmail, string? memberPhone,
+        string? memberNationalId, string? memberAddress, string? memberHealthNote,
+        string? memberDateOfBirth, string? memberGender, string packageName, string packageCode,
+        bool isPtPackage, string? trainerName, DateOnly previousStartDate, DateOnly previousEndDate,
+        DateOnly newStartDate, DateOnly newEndDate, int addedMonths, int addedDays, int addedSessions,
+        decimal basePrice, decimal discountPercent, decimal discountAmount, decimal preVatAmount,
+        bool applyVat, decimal vatPercent, decimal vatAmount, decimal finalTotalAmount, string? note) =>
+        TicketContractTemplateBuilder.BuildRenewalSnapshot(
+            _options, ticketCode, originalContractNumber, renewalNumber, extensionDate,
+            memberCode, memberFullName, memberEmail, memberPhone, memberNationalId, memberAddress,
+            memberHealthNote, memberDateOfBirth, memberGender, packageName, packageCode, isPtPackage,
+            trainerName, previousStartDate, previousEndDate, newStartDate, newEndDate,
+            addedMonths, addedDays, addedSessions, basePrice, discountPercent, discountAmount,
+            preVatAmount, applyVat, vatPercent, vatAmount, finalTotalAmount, note);
 
-    public ElectronicContractSnapshot? DeserializeSnapshot(string snapshotJson)
-    {
-        if (string.IsNullOrWhiteSpace(snapshotJson))
-        {
-            return null;
-        }
+    public ElectronicContractSnapshot BuildTransferSnapshot(
+        string ticketCode, string sourceContractNumber, string newContractNumber, DateOnly transferDate,
+        string sourceMemberCode, string sourceMemberFullName, string sourceMemberEmail,
+        string? sourceMemberPhone, string? sourceMemberNationalId, string? sourceMemberAddress,
+        string? sourceMemberHealthNote, string targetMemberCode, string targetMemberFullName,
+        string targetMemberEmail, string? targetMemberPhone, string? targetMemberNationalId,
+        string? targetMemberAddress, string? targetMemberHealthNote, string packageName, string packageCode,
+        bool isPtPackage, string? sourceTrainerName, string? targetTrainerName,
+        DateOnly newStartDate, DateOnly newEndDate, int remainingDays, int? remainingSessions,
+        decimal transferFee, decimal trainerUpgradeFee, decimal transferredDebtAmount, string feePayer,
+        bool applyVat, decimal vatPercent, decimal vatAmount, decimal finalTotalAmount, string? note) =>
+        TicketContractTemplateBuilder.BuildTransferSnapshot(
+            _options, ticketCode, sourceContractNumber, newContractNumber, transferDate,
+            sourceMemberCode, sourceMemberFullName, sourceMemberEmail, sourceMemberPhone,
+            sourceMemberNationalId, sourceMemberAddress, sourceMemberHealthNote,
+            targetMemberCode, targetMemberFullName, targetMemberEmail, targetMemberPhone,
+            targetMemberNationalId, targetMemberAddress, targetMemberHealthNote, packageName, packageCode,
+            isPtPackage, sourceTrainerName, targetTrainerName, newStartDate, newEndDate,
+            remainingDays, remainingSessions, transferFee, trainerUpgradeFee, transferredDebtAmount,
+            feePayer, applyVat, vatPercent, vatAmount, finalTotalAmount, note);
 
-        return JsonSerializer.Deserialize<ElectronicContractSnapshot>(snapshotJson, SerializerOptions);
-    }
+    public string SerializeSnapshot(ElectronicContractSnapshot snapshot) =>
+        JsonSerializer.Serialize(snapshot, SerializerOptions);
+
+    public ElectronicContractSnapshot? DeserializeSnapshot(string snapshotJson) =>
+        string.IsNullOrWhiteSpace(snapshotJson)
+            ? null
+            : JsonSerializer.Deserialize<ElectronicContractSnapshot>(snapshotJson, SerializerOptions);
+
+    private static string? TrimOrNull(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private static IReadOnlyList<ElectronicContractClauseItem> BuildStandardClauses(
-        string packageName,
-        string packageCode,
-        bool isPtPackage,
-        string? trainerName,
-        int? totalSessions,
-        string formattedStartDate,
-        string formattedEndDate,
-        int bonusMonths,
-        int bonusDays,
-        int bonusSessions,
-        decimal finalTotalAmount,
-        string amountInWords,
-        bool applyVat,
-        decimal vatPercent)
+        string packageName, string packageCode, bool isPtPackage, string? trainerName, int? totalSessions,
+        string formattedStartDate, string formattedEndDate, int bonusMonths, int bonusDays, int bonusSessions,
+        decimal finalTotalAmount, string amountInWords, bool applyVat, decimal vatPercent)
     {
         var packageDescriptor = isPtPackage
             ? $"{packageName} (mã gói {packageCode}), hình thức tập kèm Huấn luyện viên cá nhân 1-1{(totalSessions.HasValue ? $", gồm {totalSessions.Value} buổi tập" : string.Empty)}{(!string.IsNullOrWhiteSpace(trainerName) ? $", Huấn luyện viên phụ trách: {trainerName.Trim()}" : string.Empty)}."
@@ -171,7 +149,6 @@ public sealed class ElectronicContractTemplateBuilder(IOptions<DigitalSigningOpt
 
         var formattedPrice = string.Format(VietnamCulture, "{0:N0}", finalTotalAmount);
         var vatSuffix = applyVat ? $" (đã bao gồm thuế giá trị gia tăng {vatPercent:0.##}%)." : ".";
-
         var article2ExtraPt = isPtPackage
             ? "\ne) Quy định buổi tập cùng Huấn luyện viên cá nhân: Lịch tập được sắp xếp theo sự thống nhất giữa Bên B và Huấn luyện viên phụ trách. Trường hợp cần thay đổi hoặc hủy buổi tập, Bên B có trách nhiệm thông báo trước tối thiểu 06 giờ để bảo toàn số buổi."
             : string.Empty;
@@ -208,7 +185,7 @@ public sealed class ElectronicContractTemplateBuilder(IOptions<DigitalSigningOpt
             new(
                 "ĐIỀU 6. BỒI THƯỜNG THIỆT HẠI VÀ HIỆU LỰC HỢP ĐỒNG",
                 "a) Bồi thường thiệt hại: Bên B có trách nhiệm bồi thường chi phí sửa chữa hoặc giá trị thực tế nếu làm hư hỏng trang thiết bị, tài sản của phòng tập do cố ý hoặc sử dụng sai mục đích. Bên A chịu trách nhiệm bồi thường thiệt hại thực tế nếu sự cố phát sinh do lỗi chủ quan trong công tác bảo trì thiết bị.\n" +
-                "b) Giá trị pháp lý của Hợp đồng điện tử: Hợp đồng được giao kết dưới dạng thông điệp dữ liệu điện tử theo Luật Giao dịch điện tử số 20/2023/QH15, có giá trị pháp lý như bản giấy. Bên B xác nhận giao kết thông qua mã OTP gửi về Email cá nhân và chữ ký điện tử; Bên A xác nhận và niêm phong toàn vẹn tài liệu bằng chữ ký số tổ chức.\n" +
+                "b) Giá trị pháp lý của Hợp đồng điện tử: Hợp đồng được giao kết dưới dạng thông điệp dữ liệu điện tử theo Luật Giao dịch điện tử số 20/2023/QH15, có giá trị pháp lý như bản giấy. Bên B xác nhận giao kết thông qua liên kết bảo mật gửi về Email cá nhân và chữ ký điện tử; Bên A xác nhận và niêm phong toàn vẹn tài liệu bằng chữ ký số tổ chức.\n" +
                 "c) Lưu trữ và đối chứng: Ngay sau khi hoàn tất ký kết, bản PDF chính thức đã được ký số sẽ được gửi tự động về địa chỉ Email của Bên B để hai bên lưu trữ và đối chiếu khi cần thiết.")
         ];
     }

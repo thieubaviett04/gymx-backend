@@ -8,6 +8,11 @@ public sealed class PublicContractSigningDto
     public string ContractNumber { get; set; } = string.Empty;
     public string DocumentType { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
+    public string SignerRole { get; set; } = string.Empty;
+    public bool RequiresDualSignature { get; set; }
+    public bool CurrentPartySigned { get; set; }
+    public DateTime? PrimarySignedAtUtc { get; set; }
+    public DateTime? SecondarySignedAtUtc { get; set; }
     public string MaskedMemberEmail { get; set; } = string.Empty;
     public DateTime SigningTokenExpiresAtUtc { get; set; }
     public bool IsExpired { get; set; }

@@ -43,4 +43,9 @@ public sealed record AdminMemberPackageSummaryDto(
     decimal? TransferFee,
     string? FeePayer,
     string? Note,
-    DateTime CreatedDate);
+    DateTime CreatedDate,
+    int PackageDurationMonths = 0,
+    int PackageDurationDays = 0,
+    int? PackageTotalSessions = null,
+    decimal? PackageBasePrice = null,
+    decimal? TrainerPricePerSession = null);

@@ -30,7 +30,7 @@ public sealed class UpdateFreezeTicketCommandHandler(
         int? updatedExtensionDays = null;
         if (mp is not null && ticket.Status == FreezeTicketStatus.Active)
         {
-            var newExtensionDays = Math.Max(0, command.ResumeDate.DayNumber - command.FreezeStartDate.DayNumber);
+            var newExtensionDays = MemberPackageFreezeHistory.CalculateDaysBetween(command.FreezeStartDate, command.ResumeDate);
             var deltaDays = newExtensionDays - ticket.AddedExtensionDays;
             mp.Suspend(command.ResumeDate, command.Reason, command.FreezeStartDate, ticket.TotalAmount, ticket.TicketCode, command.Note);
             if (deltaDays != 0)

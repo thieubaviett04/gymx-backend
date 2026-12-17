@@ -1,5 +1,5 @@
 using FluentValidation;
-using GymX.Application.Modules.Payments.DTOs;
+using GymX.Domain.Constants;
 
 namespace GymX.Application.Modules.POS.Commands.CheckoutPos;
 
@@ -9,7 +9,7 @@ public sealed class CheckoutPosCommandValidator : AbstractValidator<CheckoutPosC
     {
         RuleFor(command => command.PaymentMethod)
             .NotEmpty().WithMessage("Phương thức thanh toán không được để trống.")
-            .Must(PaymentGatewayHelper.IsSupportedPaymentMethod)
+            .Must(PaymentMethodType.IsSupportedPaymentMethod)
             .WithMessage("Phương thức thanh toán không hợp lệ.");
 
         RuleFor(command => command.CustomerType)

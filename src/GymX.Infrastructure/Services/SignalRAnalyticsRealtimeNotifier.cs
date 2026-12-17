@@ -1,4 +1,3 @@
-using GymX.Application.Common.Interfaces;
 using GymX.Infrastructure.Hubs;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging;

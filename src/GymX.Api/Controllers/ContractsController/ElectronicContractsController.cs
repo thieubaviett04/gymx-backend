@@ -18,11 +18,30 @@ public sealed class ElectronicContractsController : ApiControllerBase
         CancellationToken cancellationToken = default) =>
         HandleResult(await Sender.Send(new GetElectronicContractByReferenceQuery(memberPackageId), cancellationToken));
 
+    [HttpGet("by-reference/{documentType}/{referenceId:guid}")]
+    public async Task<IActionResult> GetByReference(
+        [FromRoute] string documentType,
+        [FromRoute] Guid referenceId,
+        CancellationToken cancellationToken = default) =>
+        HandleResult(await Sender.Send(
+            new GetElectronicContractByReferenceQuery(referenceId, documentType),
+            cancellationToken));
+
     [HttpPost("by-package/{memberPackageId:guid}/resend-link")]
     public async Task<IActionResult> ResendSigningLink(
         [FromRoute] Guid memberPackageId,
         CancellationToken cancellationToken = default) =>
         HandleResult(await Sender.Send(new SendSigningLinkCommand(memberPackageId), cancellationToken));
+
+    [HttpPost("by-reference/{documentType}/{referenceId:guid}/resend-link")]
+    public async Task<IActionResult> ResendSigningLinkByReference(
+        [FromRoute] string documentType,
+        [FromRoute] Guid referenceId,
+        [FromQuery] string? signerRole = null,
+        CancellationToken cancellationToken = default) =>
+        HandleResult(await Sender.Send(
+            new SendSigningLinkCommand(referenceId, documentType, signerRole),
+            cancellationToken));
 
     [HttpGet("{id:guid}/pdf")]
     public async Task<IActionResult> DownloadSignedPdf(

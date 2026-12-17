@@ -228,7 +228,8 @@ public sealed class ContractRenewalRepository(ApplicationDbContext context)
     {
         return Context.MemberPackageRenewalHistories
             .Where(r => r.MemberPackageId == memberPackageId &&
-                        r.Status == GymX.Domain.Constants.Contracts.RenewalTicketStatus.PendingPayment)
+                        (r.Status == GymX.Domain.Constants.Contracts.RenewalTicketStatus.PendingSignature ||
+                         r.Status == GymX.Domain.Constants.Contracts.RenewalTicketStatus.PendingPayment))
             .ToListAsync(cancellationToken);
     }
 

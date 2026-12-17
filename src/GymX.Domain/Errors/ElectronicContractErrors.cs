@@ -60,4 +60,22 @@ public static class ElectronicContractErrors
 
     public static readonly Error EmailDeliveryFailed =
         Error.Failure("ElectronicContract.EmailDeliveryFailed", "Không thể gửi Email xác thực tới hội viên. Vui lòng kiểm tra cấu hình SMTP hoặc thử lại.");
+
+    public static readonly Error SecondaryMemberEmailRequired =
+        Error.Validation("ElectronicContract.SecondaryMemberEmailRequired", "Hội viên nhận chuyển nhượng chưa có địa chỉ Email để gửi liên kết ký và mã OTP xác thực.");
+
+    public static readonly Error SignerAlreadySigned =
+        Error.Conflict("ElectronicContract.SignerAlreadySigned", "Bên này đã hoàn tất ký xác nhận, không thể cấp lại liên kết ký.");
+
+    public static readonly Error InvalidDocumentType =
+        Error.Validation("ElectronicContract.InvalidDocumentType", "Loại chứng từ điện tử không hợp lệ.");
+
+    public static readonly Error PendingRenewalTicketExists =
+        Error.Conflict("ElectronicContract.PendingRenewalTicketExists", "Hợp đồng đang có phiếu gia hạn chờ ký hoặc chờ thanh toán. Vui lòng hoàn tất hoặc hủy phiếu cũ trước.");
+
+    public static readonly Error PendingTransferTicketExists =
+        Error.Conflict("ElectronicContract.PendingTransferTicketExists", "Hợp đồng đang có phiếu sang nhượng chờ ký hoặc chờ thanh toán. Vui lòng hoàn tất hoặc hủy phiếu cũ trước.");
+
+    public static readonly Error ConcurrencyConflict =
+        Error.Conflict("ElectronicContract.ConcurrencyConflict", "Hợp đồng đang được cập nhật đồng thời. Vui lòng thử lại trong giây lát.");
 }

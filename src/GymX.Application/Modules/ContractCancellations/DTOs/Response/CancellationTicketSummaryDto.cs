@@ -15,6 +15,10 @@ public class CancellationTicketSummaryDto
     public decimal TotalPaidSnapshot { get; set; }
     public decimal UsedValueSnapshot { get; set; }
     public decimal CancelFee { get; set; }
+    public decimal NetCollectableFee { get; set; }
+    public decimal PaidAmount { get; set; }
+    public string? PaymentMethod { get; set; }
+    public Guid? InvoiceId { get; set; }
     public decimal RefundAmount { get; set; }
     public string? RefundDate { get; set; }
     public string? Reason { get; set; }

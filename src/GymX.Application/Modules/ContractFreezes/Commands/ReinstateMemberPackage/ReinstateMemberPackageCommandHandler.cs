@@ -60,7 +60,7 @@ public sealed class ReinstateMemberPackageCommandHandler(
                     Error.Validation(MemberPackageErrors.InvalidResumeDate.Code, "Ngày mở bảo lưu không được vượt quá ngày tập lại dự kiến."));
             }
 
-            var actualDays = Math.Max(0, effectiveDate.DayNumber - activeFreeze.FreezeStartDate.DayNumber);
+            var actualDays = activeFreeze.CalculateEffectiveFreezeDays(effectiveDate);
             var deltaDays = actualDays - activeFreeze.AddedExtensionDays;
             memberPackage.Reinstate(0);
             memberPackage.AdjustDatesForFreeze(deltaDays);
@@ -68,12 +68,8 @@ public sealed class ReinstateMemberPackageCommandHandler(
         }
         else
         {
-            var extensionDays = 0;
-            if (memberPackage.SuspendedUntil.HasValue && memberPackage.SuspendedUntil.Value > effectiveDate)
-            {
-                extensionDays = memberPackage.SuspendedUntil.Value.DayNumber - effectiveDate.DayNumber;
-            }
-            memberPackage.Reinstate(Math.Max(0, extensionDays));
+            var extensionDays = memberPackage.CalculateEarlyReinstateExtensionDays(effectiveDate);
+            memberPackage.Reinstate(extensionDays);
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);

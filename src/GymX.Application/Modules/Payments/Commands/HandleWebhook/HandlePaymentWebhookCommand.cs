@@ -1,5 +1,5 @@
 using System.Text.Json;
-using GymX.Application.Common.Helpers;
+using GymX.Application.Common.Utilities;
 using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Payments.DTOs;
@@ -29,7 +29,8 @@ public class HandlePaymentWebhookCommandHandler(
     IContractTicketLifecycleService? contractTicketLifecycleService = null,
     IContractFreezeRepository? freezeHistoryRepository = null,
     IContractRenewalRepository? renewalHistoryRepository = null,
-    IContractTransferRepository? transferHistoryRepository = null) : IRequestHandler<HandlePaymentWebhookCommand, Result<bool>>
+    IContractTransferRepository? transferHistoryRepository = null,
+    IContractCancellationRepository? cancellationHistoryRepository = null) : IRequestHandler<HandlePaymentWebhookCommand, Result<bool>>
 {
     public async Task<Result<bool>> Handle(HandlePaymentWebhookCommand request, CancellationToken cancellationToken)
     {
@@ -185,6 +186,27 @@ public class HandlePaymentWebhookCommandHandler(
                 return;
             }
 
+            if (invoice.ReferenceType == InvoiceReferenceType.PackageCancellation && cancellationHistoryRepository is not null)
+            {
+                var pendingCancellations = await cancellationHistoryRepository.GetPendingByInvoiceIdAsync(
+                    invoice.Id,
+                    cancellationToken);
+                foreach (var cancellationTicket in pendingCancellations)
+                {
+                    if (contractTicketLifecycleService is not null)
+                    {
+                        await contractTicketLifecycleService.ActivateCancellationTicketAsync(
+                            cancellationTicket,
+                            memberPackage,
+                            invoice.TotalAmount,
+                            PaymentMethodType.VietQr,
+                            "PayOS Webhook",
+                            cancellationToken);
+                    }
+                }
+                return;
+            }
+
             if (memberPackage.Status == MemberPackageStatus.PendingPayment)
             {
                 memberPackage.Activate();
@@ -206,7 +228,8 @@ public class HandlePaymentWebhookCommandHandler(
            || referenceType == InvoiceReferenceType.PtSession
            || referenceType == InvoiceReferenceType.PackageRenewal
            || referenceType == InvoiceReferenceType.PackageFreeze
-           || referenceType == InvoiceReferenceType.PackageTransfer;
+           || referenceType == InvoiceReferenceType.PackageTransfer
+           || referenceType == InvoiceReferenceType.PackageCancellation;
 
     private static bool ShouldPreservePendingOrderOnGatewayCancel(string referenceType)
         => IsPackageReferenceType(referenceType)

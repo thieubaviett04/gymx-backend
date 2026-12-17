@@ -17,7 +17,9 @@ public class ElectronicContractRepository(ApplicationDbContext dbContext)
     {
         return await _dbContext.ElectronicContracts
             .FirstOrDefaultAsync(
-                contract => contract.SigningTokenHash == signingTokenHash,
+                contract =>
+                    contract.SigningTokenHash == signingTokenHash ||
+                    contract.SecondarySigningTokenHash == signingTokenHash,
                 cancellationToken);
     }
 
@@ -54,32 +56,49 @@ public class ElectronicContractRepository(ApplicationDbContext dbContext)
             .FirstOrDefaultAsync(cancellationToken);
     }
 
-    public async Task<bool> HasUnsignedRegistrationContractAsync(
+    public Task<bool> HasUnsignedRegistrationContractAsync(
         Guid memberPackageId,
+        CancellationToken cancellationToken = default) =>
+        HasUnsignedContractAsync(ElectronicContractDocumentType.Registration, memberPackageId, cancellationToken);
+
+    public Task<bool> HasSignedRegistrationContractAsync(
+        Guid memberPackageId,
+        CancellationToken cancellationToken = default) =>
+        HasSignedContractAsync(ElectronicContractDocumentType.Registration, memberPackageId, cancellationToken);
+
+    public async Task<bool> HasUnsignedContractAsync(
+        string documentType,
+        Guid referenceId,
         CancellationToken cancellationToken = default)
     {
         return await _dbContext.ElectronicContracts
             .AsNoTracking()
             .AnyAsync(
                 contract =>
-                    contract.DocumentType == ElectronicContractDocumentType.Registration &&
-                    contract.ReferenceId == memberPackageId &&
+                    contract.DocumentType == documentType &&
+                    contract.ReferenceId == referenceId &&
                     contract.Status != ElectronicContractStatus.Signed &&
                     contract.Status != ElectronicContractStatus.Cancelled,
                 cancellationToken);
     }
 
-    public async Task<bool> HasSignedRegistrationContractAsync(
-        Guid memberPackageId,
+    public async Task<bool> HasSignedContractAsync(
+        string documentType,
+        Guid referenceId,
         CancellationToken cancellationToken = default)
     {
         return await _dbContext.ElectronicContracts
             .AsNoTracking()
             .AnyAsync(
                 contract =>
-                    contract.DocumentType == ElectronicContractDocumentType.Registration &&
-                    contract.ReferenceId == memberPackageId &&
+                    contract.DocumentType == documentType &&
+                    contract.ReferenceId == referenceId &&
                     contract.Status == ElectronicContractStatus.Signed,
                 cancellationToken);
+    }
+
+    public async Task ReloadAsync(ElectronicContract contract, CancellationToken cancellationToken = default)
+    {
+        await _dbContext.Entry(contract).ReloadAsync(cancellationToken);
     }
 }
