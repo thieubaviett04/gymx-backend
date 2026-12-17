@@ -31,16 +31,16 @@ public class ForgotPasswordCommandHandler(
         var cacheKey = $"OTP_ResetPassword_{request.Email}";
         memoryCache.Set(cacheKey, otpCode, TimeSpan.FromMinutes(5));
 
-        var recipientName = string.IsNullOrWhiteSpace(user.FullName) ? "Hội viên" : user.FullName;
+        var recipientName = string.IsNullOrWhiteSpace(user.FullName) ? "bạn" : user.FullName;
         var emailContent = EmailTemplates.BuildOtpEmail(
             recipientName: recipientName,
             otpCode: otpCode,
-            purposeTitle: "Yêu cầu đặt lại mật khẩu",
-            purposeDescription: "Hệ thống đã nhận được yêu cầu đặt lại mật khẩu cho tài khoản của bạn. Vui lòng sử dụng mã OTP dưới đây để tiến hành thiết lập mật khẩu mới:");
+            purposeTitle: "Đặt lại mật khẩu",
+            purposeDescription: "Sử dụng mã dưới đây để tạo mật khẩu mới cho tài khoản GymX của bạn:");
 
         await emailService.SendEmailAsync(
             request.Email,
-            "GymFitness - Mã OTP Đặt lại mật khẩu",
+            "[GymX] Mã đặt lại mật khẩu",
             emailContent,
             cancellationToken);
 
