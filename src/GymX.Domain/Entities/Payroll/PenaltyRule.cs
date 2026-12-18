@@ -64,7 +64,7 @@ public class PenaltyRule : EntityAuditBase, ISoftDelete
             SeverityLevel = severityLevel.Trim().ToUpperInvariant(),
             Status = resolvedStatus,
             EffectiveFrom = normalizedEffectiveFrom,
-            EffectiveDate = DateOnly.FromDateTime(normalizedEffectiveFrom),
+            EffectiveDate = DateOnly.FromDateTime(normalizedEffectiveFrom.AddHours(7)),
             Description = description?.Trim(),
             PreviousRuleId = previousRuleId,
             ViolationType = !string.IsNullOrWhiteSpace(violationType) ? violationType.Trim().ToUpperInvariant() : RuleTargetAudience.General
@@ -106,12 +106,12 @@ public class PenaltyRule : EntityAuditBase, ISoftDelete
             EffectiveFrom = effectiveFrom.Kind == DateTimeKind.Unspecified
                 ? DateTime.SpecifyKind(effectiveFrom, DateTimeKind.Utc)
                 : effectiveFrom.ToUniversalTime();
-            EffectiveDate = DateOnly.FromDateTime(EffectiveFrom);
+            EffectiveDate = DateOnly.FromDateTime(EffectiveFrom.AddHours(7));
         }
         else if (EffectiveFrom == default || EffectiveFrom.Year < 2000)
         {
             EffectiveFrom = DateTime.UtcNow;
-            EffectiveDate = DateOnly.FromDateTime(EffectiveFrom);
+            EffectiveDate = DateOnly.FromDateTime(EffectiveFrom.AddHours(7));
         }
 
         if (Status == PenaltyRuleStatus.Discontinued || Status == PenaltyRuleStatus.Inactive)

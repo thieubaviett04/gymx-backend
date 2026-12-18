@@ -30,4 +30,22 @@ public interface IPayrollRepository : IGenericRepository<PayrollPeriod>
         decimal kpiBonusAmount,
         string? note,
         CancellationToken cancellationToken = default);
+    Task SyncEmployeeViolationPenaltyAsync(
+        Guid employeeId,
+        DateTime occurredAtUtc,
+        CancellationToken cancellationToken = default);
+    Task FinalizePeriodRelatedRecordsAsync(
+        PayrollPeriod period,
+        CancellationToken cancellationToken = default);
+    Task ReopenPeriodRelatedRecordsAsync(
+        PayrollPeriod period,
+        Guid unlockedByUserId,
+        CancellationToken cancellationToken = default);
+    Task<Dictionary<Guid, Guid>> GetEmployeeUserIdsMapAsync(
+        IEnumerable<Guid> employeeIds,
+        CancellationToken cancellationToken = default);
+    Task<MonthlyAttendanceSummaryDto> GetMonthlyAttendanceSummaryAsync(
+        int month,
+        int year,
+        CancellationToken cancellationToken = default);
 }

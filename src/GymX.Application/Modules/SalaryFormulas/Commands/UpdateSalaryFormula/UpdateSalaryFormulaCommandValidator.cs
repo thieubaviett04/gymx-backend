@@ -6,8 +6,8 @@ namespace GymX.Application.Modules.SalaryFormulas.Commands.UpdateSalaryFormula;
 
 public sealed class UpdateSalaryFormulaCommandValidator : AbstractValidator<UpdateSalaryFormulaCommand>
 {
-    private static readonly string[] ValidRoles = [RoleCode.Trainer, RoleCode.Receptionist, "ALL"];
-    private static readonly string[] ValidRateTypes = [SalaryBaseRateType.Monthly, SalaryBaseRateType.PerShift, SalaryBaseRateType.Hourly];
+    private static readonly string[] ValidRoles = [RoleCode.Trainer, RoleCode.Receptionist];
+    private static readonly string[] ValidRateTypes = [SalaryBaseRateType.PerShift];
 
     public UpdateSalaryFormulaCommandValidator()
     {
@@ -21,43 +21,23 @@ public sealed class UpdateSalaryFormulaCommandValidator : AbstractValidator<Upda
         RuleFor(x => x.TargetRole)
             .NotEmpty().WithMessage("Vai trò áp dụng không được để trống.")
             .Must(role => ValidRoles.Contains(role.ToUpperInvariant()))
-            .WithMessage("Vai trò áp dụng không hợp lệ. Chỉ chấp nhận TRAINER, RECEPTIONIST hoặc ALL.");
+            .WithMessage("Vai trò áp dụng không hợp lệ. Chỉ chấp nhận TRAINER hoặc RECEPTIONIST.");
 
         RuleFor(x => x.BaseRateType)
-            .NotEmpty().WithMessage("Hình thức trả lương không được để trống.")
-            .Must(type => ValidRateTypes.Contains(type.ToUpperInvariant()))
-            .WithMessage("Hình thức trả lương không hợp lệ. Chỉ chấp nhận MONTHLY, PER_SHIFT hoặc HOURLY.");
+            .Must(type => string.IsNullOrWhiteSpace(type) || ValidRateTypes.Contains(type.Trim().ToUpperInvariant()))
+            .WithMessage("Hình thức trả lương chỉ hỗ trợ lương theo ca (PER_SHIFT).");
 
         RuleFor(x => x.BaseRate)
-            .GreaterThanOrEqualTo(0).WithMessage("Mức lương cơ bản phải là số không âm (>= 0).");
+            .GreaterThanOrEqualTo(0).WithMessage("Mức lương cơ bản mỗi ca phải là số không âm (>= 0).");
 
         RuleFor(x => x.StandardWorkDays)
-            .Must((cmd, days) =>
-            {
-                var type = cmd.BaseRateType?.Trim().ToUpperInvariant();
-                return type switch
-                {
-                    SalaryBaseRateType.PerShift => days is >= 1 and <= 100,
-                    SalaryBaseRateType.Hourly => days is >= 1 and <= 500,
-                    _ => days is >= 1 and <= 31
-                };
-            })
-            .WithMessage(cmd =>
-            {
-                var type = cmd.BaseRateType?.Trim().ToUpperInvariant();
-                return type switch
-                {
-                    SalaryBaseRateType.PerShift => "Số ca chuẩn trong tháng phải từ 1 đến 100 ca.",
-                    SalaryBaseRateType.Hourly => "Số giờ chuẩn trong tháng phải từ 1 đến 500 giờ.",
-                    _ => "Số ngày công chuẩn trong tháng phải từ 1 đến 31 ngày."
-                };
-            });
+            .InclusiveBetween(1, 60).WithMessage("Số ca chuẩn trong tháng phải từ 1 đến 60 ca.");
 
         RuleFor(x => x.PricePerPtSession)
-            .GreaterThanOrEqualTo(0).WithMessage("Đơn giá buổi dạy PT phải là số không âm (>= 0).");
+            .InclusiveBetween(0, 70).WithMessage("Tỷ lệ thù lao dạy PT phải từ 0% đến 70%.");
 
         RuleFor(x => x.SalesCommissionPercent)
-            .InclusiveBetween(0, 100).WithMessage("Tỷ lệ hoa hồng bán gói phải từ 0% đến 100%.");
+            .InclusiveBetween(0, 20).WithMessage("Tỷ lệ hoa hồng bán gói phải từ 0% đến 20%.");
 
         RuleFor(x => x.EffectiveDate)
             .NotEmpty().WithMessage("Ngày áp dụng công thức không được để trống.");

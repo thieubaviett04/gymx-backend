@@ -1,11 +1,14 @@
 using GymX.Application.Modules.Payroll.Commands.AdjustPayslipKpiBonus;
 using GymX.Application.Modules.Payroll.Commands.CalculatePayroll;
 using GymX.Application.Modules.Payroll.Commands.LockPayrollPeriod;
+using GymX.Application.Modules.Payroll.Commands.UnlockPayrollPeriod;
 using GymX.Application.Modules.Payroll.DTOs.Request;
+using GymX.Application.Modules.Payroll.Queries.GetMonthlyAttendanceSummary;
 using GymX.Application.Modules.Payroll.Queries.GetPayrollPeriodDetailById;
 using GymX.Application.Modules.Payroll.Queries.GetPayrollPeriodsPaged;
 using GymX.Application.Modules.Payroll.Queries.GetPayslipById;
 using GymX.Application.Modules.Payroll.Queries.GetPayslipsPaged;
+using GymX.Domain.Common.Models;
 using GymX.Domain.Constants.Identity;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -30,7 +33,7 @@ public class PayrollController(ISender sender) : ControllerBase
             return Ok(new { success = true, data = result.Value });
         }
 
-        return BadRequest(new { error = result.Error });
+        return ToErrorActionResult(result.Error);
     }
 
     [HttpPost("periods/{id:guid}/lock")]
@@ -45,7 +48,38 @@ public class PayrollController(ISender sender) : ControllerBase
             return Ok(new { success = true, data = result.Value });
         }
 
-        return BadRequest(new { error = result.Error });
+        return ToErrorActionResult(result.Error);
+    }
+
+    [HttpPost("periods/{id:guid}/unlock")]
+    public async Task<IActionResult> UnlockPayrollPeriod(
+        [FromRoute] Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(new UnlockPayrollPeriodCommand(id), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value });
+        }
+
+        return ToErrorActionResult(result.Error);
+    }
+
+    [HttpGet("attendance-summary")]
+    public async Task<IActionResult> GetMonthlyAttendanceSummary(
+        [FromQuery] int month,
+        [FromQuery] int year,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(new GetMonthlyAttendanceSummaryQuery(month, year), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true, data = result.Value });
+        }
+
+        return ToErrorActionResult(result.Error);
     }
 
     [HttpGet("periods")]
@@ -67,7 +101,7 @@ public class PayrollController(ISender sender) : ControllerBase
             return Ok(new { success = true, data = result.Value });
         }
 
-        return BadRequest(new { error = result.Error });
+        return ToErrorActionResult(result.Error);
     }
 
     [HttpGet("periods/{id:guid}")]
@@ -82,7 +116,7 @@ public class PayrollController(ISender sender) : ControllerBase
             return Ok(new { success = true, data = result.Value });
         }
 
-        return NotFound(new { error = result.Error });
+        return ToErrorActionResult(result.Error);
     }
 
     [HttpGet("payslips")]
@@ -106,7 +140,7 @@ public class PayrollController(ISender sender) : ControllerBase
             return Ok(new { success = true, data = result.Value });
         }
 
-        return BadRequest(new { error = result.Error });
+        return ToErrorActionResult(result.Error);
     }
 
     [HttpGet("payslips/{id:guid}")]
@@ -121,7 +155,7 @@ public class PayrollController(ISender sender) : ControllerBase
             return Ok(new { success = true, data = result.Value });
         }
 
-        return NotFound(new { error = result.Error });
+        return ToErrorActionResult(result.Error);
     }
 
     [HttpPatch("payslips/{id:guid}/kpi-bonus")]
@@ -137,11 +171,15 @@ public class PayrollController(ISender sender) : ControllerBase
             return Ok(new { success = true, data = result.Value });
         }
 
-        return result.Error.Code switch
-        {
-            "Payroll.PayslipNotFound" => NotFound(new { error = result.Error }),
-            "Payroll.PeriodAlreadyConfirmed" => Conflict(new { error = result.Error }),
-            _ => BadRequest(new { error = result.Error })
-        };
+        return ToErrorActionResult(result.Error);
     }
+
+    private IActionResult ToErrorActionResult(Error error) => error.Type switch
+    {
+        ErrorType.NotFound => NotFound(new { error }),
+        ErrorType.Conflict => Conflict(new { error }),
+        ErrorType.Unauthorized => Unauthorized(new { error }),
+        ErrorType.Forbidden => StatusCode(StatusCodes.Status403Forbidden, new { error }),
+        _ => BadRequest(new { error })
+    };
 }

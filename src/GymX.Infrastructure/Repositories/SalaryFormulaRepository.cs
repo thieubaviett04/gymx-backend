@@ -126,6 +126,7 @@ public class SalaryFormulaRepository(ApplicationDbContext context)
                         f.EffectiveDate <= effectiveDate)
             .OrderByDescending(f => f.TargetRole == normalizedRole ? 1 : 0)
             .ThenByDescending(f => f.EffectiveDate)
+            .ThenByDescending(f => f.CreatedDate)
             .FirstOrDefaultAsync(cancellationToken);
 
         return formula;
@@ -157,7 +158,62 @@ public class SalaryFormulaRepository(ApplicationDbContext context)
 
     public async Task<bool> IsFormulaInUseAsync(Guid formulaId, CancellationToken cancellationToken = default)
     {
-        return await Context.PayrollPeriods.AsNoTracking()
+        var directlyUsed = await Context.PayrollPeriods.AsNoTracking()
             .AnyAsync(p => p.SalaryFormulaId == formulaId && p.Status == PayrollPeriodStatus.Confirmed, cancellationToken);
+
+        if (directlyUsed)
+        {
+            return true;
+        }
+
+        var formula = await Context.SalaryFormulas.AsNoTracking()
+            .Where(f => f.Id == formulaId)
+            .Select(f => new { f.TargetRole, f.EffectiveDate })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (formula is null)
+        {
+            return false;
+        }
+
+        return await (from period in Context.PayrollPeriods.AsNoTracking()
+                      join slip in Context.Payslips.AsNoTracking() on period.Id equals slip.PayrollPeriodId
+                      join emp in Context.Employees.AsNoTracking() on slip.EmployeeId equals emp.Id
+                      where period.Status == PayrollPeriodStatus.Confirmed &&
+                            period.PeriodEnd >= formula.EffectiveDate &&
+                            emp.Position == formula.TargetRole
+                      select period.Id)
+            .AnyAsync(cancellationToken);
+    }
+
+    public async Task<bool> IsReferencedByAnyPayrollPeriodAsync(Guid formulaId, CancellationToken cancellationToken = default)
+    {
+        var referencedDirectly = await Context.PayrollPeriods.AsNoTracking()
+            .AnyAsync(p => p.SalaryFormulaId == formulaId, cancellationToken);
+
+        if (referencedDirectly)
+        {
+            return true;
+        }
+
+        return await IsFormulaInUseAsync(formulaId, cancellationToken);
+    }
+
+    public async Task DeactivateOtherActiveByRoleAsync(string targetRole, Guid? excludeFormulaId = null, CancellationToken cancellationToken = default)
+    {
+        var normalizedRole = targetRole.Trim().ToUpperInvariant();
+        var query = Context.SalaryFormulas
+            .Where(f => f.TargetRole == normalizedRole && f.Status == EmployeeStatus.Active);
+
+        if (excludeFormulaId.HasValue && excludeFormulaId.Value != Guid.Empty)
+        {
+            query = query.Where(f => f.Id != excludeFormulaId.Value);
+        }
+
+        var activeFormulas = await query.ToListAsync(cancellationToken);
+        foreach (var item in activeFormulas)
+        {
+            item.Deactivate();
+        }
     }
 }

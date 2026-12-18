@@ -73,22 +73,35 @@ public class PayrollBonusRepository(ApplicationDbContext context)
             .Take(pageSize)
             .ToListAsync(cancellationToken);
 
-        var periodIds = pagedItems
-            .Where(x => x.Bonus.PayrollPeriodId.HasValue)
-            .Select(x => x.Bonus.PayrollPeriodId!.Value)
+        var monthYears = pagedItems
+            .Select(x => (x.Bonus.Month, x.Bonus.Year))
             .Distinct()
             .ToList();
 
-        var periodStatusMap = new Dictionary<Guid, string>();
-        if (periodIds.Count > 0)
+        var periodStatusById = new Dictionary<Guid, string>();
+        var periodStatusByMonthYear = new Dictionary<(int Month, int Year), string>();
+        if (monthYears.Count > 0)
         {
-            periodStatusMap = await Context.PayrollPeriods.AsNoTracking()
-                .Where(p => periodIds.Contains(p.Id))
-                .ToDictionaryAsync(p => p.Id, p => p.Status, cancellationToken);
+            var periodStartDates = monthYears
+                .Select(my => new DateOnly(my.Year, my.Month, 1))
+                .Distinct()
+                .ToList();
+
+            var periods = await Context.PayrollPeriods.AsNoTracking()
+                .Where(p => periodStartDates.Contains(p.PeriodStart))
+                .Select(p => new { p.Id, p.PeriodStart, p.Status })
+                .ToListAsync(cancellationToken);
+
+            foreach (var period in periods)
+            {
+                periodStatusById[period.Id] = period.Status;
+                periodStatusByMonthYear[(period.PeriodStart.Month, period.PeriodStart.Year)] = period.Status;
+            }
         }
 
-        var targetMonth = month ?? DateTime.UtcNow.Month;
-        var targetYear = year ?? DateTime.UtcNow.Year;
+        var nowVn = DateTime.UtcNow.AddHours(7);
+        var targetMonth = month ?? nowVn.Month;
+        var targetYear = year ?? nowVn.Year;
         var mStart = new DateOnly(targetYear, targetMonth, 1);
         var mEnd = mStart.AddMonths(1).AddDays(-1);
         var mStartUtc = mStart.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddHours(-7);
@@ -111,7 +124,12 @@ public class PayrollBonusRepository(ApplicationDbContext context)
 
         var attMap = await (from a in Context.EmployeeAttendanceRecords.AsNoTracking()
                             join s in Context.EmployeeWorkSchedules.AsNoTracking() on a.WorkScheduleId equals s.Id
-                            where empIds.Contains(s.EmployeeId) && s.WorkDate >= mStart && s.WorkDate <= mEnd && a.CheckInAt != null
+                            where empIds.Contains(s.EmployeeId) &&
+                                  s.WorkDate >= mStart &&
+                                  s.WorkDate <= mEnd &&
+                                  (s.Status == ScheduleStatus.Approved || s.Status == ScheduleStatus.Completed) &&
+                                  a.CheckInAt != null &&
+                                  a.Status != AttendanceStatus.Absent
                             group a by s.EmployeeId into g
                             select new { EmployeeId = g.Key, Attended = g.Count() })
                             .ToDictionaryAsync(x => x.EmployeeId, x => x.Attended, cancellationToken);
@@ -119,22 +137,26 @@ public class PayrollBonusRepository(ApplicationDbContext context)
         var dtos = pagedItems.Select(x =>
         {
             var periodStatus = PayrollPeriodStatus.Draft;
-            if (x.Bonus.PayrollPeriodId.HasValue && periodStatusMap.TryGetValue(x.Bonus.PayrollPeriodId.Value, out var st))
+            if (x.Bonus.PayrollPeriodId.HasValue && periodStatusById.TryGetValue(x.Bonus.PayrollPeriodId.Value, out var stById))
             {
-                periodStatus = st;
+                periodStatus = stById;
+            }
+            else if (periodStatusByMonthYear.TryGetValue((x.Bonus.Month, x.Bonus.Year), out var stByMonthYear))
+            {
+                periodStatus = stByMonthYear;
             }
 
             string perf;
             if (string.Equals(x.Employee.Position, "TRAINER", StringComparison.OrdinalIgnoreCase))
             {
                 var ptCount = trainers.TryGetValue(x.Employee.Id, out var trId) && ptMap.TryGetValue(trId, out var c) ? c : 0;
-                var days = attMap.TryGetValue(x.Employee.Id, out var d) ? d : 0;
-                perf = $"{days} ngày công, {ptCount} buổi PT";
+                var shifts = attMap.TryGetValue(x.Employee.Id, out var d) ? d : 0;
+                perf = $"{shifts} ca công, {ptCount} buổi PT";
             }
             else
             {
-                var days = attMap.TryGetValue(x.Employee.Id, out var d) ? d : 0;
-                perf = $"{days} ngày công chấm vân tay";
+                var shifts = attMap.TryGetValue(x.Employee.Id, out var d) ? d : 0;
+                perf = $"{shifts} ca công chấm công";
             }
 
             return new PayrollBonusDto
@@ -143,6 +165,7 @@ public class PayrollBonusRepository(ApplicationDbContext context)
                 EmployeeId = x.Employee.Id,
                 EmployeeCode = x.Employee.EmployeeCode,
                 EmployeeName = x.User.FullName,
+                AvatarUrl = x.User.AvatarUrl,
                 Position = x.Employee.Position,
                 Month = x.Bonus.Month,
                 Year = x.Bonus.Year,
@@ -185,19 +208,12 @@ public class PayrollBonusRepository(ApplicationDbContext context)
             return Result.Failure<int>(Error.Validation("PayrollBonus.InvalidAmount", "Số tiền khen thưởng phải lớn hơn 0."));
         }
 
-        var now = DateTime.UtcNow.AddHours(7);
-        var currentPeriodStart = new DateOnly(now.Year, now.Month, 1);
         var periodStart = new DateOnly(year, month, 1);
-        if (periodStart < currentPeriodStart)
-        {
-            return Result.Failure<int>(Error.Validation("PayrollBonus.PastPeriodNotAllowed", "Kỳ tính lương không được là kỳ trong quá khứ. Vui lòng chọn tháng hiện tại hoặc các tháng tiếp theo."));
-        }
-
         var periodEnd = periodStart.AddMonths(1).AddDays(-1);
         var existingPeriod = await Context.PayrollPeriods
             .FirstOrDefaultAsync(p => p.PeriodStart == periodStart && p.PeriodEnd == periodEnd, cancellationToken);
 
-        if (existingPeriod != null && (existingPeriod.Status == PayrollPeriodStatus.Confirmed || existingPeriod.Status == "LOCKED"))
+        if (existingPeriod != null && existingPeriod.Status == PayrollPeriodStatus.Confirmed)
         {
             return Result.Failure<int>(Error.Conflict("Payroll.PeriodAlreadyConfirmed", "Kỳ tính lương này đã được chốt và khóa sổ. Không thể thêm khoản khen thưởng mới."));
         }
@@ -205,13 +221,23 @@ public class PayrollBonusRepository(ApplicationDbContext context)
         var empQuery = Context.Employees.Where(e => !e.IsDeleted && e.EmploymentStatus == EmployeeStatus.Active);
         var normalizedTarget = string.IsNullOrWhiteSpace(targetType) ? PayrollBonusTargetTypes.Individual : targetType.Trim().ToUpperInvariant();
 
-        if (normalizedTarget == PayrollBonusTargetTypes.ByPosition && !string.IsNullOrWhiteSpace(position))
+        if (normalizedTarget == PayrollBonusTargetTypes.ByPosition)
         {
+            if (string.IsNullOrWhiteSpace(position))
+            {
+                return Result.Failure<int>(Error.Validation("PayrollBonus.PositionRequired", "Vui lòng chọn chức danh khi thưởng theo chức danh."));
+            }
+
             var pUpper = position.Trim().ToUpperInvariant();
             empQuery = empQuery.Where(e => e.Position == pUpper);
         }
-        else if (normalizedTarget == PayrollBonusTargetTypes.Individual && employeeIds != null && employeeIds.Count > 0)
+        else if (normalizedTarget == PayrollBonusTargetTypes.Individual)
         {
+            if (employeeIds == null || employeeIds.Count == 0)
+            {
+                return Result.Failure<int>(Error.Validation("PayrollBonus.EmployeesRequired", "Vui lòng chọn ít nhất một nhân viên để khen thưởng."));
+            }
+
             empQuery = empQuery.Where(e => employeeIds.Contains(e.Id));
         }
 
@@ -239,7 +265,7 @@ public class PayrollBonusRepository(ApplicationDbContext context)
 
         if (existingPeriod != null)
         {
-            await SyncPayslipsKpiBonusAsync(existingPeriod.Id, month, year, cancellationToken);
+            await SyncPayslipsKpiBonusAsync(existingPeriod.Id, month, year, targetEmployees.Select(e => e.Id), cancellationToken);
         }
 
         return Result.Success(bonusEntities.Count);
@@ -272,7 +298,7 @@ public class PayrollBonusRepository(ApplicationDbContext context)
         var period = await Context.PayrollPeriods
             .FirstOrDefaultAsync(p => p.PeriodStart == periodStart && p.PeriodEnd == periodEnd, cancellationToken);
 
-        if (period != null && (period.Status == PayrollPeriodStatus.Confirmed || period.Status == "LOCKED"))
+        if (period != null && period.Status == PayrollPeriodStatus.Confirmed)
         {
             return Result.Failure<PayrollBonusDto>(Error.Conflict("Payroll.PeriodAlreadyConfirmed", "Kỳ tính lương này đã được chốt và khóa sổ. Không thể chỉnh sửa khen thưởng."));
         }
@@ -282,7 +308,7 @@ public class PayrollBonusRepository(ApplicationDbContext context)
 
         if (period != null)
         {
-            await SyncPayslipsKpiBonusAsync(period.Id, bonus.Month, bonus.Year, cancellationToken);
+            await SyncPayslipsKpiBonusAsync(period.Id, bonus.Month, bonus.Year, [bonus.EmployeeId], cancellationToken);
         }
 
         var emp = await Context.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.Id == bonus.EmployeeId, cancellationToken);
@@ -294,6 +320,7 @@ public class PayrollBonusRepository(ApplicationDbContext context)
             EmployeeId = bonus.EmployeeId,
             EmployeeCode = emp?.EmployeeCode ?? string.Empty,
             EmployeeName = user?.FullName ?? string.Empty,
+            AvatarUrl = user?.AvatarUrl,
             Position = emp?.Position ?? string.Empty,
             Month = bonus.Month,
             Year = bonus.Year,
@@ -320,7 +347,7 @@ public class PayrollBonusRepository(ApplicationDbContext context)
         var period = await Context.PayrollPeriods
             .FirstOrDefaultAsync(p => p.PeriodStart == periodStart && p.PeriodEnd == periodEnd, cancellationToken);
 
-        if (period != null && (period.Status == PayrollPeriodStatus.Confirmed || period.Status == "LOCKED"))
+        if (period != null && period.Status == PayrollPeriodStatus.Confirmed)
         {
             return Result.Failure<bool>(Error.Conflict("Payroll.PeriodAlreadyConfirmed", "Kỳ tính lương này đã được chốt và khóa sổ. Không thể xóa khen thưởng."));
         }
@@ -330,7 +357,7 @@ public class PayrollBonusRepository(ApplicationDbContext context)
 
         if (period != null)
         {
-            await SyncPayslipsKpiBonusAsync(period.Id, bonus.Month, bonus.Year, cancellationToken);
+            await SyncPayslipsKpiBonusAsync(period.Id, bonus.Month, bonus.Year, [bonus.EmployeeId], cancellationToken);
         }
 
         return Result.Success(true);
@@ -350,7 +377,8 @@ public class PayrollBonusRepository(ApplicationDbContext context)
                         emp.Id,
                         emp.EmployeeCode,
                         emp.Position,
-                        user.FullName
+                        user.FullName,
+                        user.AvatarUrl
                     };
 
         if (!string.IsNullOrWhiteSpace(search))
@@ -361,8 +389,9 @@ public class PayrollBonusRepository(ApplicationDbContext context)
 
         var list = await query.OrderBy(x => x.EmployeeCode).ToListAsync(cancellationToken);
 
-        var targetMonth = month ?? DateTime.UtcNow.Month;
-        var targetYear = year ?? DateTime.UtcNow.Year;
+        var nowVn = DateTime.UtcNow.AddHours(7);
+        var targetMonth = month ?? nowVn.Month;
+        var targetYear = year ?? nowVn.Year;
         var mStart = new DateOnly(targetYear, targetMonth, 1);
         var mEnd = mStart.AddMonths(1).AddDays(-1);
         var mStartUtc = mStart.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddHours(-7);
@@ -385,7 +414,12 @@ public class PayrollBonusRepository(ApplicationDbContext context)
 
         var attMap = await (from a in Context.EmployeeAttendanceRecords.AsNoTracking()
                             join s in Context.EmployeeWorkSchedules.AsNoTracking() on a.WorkScheduleId equals s.Id
-                            where empIds.Contains(s.EmployeeId) && s.WorkDate >= mStart && s.WorkDate <= mEnd && a.CheckInAt != null
+                            where empIds.Contains(s.EmployeeId) &&
+                                  s.WorkDate >= mStart &&
+                                  s.WorkDate <= mEnd &&
+                                  (s.Status == ScheduleStatus.Approved || s.Status == ScheduleStatus.Completed) &&
+                                  a.CheckInAt != null &&
+                                  a.Status != AttendanceStatus.Absent
                             group a by s.EmployeeId into g
                             select new { EmployeeId = g.Key, Attended = g.Count() })
                             .ToDictionaryAsync(x => x.EmployeeId, x => x.Attended, cancellationToken);
@@ -396,13 +430,13 @@ public class PayrollBonusRepository(ApplicationDbContext context)
             if (string.Equals(x.Position, "TRAINER", StringComparison.OrdinalIgnoreCase))
             {
                 var ptCount = trainers.TryGetValue(x.Id, out var trId) && ptMap.TryGetValue(trId, out var c) ? c : 0;
-                var days = attMap.TryGetValue(x.Id, out var d) ? d : 0;
-                perf = $"{days} công, {ptCount} buổi PT";
+                var shifts = attMap.TryGetValue(x.Id, out var d) ? d : 0;
+                perf = $"{shifts} ca, {ptCount} buổi PT";
             }
             else
             {
-                var days = attMap.TryGetValue(x.Id, out var d) ? d : 0;
-                perf = $"{days} công chấm vân tay";
+                var shifts = attMap.TryGetValue(x.Id, out var d) ? d : 0;
+                perf = $"{shifts} ca công";
             }
 
             return new BonusEmployeeLookupDto
@@ -410,22 +444,35 @@ public class PayrollBonusRepository(ApplicationDbContext context)
                 EmployeeId = x.Id,
                 EmployeeCode = x.EmployeeCode,
                 FullName = x.FullName,
+                AvatarUrl = x.AvatarUrl,
                 Position = x.Position,
                 MonthlyPerformance = perf
             };
         }).ToList();
     }
 
-    private async Task SyncPayslipsKpiBonusAsync(Guid periodId, int month, int year, CancellationToken cancellationToken)
+    private async Task SyncPayslipsKpiBonusAsync(
+        Guid periodId,
+        int month,
+        int year,
+        IEnumerable<Guid>? affectedEmployeeIds,
+        CancellationToken cancellationToken)
     {
-        var payslips = await Context.Payslips
-            .Where(ps => ps.PayrollPeriodId == periodId)
-            .ToListAsync(cancellationToken);
+        var employeeIdSet = affectedEmployeeIds?.Distinct().ToList();
+        var payslipsQuery = Context.Payslips
+            .Where(ps => ps.PayrollPeriodId == periodId && ps.Status != PayslipStatus.Finalized);
 
+        if (employeeIdSet is { Count: > 0 })
+        {
+            payslipsQuery = payslipsQuery.Where(ps => employeeIdSet.Contains(ps.EmployeeId));
+        }
+
+        var payslips = await payslipsQuery.ToListAsync(cancellationToken);
         if (payslips.Count == 0) return;
 
+        var targetIds = payslips.Select(ps => ps.EmployeeId).Distinct().ToList();
         var bonuses = await Context.PayrollBonuses.AsNoTracking()
-            .Where(b => b.Month == month && b.Year == year)
+            .Where(b => b.Month == month && b.Year == year && targetIds.Contains(b.EmployeeId))
             .ToListAsync(cancellationToken);
 
         var bonusSumMap = bonuses

@@ -28,6 +28,9 @@ public sealed class CreateSalaryFormulaCommandHandler(
             return Result.Failure<SalaryFormulaDto>(SalaryFormulaErrors.NameAlreadyExists);
         }
 
+        // Đảm bảo mỗi đối tượng chỉ có duy nhất 1 công thức đang áp dụng tại một thời điểm
+        await formulaRepository.DeactivateOtherActiveByRoleAsync(request.TargetRole, null, cancellationToken);
+
         var formula = SalaryFormula.Create(
             request.Name,
             request.TargetRole,

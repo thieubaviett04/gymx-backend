@@ -8,7 +8,7 @@ public class SalaryFormula : EntityAuditBase
     public string Name { get; private set; } = string.Empty;
     public string TargetRole { get; private set; } = "ALL";
     public string? Description { get; private set; }
-    public string BaseRateType { get; private set; } = SalaryBaseRateType.Monthly;
+    public string BaseRateType { get; private set; } = SalaryBaseRateType.PerShift;
     public decimal BaseRate { get; private set; }
     public int StandardWorkDays { get; private set; } = 26;
     public decimal PricePerPtSession { get; private set; }
@@ -35,7 +35,7 @@ public class SalaryFormula : EntityAuditBase
         {
             Name = name.Trim(),
             TargetRole = targetRole.Trim().ToUpperInvariant(),
-            BaseRateType = baseRateType.Trim().ToUpperInvariant(),
+            BaseRateType = SalaryBaseRateType.PerShift,
             BaseRate = baseRate,
             StandardWorkDays = standardWorkDays,
             PricePerPtSession = pricePerPtSession,
@@ -60,7 +60,7 @@ public class SalaryFormula : EntityAuditBase
     {
         Name = name.Trim();
         TargetRole = targetRole.Trim().ToUpperInvariant();
-        BaseRateType = baseRateType.Trim().ToUpperInvariant();
+        BaseRateType = SalaryBaseRateType.PerShift;
         BaseRate = baseRate;
         StandardWorkDays = standardWorkDays;
         PricePerPtSession = pricePerPtSession;

@@ -43,4 +43,11 @@ public class PayrollPeriod : EntityAuditBase
         ConfirmedBy = confirmedBy;
         ConfirmedAt = DateTime.UtcNow;
     }
+
+    public void Reopen()
+    {
+        Status = PayrollPeriodStatus.Calculated;
+        ConfirmedBy = null;
+        ConfirmedAt = null;
+    }
 }
