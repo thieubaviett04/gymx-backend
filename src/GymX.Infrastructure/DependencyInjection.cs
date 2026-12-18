@@ -73,6 +73,7 @@ namespace GymX.Infrastructure
             services.AddScoped<ITrainerRepository, TrainerRepository>();
             services.AddScoped<IPackageCategoryRepository, PackageCategoryRepository>();
             services.AddScoped<IPackageRepository, PackageRepository>();
+            services.AddScoped<IPromotionRepository, PromotionRepository>();
             services.AddScoped<IPenaltyRuleRepository, PenaltyRuleRepository>();
             services.AddScoped<IViolationRepository, ViolationRepository>();
             services.AddScoped<IExpenseRepository, ExpenseRepository>();

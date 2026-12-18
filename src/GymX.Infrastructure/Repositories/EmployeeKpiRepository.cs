@@ -2,10 +2,10 @@ using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Kpis.DTOs.Response;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants;
-using GymX.Domain.Constants.Finance;
 using GymX.Domain.Constants.Payroll;
 using GymX.Domain.Entities.Payroll;
 using GymX.Infrastructure.Persistence;
+using GymX.Infrastructure.Repositories.Helpers;
 using Microsoft.EntityFrameworkCore;
 
 namespace GymX.Infrastructure.Repositories;
@@ -51,8 +51,7 @@ public class EmployeeKpiRepository(ApplicationDbContext context)
         int pageSize,
         CancellationToken cancellationToken = default)
     {
-        var periodStart = new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Utc);
-        var periodEnd = periodStart.AddMonths(1).AddTicks(-1);
+        var (_, _, periodStartUtc, periodEndUtc) = StaffPerformanceCalculator.GetVietnamMonthRange(month, year);
 
         var query = from kpi in DbSet.AsNoTracking()
                     join emp in Context.Employees.AsNoTracking() on kpi.EmployeeId equals emp.Id
@@ -80,101 +79,65 @@ public class EmployeeKpiRepository(ApplicationDbContext context)
             query = query.Where(x => x.Employee.Position == filterPos);
         }
 
-        var totalRecords = await query.CountAsync(cancellationToken);
-
-        var pagedItems = await query
+        // Lọc theo trạng thái tính toán trước khi phân trang để đảm bảo totalRecords và số lượng mỗi trang chính xác
+        var allItems = await query
             .OrderBy(x => x.Employee.EmployeeCode)
-            .Skip((pageIndex - 1) * pageSize)
-            .Take(pageSize)
             .ToListAsync(cancellationToken);
 
-        var empIds = pagedItems.Select(x => x.Employee.Id).ToList();
-        var userIds = pagedItems.Select(x => x.User.Id).Distinct().ToList();
+        if (allItems.Count == 0)
+        {
+            return new PagedResult<EmployeeKpiProgressSummaryDto>([], 0, pageIndex, pageSize);
+        }
+
+        var empIds = allItems.Select(x => x.Employee.Id).Distinct().ToList();
+        var userIds = allItems.Select(x => x.User.Id).Distinct().ToList();
+        var empToUser = allItems.GroupBy(x => x.Employee.Id).ToDictionary(g => g.Key, g => g.First().User.Id);
 
         var trainersMap = await Context.Trainers
             .AsNoTracking()
             .Where(t => empIds.Contains(t.EmployeeId))
             .ToDictionaryAsync(t => t.EmployeeId, t => t.Id, cancellationToken);
 
-        var trainerIds = trainersMap.Values.ToList();
-        var sessionsCountMap = await Context.TrainingSessions
-            .AsNoTracking()
-            .Where(s => trainerIds.Contains(s.TrainerId) &&
-                        s.StartAt >= periodStart &&
-                        s.StartAt <= periodEnd &&
-                        s.Status == TrainingSessionStatus.Completed)
-            .GroupBy(s => s.TrainerId)
-            .Select(g => new { TrainerId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.TrainerId, x => x.Count, cancellationToken);
+        var trainerIdToUserId = trainersMap
+            .Where(kv => empToUser.ContainsKey(kv.Key))
+            .ToDictionary(kv => kv.Value, kv => empToUser[kv.Key]);
 
-        var paidInvoices = await (from i in Context.Invoices.AsNoTracking()
-                                  where i.Status == InvoiceStatus.Paid &&
-                                        i.IssuedAt >= periodStart &&
-                                        i.IssuedAt <= periodEnd
-                                  join mp in Context.MemberPackages.AsNoTracking() on i.ReferenceId equals mp.Id into mps
-                                  from memberPkg in mps.DefaultIfEmpty()
-                                  select new
-                                  {
-                                      i.TotalAmount,
-                                      SalesUserId = memberPkg != null ? (memberPkg.SalesEmployeeId ?? i.CreatorId) : i.CreatorId,
-                                      TrainerId = memberPkg != null ? memberPkg.TrainerId : null
-                                  }).ToListAsync(cancellationToken);
+        var sessionsCountMap = await StaffPerformanceCalculator.GetCompletedPtSessionsByTrainerAsync(
+            Context, trainersMap.Values.ToList(), periodStartUtc, periodEndUtc, cancellationToken);
 
-        var revenueMap = new Dictionary<Guid, decimal>();
-        foreach (var uid in userIds)
-        {
-            revenueMap[uid] = 0m;
-        }
-        foreach (var inv in paidInvoices)
-        {
-            if (inv.SalesUserId.HasValue && revenueMap.ContainsKey(inv.SalesUserId.Value))
-            {
-                revenueMap[inv.SalesUserId.Value] += inv.TotalAmount;
-            }
-            if (inv.TrainerId.HasValue)
-            {
-                var ptUserId = trainersMap.FirstOrDefault(kv => kv.Value == inv.TrainerId.Value).Key;
-                // trainersMap key is EmployeeId, map back via pagedItems
-                foreach (var item in pagedItems)
-                {
-                    if (trainersMap.TryGetValue(item.Employee.Id, out var tid) &&
-                        tid == inv.TrainerId.Value &&
-                        inv.SalesUserId != item.User.Id)
-                    {
-                        revenueMap[item.User.Id] = revenueMap.GetValueOrDefault(item.User.Id) + inv.TotalAmount;
-                    }
-                }
-            }
-        }
+        var revenueMap = await StaffPerformanceCalculator.GetNetSalesRevenueByUserAsync(
+            Context, userIds, trainerIdToUserId, month, year, includeTrainerPackageAttribution: true, cancellationToken);
 
-        var newMembersMap = await Context.MemberPackages
-            .AsNoTracking()
-            .Where(mp => mp.CreatedDate >= periodStart &&
-                         mp.CreatedDate <= periodEnd &&
-                         (mp.SalesEmployeeId != null ? userIds.Contains(mp.SalesEmployeeId.Value) : (mp.RegisteredBy != null && userIds.Contains(mp.RegisteredBy.Value))))
-            .Select(mp => new { SalesUserId = (mp.SalesEmployeeId ?? mp.RegisteredBy)!.Value, mp.MemberId })
-            .Distinct()
-            .GroupBy(x => x.SalesUserId)
-            .Select(g => new { UserId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.UserId, x => x.Count, cancellationToken);
+        var newMembersMap = await StaffPerformanceCalculator.GetNewMembersByUserAsync(
+            Context, userIds, periodStartUtc, periodEndUtc, cancellationToken);
 
-        var resultList = new List<EmployeeKpiProgressSummaryDto>();
-        foreach (var item in pagedItems)
+        var isPeriodConfirmed = await IsPeriodConfirmedAsync(month, year, cancellationToken);
+
+        var computed = new List<EmployeeKpiProgressSummaryDto>(allItems.Count);
+        foreach (var item in allItems)
         {
             trainersMap.TryGetValue(item.Employee.Id, out var trainerId);
             sessionsCountMap.TryGetValue(trainerId, out var actualSessions);
             revenueMap.TryGetValue(item.User.Id, out var actualRevenue);
             newMembersMap.TryGetValue(item.User.Id, out var actualNewMembers);
 
-            var (sessionProgress, revenueProgress, memberProgress, overallProgress) = CalculateProgress(
+            var (sessionProgress, revenueProgress, _, overallProgress) = StaffPerformanceCalculator.CalculateKpiProgress(
                 item.Kpi.TargetPtSessions, actualSessions,
                 item.Kpi.TargetRevenue, actualRevenue,
-                item.Kpi.TargetNewMembers, actualNewMembers,
-                item.Employee.Position);
+                item.Kpi.TargetNewMembers, actualNewMembers);
 
-            var calculatedStatus = overallProgress >= 100m ? KpiStatus.Achieved : KpiStatus.InProgress;
+            var calculatedStatus = ResolveKpiStatus(overallProgress, isPeriodConfirmed);
 
-            resultList.Add(new EmployeeKpiProgressSummaryDto(
+            if (!string.IsNullOrWhiteSpace(status) && !status.Trim().Equals("ALL", StringComparison.OrdinalIgnoreCase))
+            {
+                var filterStatus = status.Trim().ToUpperInvariant();
+                if (!string.Equals(calculatedStatus, filterStatus, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+            }
+
+            computed.Add(new EmployeeKpiProgressSummaryDto(
                 item.Kpi.Id,
                 item.Employee.Id,
                 item.Employee.EmployeeCode,
@@ -190,22 +153,23 @@ public class EmployeeKpiRepository(ApplicationDbContext context)
                 actualRevenue,
                 revenueProgress,
                 item.Kpi.TargetNewMembers,
-                0,
+                actualNewMembers,
                 overallProgress,
                 item.Kpi.TargetBonusAmount,
                 calculatedStatus,
                 item.Kpi.Note,
-                item.Kpi.AssignedAt
+                item.Kpi.AssignedAt,
+                item.User.AvatarUrl
             ));
         }
 
-        if (!string.IsNullOrWhiteSpace(status) && status.Trim().ToUpperInvariant() != "ALL")
-        {
-            var filterStatus = status.Trim().ToUpperInvariant();
-            resultList = resultList.Where(x => x.Status == filterStatus).ToList();
-        }
+        var totalRecords = computed.Count;
+        var pagedList = computed
+            .Skip((pageIndex - 1) * pageSize)
+            .Take(pageSize)
+            .ToList();
 
-        return new PagedResult<EmployeeKpiProgressSummaryDto>(resultList, totalRecords, pageIndex, pageSize);
+        return new PagedResult<EmployeeKpiProgressSummaryDto>(pagedList, totalRecords, pageIndex, pageSize);
     }
 
     public async Task<PagedResult<EmployeeKpiProgressSummaryDto>> GetMyKpisPagedAsync(
@@ -249,12 +213,11 @@ public class EmployeeKpiRepository(ApplicationDbContext context)
                 (x.Kpi.Note != null && EF.Functions.ILike(x.Kpi.Note, $"%{kw}%")));
         }
 
-        var ordered = query
+        var allRows = await query
             .OrderByDescending(x => x.Kpi.Year)
             .ThenByDescending(x => x.Kpi.Month)
-            .ThenByDescending(x => x.Kpi.AssignedAt);
-
-        var allRows = await ordered.ToListAsync(cancellationToken);
+            .ThenByDescending(x => x.Kpi.AssignedAt)
+            .ToListAsync(cancellationToken);
 
         Guid? trainerId = null;
         if (allRows.Count > 0)
@@ -266,34 +229,42 @@ public class EmployeeKpiRepository(ApplicationDbContext context)
                 .FirstOrDefaultAsync(cancellationToken);
         }
 
+        var confirmedPeriods = await Context.PayrollPeriods
+            .AsNoTracking()
+            .Where(p => p.Status == PayrollPeriodStatus.Confirmed)
+            .Select(p => new { p.PeriodStart.Month, p.PeriodStart.Year })
+            .ToListAsync(cancellationToken);
+
         var computed = new List<EmployeeKpiProgressSummaryDto>(allRows.Count);
         foreach (var item in allRows)
         {
-            var periodStart = new DateTime(item.Kpi.Year, item.Kpi.Month, 1, 0, 0, 0, DateTimeKind.Utc);
-            var periodEnd = periodStart.AddMonths(1).AddTicks(-1);
+            var (_, _, periodStartUtc, periodEndUtc) = StaffPerformanceCalculator.GetVietnamMonthRange(item.Kpi.Month, item.Kpi.Year);
 
-            var actualSessions = 0;
-            if (trainerId.HasValue)
-            {
-                actualSessions = await Context.TrainingSessions.AsNoTracking()
-                    .CountAsync(
-                        s => s.TrainerId == trainerId.Value &&
-                             s.StartAt >= periodStart &&
-                             s.StartAt <= periodEnd &&
-                             s.Status == TrainingSessionStatus.Completed,
-                        cancellationToken);
-            }
+            var trainerIdToUserId = trainerId.HasValue
+                ? new Dictionary<Guid, Guid> { [trainerId.Value] = item.User.Id }
+                : new Dictionary<Guid, Guid>();
 
-            var (actualRevenue, actualNewMembers) = await GetEmployeeKpiActualsAsync(
-                item.User.Id, trainerId, periodStart, periodEnd, cancellationToken);
+            var sessionsMap = trainerId.HasValue
+                ? await StaffPerformanceCalculator.GetCompletedPtSessionsByTrainerAsync(
+                    Context, [trainerId.Value], periodStartUtc, periodEndUtc, cancellationToken)
+                : [];
+            var actualSessions = trainerId.HasValue ? sessionsMap.GetValueOrDefault(trainerId.Value) : 0;
 
-            var (sessionProgress, revenueProgress, memberProgress, overallProgress) = CalculateProgress(
+            var revenueMap = await StaffPerformanceCalculator.GetNetSalesRevenueByUserAsync(
+                Context, [item.User.Id], trainerIdToUserId, item.Kpi.Month, item.Kpi.Year, includeTrainerPackageAttribution: true, cancellationToken);
+            var actualRevenue = revenueMap.GetValueOrDefault(item.User.Id);
+
+            var newMembersMap = await StaffPerformanceCalculator.GetNewMembersByUserAsync(
+                Context, [item.User.Id], periodStartUtc, periodEndUtc, cancellationToken);
+            var actualNewMembers = newMembersMap.GetValueOrDefault(item.User.Id);
+
+            var (sessionProgress, revenueProgress, _, overallProgress) = StaffPerformanceCalculator.CalculateKpiProgress(
                 item.Kpi.TargetPtSessions, actualSessions,
                 item.Kpi.TargetRevenue, actualRevenue,
-                item.Kpi.TargetNewMembers, actualNewMembers,
-                item.Employee.Position);
+                item.Kpi.TargetNewMembers, actualNewMembers);
 
-            var calculatedStatus = overallProgress >= 100m ? KpiStatus.Achieved : KpiStatus.InProgress;
+            var isConfirmed = confirmedPeriods.Any(p => p.Month == item.Kpi.Month && p.Year == item.Kpi.Year);
+            var calculatedStatus = ResolveKpiStatus(overallProgress, isConfirmed);
 
             if (!string.IsNullOrWhiteSpace(status) && !status.Trim().Equals("ALL", StringComparison.OrdinalIgnoreCase))
             {
@@ -325,7 +296,8 @@ public class EmployeeKpiRepository(ApplicationDbContext context)
                 item.Kpi.TargetBonusAmount,
                 calculatedStatus,
                 item.Kpi.Note,
-                item.Kpi.AssignedAt));
+                item.Kpi.AssignedAt,
+                item.User.AvatarUrl));
         }
 
         var totalRecords = computed.Count;
@@ -349,25 +321,33 @@ public class EmployeeKpiRepository(ApplicationDbContext context)
 
         if (item == null) return null;
 
-        var periodStart = new DateTime(item.kpi.Year, item.kpi.Month, 1, 0, 0, 0, DateTimeKind.Utc);
-        var periodEnd = periodStart.AddMonths(1).AddTicks(-1);
+        var (_, _, periodStartUtc, periodEndUtc) = StaffPerformanceCalculator.GetVietnamMonthRange(item.kpi.Month, item.kpi.Year);
 
         var trainer = await Context.Trainers.AsNoTracking().FirstOrDefaultAsync(t => t.EmployeeId == item.emp.Id, cancellationToken);
-        var actualSessions = 0;
-        if (trainer != null)
-        {
-            actualSessions = await Context.TrainingSessions.AsNoTracking()
-                .CountAsync(s => s.TrainerId == trainer.Id && s.StartAt >= periodStart && s.StartAt <= periodEnd && s.Status == TrainingSessionStatus.Completed, cancellationToken);
-        }
+        var trainerIdToUserId = trainer != null
+            ? new Dictionary<Guid, Guid> { [trainer.Id] = item.usr.Id }
+            : new Dictionary<Guid, Guid>();
 
-        var (actualRevenue, actualNewMembers) = await GetEmployeeKpiActualsAsync(
-            item.usr.Id, trainer?.Id, periodStart, periodEnd, cancellationToken);
+        var sessionsMap = trainer != null
+            ? await StaffPerformanceCalculator.GetCompletedPtSessionsByTrainerAsync(
+                Context, [trainer.Id], periodStartUtc, periodEndUtc, cancellationToken)
+            : [];
+        var actualSessions = trainer != null ? sessionsMap.GetValueOrDefault(trainer.Id) : 0;
 
-        var (sessionProgress, revenueProgress, memberProgress, overallProgress) = CalculateProgress(
+        var revenueMap = await StaffPerformanceCalculator.GetNetSalesRevenueByUserAsync(
+            Context, [item.usr.Id], trainerIdToUserId, item.kpi.Month, item.kpi.Year, includeTrainerPackageAttribution: true, cancellationToken);
+        var actualRevenue = revenueMap.GetValueOrDefault(item.usr.Id);
+
+        var newMembersMap = await StaffPerformanceCalculator.GetNewMembersByUserAsync(
+            Context, [item.usr.Id], periodStartUtc, periodEndUtc, cancellationToken);
+        var actualNewMembers = newMembersMap.GetValueOrDefault(item.usr.Id);
+
+        var (sessionProgress, revenueProgress, _, overallProgress) = StaffPerformanceCalculator.CalculateKpiProgress(
             item.kpi.TargetPtSessions, actualSessions,
             item.kpi.TargetRevenue, actualRevenue,
-            item.kpi.TargetNewMembers, actualNewMembers,
-            item.emp.Position);
+            item.kpi.TargetNewMembers, actualNewMembers);
+
+        var isConfirmed = await IsPeriodConfirmedAsync(item.kpi.Month, item.kpi.Year, cancellationToken);
 
         return new EmployeeKpiDetailDto(
             item.kpi.Id,
@@ -386,12 +366,13 @@ public class EmployeeKpiRepository(ApplicationDbContext context)
             actualRevenue,
             revenueProgress,
             item.kpi.TargetNewMembers,
-            0,
+            actualNewMembers,
             overallProgress,
             item.kpi.TargetBonusAmount,
-            overallProgress >= 100m ? KpiStatus.Achieved : KpiStatus.InProgress,
+            ResolveKpiStatus(overallProgress, isConfirmed),
             item.kpi.Note,
-            item.kpi.AssignedAt
+            item.kpi.AssignedAt,
+            item.usr.AvatarUrl
         );
     }
 
@@ -407,25 +388,33 @@ public class EmployeeKpiRepository(ApplicationDbContext context)
 
         if (item == null) return null;
 
-        var periodStart = new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Utc);
-        var periodEnd = periodStart.AddMonths(1).AddTicks(-1);
+        var (_, _, periodStartUtc, periodEndUtc) = StaffPerformanceCalculator.GetVietnamMonthRange(month, year);
 
         var trainer = await Context.Trainers.AsNoTracking().FirstOrDefaultAsync(t => t.EmployeeId == item.emp.Id, cancellationToken);
-        var actualSessions = 0;
-        if (trainer != null)
-        {
-            actualSessions = await Context.TrainingSessions.AsNoTracking()
-                .CountAsync(s => s.TrainerId == trainer.Id && s.StartAt >= periodStart && s.StartAt <= periodEnd && s.Status == TrainingSessionStatus.Completed, cancellationToken);
-        }
+        var trainerIdToUserId = trainer != null
+            ? new Dictionary<Guid, Guid> { [trainer.Id] = item.usr.Id }
+            : new Dictionary<Guid, Guid>();
 
-        var (actualRevenue, actualNewMembers) = await GetEmployeeKpiActualsAsync(
-            item.usr.Id, trainer?.Id, periodStart, periodEnd, cancellationToken);
+        var sessionsMap = trainer != null
+            ? await StaffPerformanceCalculator.GetCompletedPtSessionsByTrainerAsync(
+                Context, [trainer.Id], periodStartUtc, periodEndUtc, cancellationToken)
+            : [];
+        var actualSessions = trainer != null ? sessionsMap.GetValueOrDefault(trainer.Id) : 0;
 
-        var (sessionProgress, revenueProgress, memberProgress, overallProgress) = CalculateProgress(
+        var revenueMap = await StaffPerformanceCalculator.GetNetSalesRevenueByUserAsync(
+            Context, [item.usr.Id], trainerIdToUserId, month, year, includeTrainerPackageAttribution: true, cancellationToken);
+        var actualRevenue = revenueMap.GetValueOrDefault(item.usr.Id);
+
+        var newMembersMap = await StaffPerformanceCalculator.GetNewMembersByUserAsync(
+            Context, [item.usr.Id], periodStartUtc, periodEndUtc, cancellationToken);
+        var actualNewMembers = newMembersMap.GetValueOrDefault(item.usr.Id);
+
+        var (sessionProgress, revenueProgress, _, overallProgress) = StaffPerformanceCalculator.CalculateKpiProgress(
             item.kpi.TargetPtSessions, actualSessions,
             item.kpi.TargetRevenue, actualRevenue,
-            item.kpi.TargetNewMembers, actualNewMembers,
-            item.emp.Position);
+            item.kpi.TargetNewMembers, actualNewMembers);
+
+        var isConfirmed = await IsPeriodConfirmedAsync(month, year, cancellationToken);
 
         return new MyKpiDto(
             item.kpi.Id,
@@ -440,71 +429,22 @@ public class EmployeeKpiRepository(ApplicationDbContext context)
             revenueProgress,
             item.kpi.TargetBonusAmount,
             overallProgress,
-            overallProgress >= 100m ? KpiStatus.Achieved : KpiStatus.InProgress,
+            ResolveKpiStatus(overallProgress, isConfirmed),
             item.kpi.Note
         );
     }
 
-    private static (decimal SessionProgress, decimal RevenueProgress, decimal MemberProgress, decimal OverallProgress) CalculateProgress(
-        int? targetSessions, int actualSessions,
-        decimal targetRevenue, decimal actualRevenue,
-        int? targetMembers, int actualMembers,
-        string position)
+    private Task<bool> IsPeriodConfirmedAsync(int month, int year, CancellationToken cancellationToken)
     {
-        decimal sessionProgress = targetSessions.HasValue && targetSessions.Value > 0
-            ? Math.Round((decimal)actualSessions / targetSessions.Value * 100m, 1)
-            : 0m;
-
-        decimal revenueProgress = targetRevenue > 0
-            ? Math.Round(actualRevenue / targetRevenue * 100m, 1)
-            : 0m;
-
-        decimal memberProgress = targetMembers.HasValue && targetMembers.Value > 0
-            ? Math.Round((decimal)actualMembers / targetMembers.Value * 100m, 1)
-            : 0m;
-
-        var activeMetrics = new List<decimal>();
-        if (targetSessions.HasValue && targetSessions.Value > 0) activeMetrics.Add(sessionProgress);
-        if (targetRevenue > 0) activeMetrics.Add(revenueProgress);
-        if (targetMembers.HasValue && targetMembers.Value > 0) activeMetrics.Add(memberProgress);
-
-        decimal overallProgress = activeMetrics.Count > 0
-            ? Math.Round(activeMetrics.Average(), 1)
-            : 0m;
-
-        return (sessionProgress, revenueProgress, memberProgress, overallProgress);
+        var periodStart = new DateOnly(year, month, 1);
+        return Context.PayrollPeriods
+            .AsNoTracking()
+            .AnyAsync(p => p.PeriodStart == periodStart && p.Status == PayrollPeriodStatus.Confirmed, cancellationToken);
     }
 
-    private async Task<(decimal ActualRevenue, int ActualNewMembers)> GetEmployeeKpiActualsAsync(
-        Guid userId,
-        Guid? trainerId,
-        DateTime periodStart,
-        DateTime periodEnd,
-        CancellationToken cancellationToken)
+    private static string ResolveKpiStatus(decimal overallProgress, bool isPeriodConfirmed)
     {
-        var actualRevenue = await (from i in Context.Invoices.AsNoTracking()
-                                   where i.Status == InvoiceStatus.Paid &&
-                                         i.IssuedAt >= periodStart &&
-                                         i.IssuedAt <= periodEnd
-                                   join mp in Context.MemberPackages.AsNoTracking() on i.ReferenceId equals mp.Id into mps
-                                   from memberPkg in mps.DefaultIfEmpty()
-                                   where (memberPkg != null
-                                             ? (memberPkg.SalesEmployeeId ?? i.CreatorId) == userId
-                                             : i.CreatorId == userId)
-                                         || (trainerId.HasValue && memberPkg != null && memberPkg.TrainerId == trainerId.Value)
-                                   select (decimal?)i.TotalAmount)
-            .SumAsync(cancellationToken) ?? 0m;
-
-        var actualNewMembers = await Context.MemberPackages
-            .AsNoTracking()
-            .Where(mp => mp.CreatedDate >= periodStart &&
-                         mp.CreatedDate <= periodEnd &&
-                         (mp.SalesEmployeeId ?? mp.RegisteredBy) == userId)
-            .Select(mp => mp.MemberId)
-            .Distinct()
-            .CountAsync(cancellationToken);
-
-        return (actualRevenue, actualNewMembers);
+        if (overallProgress >= 100m) return KpiStatus.Achieved;
+        return isPeriodConfirmed ? KpiStatus.Failed : KpiStatus.InProgress;
     }
 }
-

@@ -42,7 +42,9 @@ public class Payslip : EntityAuditBase
         decimal kpiBonusAmount = 0m,
         string? note = null)
     {
-        var total = baseSalary + bonusAmount - penaltyAmount;
+        var normalizedKpiBonus = kpiBonusAmount < 0 ? 0m : kpiBonusAmount;
+        var totalBonus = bonusAmount + normalizedKpiBonus;
+        var total = baseSalary + totalBonus - penaltyAmount;
         if (total < 0) total = 0;
 
         return new Payslip
@@ -53,13 +55,13 @@ public class Payslip : EntityAuditBase
             WorkedShifts = workedShifts,
             LateCount = lateCount,
             EarlyLeaveCount = earlyLeaveCount,
-            BonusAmount = bonusAmount,
+            BonusAmount = totalBonus,
             PenaltyAmount = penaltyAmount,
             PtSessionsCount = ptSessionsCount,
             PtTeachingAmount = ptTeachingAmount,
             SalesRevenue = salesRevenue,
             CommissionAmount = commissionAmount,
-            KpiBonusAmount = kpiBonusAmount,
+            KpiBonusAmount = normalizedKpiBonus,
             TotalSalary = total,
             Note = note,
             Status = PayslipStatus.Draft,
@@ -113,12 +115,34 @@ public class Payslip : EntityAuditBase
         TotalSalary = total < 0 ? 0 : total;
         if (!string.IsNullOrWhiteSpace(reason))
         {
-            Note = string.IsNullOrWhiteSpace(Note) ? reason.Trim() : $"{Note} | Thưởng KPI: {reason.Trim()} (+{KpiBonusAmount:N0} ₫)";
+            var baseNote = StripKpiBonusNoteSegment(Note);
+            var suffix = $"Thưởng KPI: {reason.Trim()} (+{KpiBonusAmount:N0} ₫)";
+            Note = string.IsNullOrWhiteSpace(baseNote) ? suffix : $"{baseNote} | {suffix}";
         }
+    }
+
+    public void UpdatePenalty(decimal penaltyAmount)
+    {
+        PenaltyAmount = penaltyAmount < 0 ? 0m : penaltyAmount;
+        var total = BaseSalary + BonusAmount - PenaltyAmount;
+        TotalSalary = total < 0 ? 0m : total;
+    }
+
+    private static string StripKpiBonusNoteSegment(string? note)
+    {
+        if (string.IsNullOrWhiteSpace(note)) return string.Empty;
+        var markerIndex = note.IndexOf(" | Thưởng KPI:", StringComparison.Ordinal);
+        if (markerIndex >= 0) return note[..markerIndex].Trim();
+        return note.StartsWith("Thưởng KPI:", StringComparison.Ordinal) ? string.Empty : note.Trim();
     }
 
     public void FinalizePayslip()
     {
         Status = PayslipStatus.Finalized;
+    }
+
+    public void MarkAsAdjusting()
+    {
+        Status = PayslipStatus.Adjusting;
     }
 }

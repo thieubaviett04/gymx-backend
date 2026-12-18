@@ -1,10 +1,12 @@
 using GymX.Application.Modules.SalaryFormulas.Commands.CreateSalaryFormula;
+using GymX.Application.Modules.SalaryFormulas.Commands.DeleteSalaryFormula;
 using GymX.Application.Modules.SalaryFormulas.Commands.ToggleSalaryFormulaStatus;
 using GymX.Application.Modules.SalaryFormulas.Commands.UpdateSalaryFormula;
 using GymX.Application.Modules.SalaryFormulas.DTOs.Request;
 using GymX.Application.Modules.SalaryFormulas.Queries.GetSalaryFormulaById;
 using GymX.Application.Modules.SalaryFormulas.Queries.GetSalaryFormulasLookup;
 using GymX.Application.Modules.SalaryFormulas.Queries.GetSalaryFormulasPaged;
+using GymX.Domain.Common.Models;
 using GymX.Domain.Constants.Identity;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -133,6 +135,30 @@ public class SalaryFormulasController(ISender sender) : ControllerBase
             return Ok(new { success = true, data = result.Value });
         }
 
-        return BadRequest(new { error = result.Error });
+        return ToErrorActionResult(result.Error);
     }
+
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> DeleteFormula(
+        [FromRoute] Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(new DeleteSalaryFormulaCommand(id), cancellationToken);
+
+        if (result.IsSuccess)
+        {
+            return Ok(new { success = true });
+        }
+
+        return ToErrorActionResult(result.Error);
+    }
+
+    private IActionResult ToErrorActionResult(Error error) => error.Type switch
+    {
+        ErrorType.NotFound => NotFound(new { error }),
+        ErrorType.Conflict => Conflict(new { error }),
+        ErrorType.Unauthorized => Unauthorized(new { error }),
+        ErrorType.Forbidden => StatusCode(StatusCodes.Status403Forbidden, new { error }),
+        _ => BadRequest(new { error })
+    };
 }

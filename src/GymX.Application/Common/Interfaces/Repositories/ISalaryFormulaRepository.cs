@@ -18,4 +18,6 @@ public interface ISalaryFormulaRepository : IGenericRepository<SalaryFormula>
     Task<SalaryFormula?> GetActiveFormulaForRoleAsync(string role, DateOnly effectiveDate, CancellationToken cancellationToken = default);
     Task<IReadOnlyCollection<SalaryFormulaLookupDto>> GetLookupAsync(string? targetRole, CancellationToken cancellationToken = default);
     Task<bool> IsFormulaInUseAsync(Guid formulaId, CancellationToken cancellationToken = default);
+    Task<bool> IsReferencedByAnyPayrollPeriodAsync(Guid formulaId, CancellationToken cancellationToken = default);
+    Task DeactivateOtherActiveByRoleAsync(string targetRole, Guid? excludeFormulaId = null, CancellationToken cancellationToken = default);
 }

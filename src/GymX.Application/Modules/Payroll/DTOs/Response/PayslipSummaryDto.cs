@@ -9,9 +9,11 @@ public sealed class PayslipSummaryDto
     public Guid EmployeeId { get; init; }
     public string EmployeeCode { get; init; } = string.Empty;
     public string EmployeeName { get; init; } = string.Empty;
+    public string? EmployeeAvatarUrl { get; init; }
     public string Position { get; init; } = string.Empty;
     public decimal BaseSalary { get; init; }
     public int WorkedShifts { get; init; }
+    public int StandardWorkDays { get; init; } = 26;
     public int LateCount { get; init; }
     public int EarlyLeaveCount { get; init; }
     public decimal BonusAmount { get; init; }

@@ -14,5 +14,6 @@ public record ViolationSummaryDto(
     DateTime OccurredAt,
     string Status,
     string? EvidenceUrl,
-    DateTime CreatedDate);
+    DateTime CreatedDate,
+    string? EmployeeAvatarUrl = null);
 

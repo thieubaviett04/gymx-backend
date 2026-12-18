@@ -31,5 +31,10 @@ public sealed class RegisterMemberPackageCommandValidator : AbstractValidator<Re
         RuleFor(command => command.PaymentMethod)
             .Must(method => string.IsNullOrWhiteSpace(method) || PaymentMethodType.IsSupportedPaymentMethod(method))
             .WithMessage("Phương thức thanh toán chỉ hỗ trợ CASH hoặc VIETQR.");
+
+        RuleFor(x => x.Note)
+            .MaximumLength(500)
+            .When(x => !string.IsNullOrEmpty(x.Note))
+            .WithMessage("Ghi chú không được vượt quá 500 ký tự.");
     }
 }

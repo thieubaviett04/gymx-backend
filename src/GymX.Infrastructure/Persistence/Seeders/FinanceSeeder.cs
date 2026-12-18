@@ -1,12 +1,14 @@
 using GymX.Domain.Constants;
 using GymX.Domain.Constants.Contracts;
 using GymX.Domain.Constants.Finance;
+using GymX.Domain.Constants.Packages;
 using GymX.Domain.Constants.Payroll;
 using GymX.Domain.Entities.Attendance;
 using GymX.Domain.Entities.Employees;
 using GymX.Domain.Entities.Finance;
 using GymX.Domain.Entities.Identity;
 using GymX.Domain.Entities.Members;
+using GymX.Domain.Entities.Packages;
 using GymX.Domain.Entities.Payroll;
 using GymX.Domain.Entities.Training;
 using Microsoft.EntityFrameworkCore;
@@ -75,10 +77,10 @@ public static class FinanceSeeder
             var trainerFormula = SalaryFormula.Create(
                 "Chính sách lương Huấn luyện viên 2026",
                 "TRAINER",
-                SalaryBaseRateType.Monthly,
-                5000000m,
+                SalaryBaseRateType.PerShift,
+                200000m,
                 26,
-                100000m,
+                50m,
                 10.0m,
                 todayVn.AddMonths(-2),
                 adminId,
@@ -87,8 +89,8 @@ public static class FinanceSeeder
             var receptionistFormula = SalaryFormula.Create(
                 "Chính sách lương Lễ tân 2026",
                 "RECEPTIONIST",
-                SalaryBaseRateType.Monthly,
-                6500000m,
+                SalaryBaseRateType.PerShift,
+                250000m,
                 26,
                 0m,
                 3.0m,
@@ -101,45 +103,74 @@ public static class FinanceSeeder
         }
         else
         {
-            var existingTrainerFormula = await context.SalaryFormulas
-                .FirstOrDefaultAsync(f => f.TargetRole == "TRAINER" && f.Status == EmployeeStatus.Active);
-            if (existingTrainerFormula != null && existingTrainerFormula.BaseRate > 5000000m)
+            var allFormulas = await context.SalaryFormulas.ToListAsync();
+            var updatedFormulas = false;
+
+            foreach (var f in allFormulas)
             {
-                existingTrainerFormula.Update(
-                    existingTrainerFormula.Name,
-                    existingTrainerFormula.TargetRole,
-                    existingTrainerFormula.BaseRateType,
-                    5000000m,
-                    existingTrainerFormula.StandardWorkDays,
-                    100000m,
-                    10.0m,
-                    existingTrainerFormula.EffectiveDate,
-                    "Áp dụng cho toàn bộ HLV cá nhân (PT) làm việc chính thức tại cơ sở");
+                var targetPtShare = f.PricePerPtSession > 100m ? 50m : f.PricePerPtSession;
+                var targetBaseRate = f.BaseRate;
+                if (f.BaseRateType != SalaryBaseRateType.PerShift || f.BaseRate > 1_000_000m)
+                {
+                    var stdShifts = f.StandardWorkDays > 0 ? f.StandardWorkDays : 26;
+                    targetBaseRate = f.TargetRole == "TRAINER"
+                        ? 200000m
+                        : f.TargetRole == "RECEPTIONIST"
+                            ? 250000m
+                            : Math.Round((f.BaseRate / stdShifts) / 1000m, MidpointRounding.AwayFromZero) * 1000m;
+                }
+
+                if (f.BaseRateType != SalaryBaseRateType.PerShift ||
+                    f.BaseRate != targetBaseRate ||
+                    f.PricePerPtSession != targetPtShare)
+                {
+                    f.Update(
+                        f.Name,
+                        f.TargetRole,
+                        SalaryBaseRateType.PerShift,
+                        targetBaseRate,
+                        f.StandardWorkDays > 0 ? f.StandardWorkDays : 26,
+                        f.TargetRole == "RECEPTIONIST" ? 0m : targetPtShare,
+                        f.SalesCommissionPercent,
+                        f.EffectiveDate,
+                        f.Description);
+                    updatedFormulas = true;
+                }
+                if (f.TargetRole == "ALL" && f.Status == EmployeeStatus.Active)
+                {
+                    f.Deactivate();
+                    updatedFormulas = true;
+                }
             }
 
-            var existingRecFormula = await context.SalaryFormulas
-                .FirstOrDefaultAsync(f => f.TargetRole == "RECEPTIONIST" && f.Status == EmployeeStatus.Active);
-            if (existingRecFormula != null && (existingRecFormula.BaseRate > 6500000m || existingRecFormula.SalesCommissionPercent == 0m))
+            // Đảm bảo mỗi đối tượng (TRAINER, RECEPTIONIST) chỉ có tối đa 1 công thức đang áp dụng
+            foreach (var roleGroup in allFormulas
+                .Where(f => f.Status == EmployeeStatus.Active && f.TargetRole != "ALL")
+                .GroupBy(f => f.TargetRole))
             {
-                existingRecFormula.Update(
-                    existingRecFormula.Name,
-                    existingRecFormula.TargetRole,
-                    existingRecFormula.BaseRateType,
-                    6500000m,
-                    existingRecFormula.StandardWorkDays,
-                    0m,
-                    3.0m,
-                    existingRecFormula.EffectiveDate,
-                    "Áp dụng cho nhân viên lễ tân trực sảnh và tư vấn dịch vụ");
+                var extras = roleGroup
+                    .OrderByDescending(f => f.EffectiveDate)
+                    .ThenByDescending(f => f.CreatedDate)
+                    .Skip(1)
+                    .ToList();
+
+                foreach (var extra in extras)
+                {
+                    extra.Deactivate();
+                    updatedFormulas = true;
+                }
             }
 
-            await context.SaveChangesAsync();
+            if (updatedFormulas)
+            {
+                await context.SaveChangesAsync();
+            }
         }
 
         if (!await context.ShiftDefinitions.AnyAsync())
         {
-            var morningShift = ShiftDefinition.Create("Ca sáng", new TimeOnly(6, 0), new TimeOnly(14, 0));
-            var afternoonShift = ShiftDefinition.Create("Ca chiều", new TimeOnly(14, 0), new TimeOnly(22, 0));
+            var morningShift = ShiftDefinition.Create("Ca sáng", new TimeOnly(6, 0), new TimeOnly(14, 0), maxEmployees: 4);
+            var afternoonShift = ShiftDefinition.Create("Ca chiều", new TimeOnly(14, 0), new TimeOnly(22, 0), maxEmployees: 6);
             await context.ShiftDefinitions.AddRangeAsync(morningShift, afternoonShift);
             await context.SaveChangesAsync();
         }
@@ -149,14 +180,14 @@ public static class FinanceSeeder
         var afternoon = shifts.FirstOrDefault(s => s.Name == "Ca chiều") ?? shifts.First();
 
         var updatedShiftCapacity = false;
-        if (morning.MaxEmployees != 2)
+        if (morning.MaxEmployees != 4)
         {
-            morning.UpdateMaxEmployees(2);
+            morning.UpdateMaxEmployees(4);
             updatedShiftCapacity = true;
         }
-        if (afternoon.MaxEmployees < 8)
+        if (afternoon.MaxEmployees != 6)
         {
-            afternoon.UpdateMaxEmployees(8);
+            afternoon.UpdateMaxEmployees(6);
             updatedShiftCapacity = true;
         }
         foreach (var sh in shifts)
@@ -966,6 +997,16 @@ public static class FinanceSeeder
                     await context.SaveChangesAsync();
                 }
             }
+        }
+
+        if (!await context.Promotions.IgnoreQueryFilters().AnyAsync())
+        {
+            await context.Promotions.AddRangeAsync(
+                Promotion.Create("Ưu đãi khách hàng thân thiết", PromotionDiscountType.Percent, 10m),
+                Promotion.Create("Khuyến mãi mùa hè", PromotionDiscountType.Percent, 15m),
+                Promotion.Create("Voucher chào mừng hội viên mới", PromotionDiscountType.Fixed, 200000m),
+                Promotion.Create("Ưu đãi thanh toán sớm", PromotionDiscountType.Fixed, 300000m));
+            await context.SaveChangesAsync();
         }
     }
 }

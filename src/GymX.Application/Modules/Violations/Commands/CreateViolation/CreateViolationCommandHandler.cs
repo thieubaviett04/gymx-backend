@@ -15,6 +15,7 @@ public class CreateViolationCommandHandler(
     IViolationRepository violationRepository,
     IPenaltyRuleRepository penaltyRuleRepository,
     IEmployeeRepository employeeRepository,
+    IPayrollRepository payrollRepository,
     INotificationService notificationService,
     IUnitOfWork unitOfWork) : IRequestHandler<CreateViolationCommand, Result<ViolationDetailDto>>
 {
@@ -44,6 +45,7 @@ public class CreateViolationCommandHandler(
 
         var todayVn = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         var isRuleActive = penaltyRule.Status == PenaltyRuleStatus.Active ||
+                           penaltyRule.Status == PenaltyRuleStatus.Applied ||
                            (penaltyRule.Status == PenaltyRuleStatus.Pending && penaltyRule.EffectiveDate <= todayVn);
 
         if (!isRuleActive)
@@ -111,6 +113,7 @@ public class CreateViolationCommandHandler(
             try
             {
                 await unitOfWork.SaveChangesAsync(cancellationToken);
+                await payrollRepository.SyncEmployeeViolationPenaltyAsync(command.EmployeeId, command.OccurredAt, cancellationToken);
                 var createdViolationDetail = await violationRepository.GetViolationDetailByIdAsync(newViolation.Id, cancellationToken);
 
                 await notificationService.NotifyActivityAsync(

@@ -14,7 +14,8 @@ public class ViolationRepository(ApplicationDbContext context)
 {
     public async Task<string> GenerateNextViolationCodeAsync(DateTime date, CancellationToken cancellationToken = default)
     {
-        var codePrefix = $"VP-{date:yyyyMMdd}-";
+        var vnDate = date.Kind == DateTimeKind.Utc ? date.AddHours(7) : date;
+        var codePrefix = $"VP-{vnDate:yyyyMMdd}-";
 
         var latestViolationCode = await Context.Violations
             .AsNoTracking()
@@ -46,11 +47,12 @@ public class ViolationRepository(ApplicationDbContext context)
 
     public async Task<bool> IsDateInClosedPayrollPeriodAsync(DateTime date, CancellationToken cancellationToken = default)
     {
-        var targetDate = DateOnly.FromDateTime(date);
+        var vnDate = date.Kind == DateTimeKind.Utc ? date.AddHours(7) : date;
+        var targetDate = DateOnly.FromDateTime(vnDate);
         return await Context.PayrollPeriods.AnyAsync(period =>
             period.PeriodStart <= targetDate &&
             period.PeriodEnd >= targetDate &&
-            period.Status == "CONFIRMED",
+            period.Status == PayrollPeriodStatus.Confirmed,
             cancellationToken);
     }
 
@@ -148,7 +150,8 @@ public class ViolationRepository(ApplicationDbContext context)
                 item.Violation.OccurredAt,
                 item.Violation.Status,
                 item.Violation.EvidenceUrl,
-                item.Violation.CreatedDate
+                item.Violation.CreatedDate,
+                item.User.AvatarUrl
             ))
             .ToListAsync(cancellationToken);
 
@@ -200,7 +203,8 @@ public class ViolationRepository(ApplicationDbContext context)
             violationRecord.Violation.RecordedBy,
             violationRecord.RecordedByName,
             violationRecord.Violation.AttendanceRecordId,
-            violationRecord.Violation.CreatedDate
+            violationRecord.Violation.CreatedDate,
+            violationRecord.User.AvatarUrl
         );
     }
 

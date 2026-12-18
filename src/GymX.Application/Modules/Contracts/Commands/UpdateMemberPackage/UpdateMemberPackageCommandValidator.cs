@@ -21,5 +21,10 @@ public sealed class UpdateMemberPackageCommandValidator : AbstractValidator<Upda
             .GreaterThanOrEqualTo(0m)
             .When(x => x.DiscountAmount.HasValue)
             .WithMessage("Số tiền giảm giá không được âm.");
+
+        RuleFor(x => x.Note)
+            .MaximumLength(500)
+            .When(x => !string.IsNullOrEmpty(x.Note))
+            .WithMessage("Ghi chú không được vượt quá 500 ký tự.");
     }
 }

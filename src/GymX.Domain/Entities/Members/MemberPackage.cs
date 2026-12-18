@@ -338,7 +338,7 @@ public class MemberPackage : EntityAuditBase
 
         if (note != null)
         {
-            NoteForAdmin = note;
+            NoteForAdmin = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         }
     }
 
@@ -496,7 +496,6 @@ public class MemberPackage : EntityAuditBase
         SuspendedReason = reason;
         FreezeFee = freezeFee;
         if (!string.IsNullOrWhiteSpace(ticketCode)) LastTicketCode = ticketCode;
-        if (!string.IsNullOrWhiteSpace(note)) NoteForAdmin = note;
     }
 
     public void SuspendForViolation(DateOnly freezeStartDate, DateOnly suspendedUntil, string reason)
@@ -505,7 +504,6 @@ public class MemberPackage : EntityAuditBase
         FreezeStartDate = freezeStartDate;
         SuspendedUntil = suspendedUntil;
         SuspendedReason = reason;
-        NoteForAdmin = reason;
     }
 
     public bool IsSuspendedForViolation() =>
@@ -528,7 +526,6 @@ public class MemberPackage : EntityAuditBase
         SuspendedReason = reason;
         CancelReason = reason;
         CancelledAt ??= DateTime.UtcNow;
-        NoteForAdmin = reason;
     }
 
     public void Reinstate(int extensionDays = 0)
@@ -557,7 +554,6 @@ public class MemberPackage : EntityAuditBase
         TransferFee = transferFee;
         FeePayer = feePayer;
         if (!string.IsNullOrWhiteSpace(ticketCode)) LastTicketCode = ticketCode;
-        if (!string.IsNullOrWhiteSpace(note)) NoteForAdmin = note;
     }
 
     public void RevokeTransfer()
@@ -576,7 +572,6 @@ public class MemberPackage : EntityAuditBase
     public void RecordRenewalMetadata(string? ticketCode, string? note)
     {
         if (!string.IsNullOrWhiteSpace(ticketCode)) LastTicketCode = ticketCode;
-        if (!string.IsNullOrWhiteSpace(note)) NoteForAdmin = note;
     }
 
     public void Renew(DateOnly newEndDate, int? additionalSessions, decimal priceAtRenewal, decimal vatAtRenewal = 0m, string? targetStatus = null)

@@ -43,6 +43,7 @@ public class RegisterMyWorkSchedulesCommandHandler(
         var vnToday = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         var createdIds = new List<Guid>();
         var skippedReasons = new List<string>();
+        var registeredDatesInRequest = new HashSet<DateOnly>();
         var uniqueItems = command.Items
             .GroupBy(i => (i.ShiftId, i.WorkDate))
             .Select(g => g.First())
@@ -53,6 +54,12 @@ public class RegisterMyWorkSchedulesCommandHandler(
             if (item.WorkDate < vnToday)
             {
                 skippedReasons.Add($"Ngày {item.WorkDate:dd/MM/yyyy} đã ở trong quá khứ.");
+                continue;
+            }
+
+            if (registeredDatesInRequest.Contains(item.WorkDate))
+            {
+                skippedReasons.Add($"Ngày {item.WorkDate:dd/MM/yyyy} chỉ được tự đăng ký tối đa 1 ca làm việc.");
                 continue;
             }
 
@@ -70,6 +77,16 @@ public class RegisterMyWorkSchedulesCommandHandler(
                 existing.Status is not (ScheduleStatus.Cancelled or ScheduleStatus.Rejected))
             {
                 skippedReasons.Add($"{shift.Name} ngày {item.WorkDate:dd/MM/yyyy} đã được đăng ký trước đó.");
+                continue;
+            }
+
+            // Mỗi nhân viên chỉ được tự đăng ký tối đa 1 ca/ngày; nếu phát sinh ca bổ sung do Quản trị viên phân công
+            var hasOtherShiftOnDate = await workScheduleRepository.HasActiveScheduleOnDateAsync(
+                employee.Id, item.WorkDate, cancellationToken);
+
+            if (hasOtherShiftOnDate)
+            {
+                skippedReasons.Add($"Ngày {item.WorkDate:dd/MM/yyyy} bạn đã có ca làm việc. Nếu phát sinh thêm ca, vui lòng liên hệ Quản trị viên để phân công bổ sung.");
                 continue;
             }
 
@@ -98,6 +115,8 @@ public class RegisterMyWorkSchedulesCommandHandler(
                 await workScheduleRepository.AddAsync(schedule, cancellationToken);
                 createdIds.Add(schedule.Id);
             }
+
+            registeredDatesInRequest.Add(item.WorkDate);
         }
 
         if (createdIds.Count == 0)

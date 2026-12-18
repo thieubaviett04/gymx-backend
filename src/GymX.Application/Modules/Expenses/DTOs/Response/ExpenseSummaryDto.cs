@@ -10,5 +10,6 @@ public sealed class ExpenseSummaryDto
     public string Description { get; init; } = string.Empty;
     public string Status { get; init; } = string.Empty;
     public string RecordedByName { get; init; } = string.Empty;
+    public string? RecordedByAvatarUrl { get; init; }
     public DateTime CreatedAt { get; init; }
 }
