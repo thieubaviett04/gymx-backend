@@ -7,6 +7,7 @@ namespace GymX.Application.Common.Interfaces.Repositories;
 public interface IWorkScheduleRepository : IGenericRepository<EmployeeWorkSchedule>
 {
     Task<bool> ExistsDuplicateAsync(Guid employeeId, Guid shiftId, DateOnly workDate, CancellationToken cancellationToken = default);
+    Task<bool> HasActiveScheduleOnDateAsync(Guid employeeId, DateOnly workDate, CancellationToken cancellationToken = default);
     Task<EmployeeWorkSchedule?> GetExistingEntryAsync(Guid employeeId, Guid shiftId, DateOnly workDate, CancellationToken cancellationToken = default);
     Task<bool> HasAttendanceRecordAsync(Guid workScheduleId, CancellationToken cancellationToken = default);
     Task<int> CountApprovedByShiftAndDateAsync(Guid shiftId, DateOnly workDate, CancellationToken cancellationToken = default);
