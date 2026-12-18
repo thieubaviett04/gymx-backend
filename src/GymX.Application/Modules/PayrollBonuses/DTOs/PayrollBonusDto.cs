@@ -6,6 +6,7 @@ public sealed class PayrollBonusDto
     public Guid EmployeeId { get; init; }
     public string EmployeeCode { get; init; } = string.Empty;
     public string EmployeeName { get; init; } = string.Empty;
+    public string? AvatarUrl { get; init; }
     public string Position { get; init; } = string.Empty;
     public int Month { get; init; }
     public int Year { get; init; }
@@ -32,6 +33,7 @@ public sealed class BonusEmployeeLookupDto
     public Guid EmployeeId { get; init; }
     public string EmployeeCode { get; init; } = string.Empty;
     public string FullName { get; init; } = string.Empty;
+    public string? AvatarUrl { get; init; }
     public string Position { get; init; } = string.Empty;
     public string? MonthlyPerformance { get; init; }
 }
