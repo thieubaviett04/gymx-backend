@@ -27,7 +27,59 @@ public sealed class AttendanceCheckService(
         var nowUtc = DateTime.UtcNow;
         var nowVn = nowUtc.AddHours(7);
         var todayVn = DateOnly.FromDateTime(nowVn);
+        var yesterdayVn = todayVn.AddDays(-1);
         var currentTimeVn = TimeOnly.FromDateTime(nowVn);
+
+        var yesterdaySchedules = await employeeRepository.GetApprovedSchedulesWithAttendanceAsync(
+            employee.Id,
+            yesterdayVn,
+            cancellationToken);
+
+        var overnightOpenEntry = yesterdaySchedules.FirstOrDefault(x =>
+            x.Record is not null &&
+            x.Record.CheckInAt.HasValue &&
+            !x.Record.CheckOutAt.HasValue &&
+            x.Shift.EndTime <= x.Shift.StartTime);
+
+        if (overnightOpenEntry.Schedule is not null && overnightOpenEntry.Record is not null)
+        {
+            var record = overnightOpenEntry.Record;
+            var shift = overnightOpenEntry.Shift;
+            var earlyLeaveMinutes = record.RecordCheckOut(
+                nowUtc,
+                method,
+                overnightOpenEntry.Schedule.WorkDate,
+                shift.StartTime,
+                shift.EndTime);
+
+            employeeRepository.UpdateAttendanceRecord(record);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+
+            var updatedDto = await employeeRepository.GetEmployeeCheckinByIdAsync(record.Id, cancellationToken);
+            if (updatedDto is null)
+            {
+                return Result.Failure<AttendanceCheckResultDto>(
+                    Error.Failure(AttendanceErrors.ReloadFailed.Code, "Không thể tải lại phiên chấm công sau khi check-out."));
+            }
+
+            var message = earlyLeaveMinutes > 0
+                ? $"Check-out thành công · {user.FullName} (về sớm {earlyLeaveMinutes}p)"
+                : $"Check-out thành công · {user.FullName} ({shift.Name})";
+
+            await notificationService.NotifyActivityAsync(
+                "Chấm công ra ca",
+                $"đã ghi nhận check-out {shift.Name} của {user.FullName}.",
+                NotificationType.Schedule,
+                cancellationToken: cancellationToken);
+
+            return Result.Success(new AttendanceCheckResultDto
+            {
+                ActionType = "CHECK_OUT",
+                Confidence = confidence,
+                Message = message,
+                Record = updatedDto,
+            });
+        }
 
         var schedules = await employeeRepository.GetApprovedSchedulesWithAttendanceAsync(
             employee.Id,

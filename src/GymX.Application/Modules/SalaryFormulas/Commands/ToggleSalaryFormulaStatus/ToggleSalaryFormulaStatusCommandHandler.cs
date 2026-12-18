@@ -22,6 +22,7 @@ public sealed class ToggleSalaryFormulaStatusCommandHandler(
 
         if (request.IsActive)
         {
+            await formulaRepository.DeactivateOtherActiveByRoleAsync(formula.TargetRole, formula.Id, cancellationToken);
             formula.Activate();
         }
         else

@@ -15,6 +15,16 @@ public class WorkScheduleRepository(ApplicationDbContext context) : GenericRepos
         return DbSet.AnyAsync(s => s.EmployeeId == employeeId && s.ShiftId == shiftId && s.WorkDate == workDate && s.Status != ScheduleStatus.Cancelled, cancellationToken);
     }
 
+    public Task<bool> HasActiveScheduleOnDateAsync(Guid employeeId, DateOnly workDate, CancellationToken cancellationToken = default)
+    {
+        return DbSet.AnyAsync(
+            s => s.EmployeeId == employeeId &&
+                 s.WorkDate == workDate &&
+                 s.Status != ScheduleStatus.Cancelled &&
+                 s.Status != ScheduleStatus.Rejected,
+            cancellationToken);
+    }
+
     public Task<EmployeeWorkSchedule?> GetExistingEntryAsync(Guid employeeId, Guid shiftId, DateOnly workDate, CancellationToken cancellationToken = default)
     {
         return DbSet.FirstOrDefaultAsync(s => s.EmployeeId == employeeId && s.ShiftId == shiftId && s.WorkDate == workDate, cancellationToken);

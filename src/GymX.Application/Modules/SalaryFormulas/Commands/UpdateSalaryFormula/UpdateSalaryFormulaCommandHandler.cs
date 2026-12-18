@@ -44,6 +44,11 @@ public sealed class UpdateSalaryFormulaCommandHandler(
             request.EffectiveDate,
             request.Description);
 
+        if (formula.Status == GymX.Domain.Constants.EmployeeStatus.Active)
+        {
+            await formulaRepository.DeactivateOtherActiveByRoleAsync(formula.TargetRole, formula.Id, cancellationToken);
+        }
+
         try
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);

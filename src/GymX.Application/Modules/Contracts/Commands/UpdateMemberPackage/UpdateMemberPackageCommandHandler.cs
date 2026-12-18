@@ -21,7 +21,8 @@ public sealed class UpdateMemberPackageCommandHandler(
     IElectronicContractRepository? electronicContractRepository = null,
     ISender? sender = null,
     IPackageRepository? packageRepository = null,
-    ITrainerRepository? trainerRepository = null)
+    ITrainerRepository? trainerRepository = null,
+    IEmployeeRepository? employeeRepository = null)
     : IRequestHandler<UpdateMemberPackageCommand, Result<MemberPackageDetailDto>>
 {
     public async Task<Result<MemberPackageDetailDto>> Handle(
@@ -51,9 +52,23 @@ public sealed class UpdateMemberPackageCommandHandler(
         if (command.NewPackageId.HasValue && command.NewPackageId.Value != memberPackage.PackageId && !isPendingCommercialState)
             return Result.Failure<MemberPackageDetailDto>(MemberPackageErrors.CannotChangePackageAfterSigning);
 
+        Guid? resolvedSalesUserId = command.SalesEmployeeId;
+        if (command.SalesEmployeeId.HasValue && command.SalesEmployeeId.Value != Guid.Empty && employeeRepository is not null)
+        {
+            var matchedEmployee = await employeeRepository.GetByIdAsync(command.SalesEmployeeId.Value, cancellationToken);
+            if (matchedEmployee is not null && !matchedEmployee.IsDeleted)
+            {
+                resolvedSalesUserId = matchedEmployee.UserId;
+            }
+        }
+        else if (command.SalesEmployeeId == Guid.Empty)
+        {
+            resolvedSalesUserId = null;
+        }
+
         if (isPendingCommercialState && packageRepository is not null)
         {
-            var commercialResult = await ApplyPendingCommercialUpdateAsync(memberPackage, command, hasUnsignedElectronicContract, cancellationToken);
+            var commercialResult = await ApplyPendingCommercialUpdateAsync(memberPackage, command, resolvedSalesUserId, hasUnsignedElectronicContract, cancellationToken);
             if (!commercialResult.IsSuccess)
                 return Result.Failure<MemberPackageDetailDto>(commercialResult.Error);
         }
@@ -65,7 +80,7 @@ public sealed class UpdateMemberPackageCommandHandler(
                 memberPackage.AssignTrainer(command.TrainerId.Value == Guid.Empty ? null : command.TrainerId);
 
             memberPackage.UpdateAdministrativeDetails(
-                command.SalesEmployeeId, command.SalesEmployeeId.HasValue, command.ContractDate,
+                resolvedSalesUserId, command.SalesEmployeeId.HasValue, command.ContractDate,
                 hasUnsignedElectronicContract ? null : command.CustomerSignedDate,
                 command.BonusMonths, command.BonusDays, command.BonusSessions, command.Terms, command.Note);
             memberPackage.UpdatePendingPricing(
@@ -98,6 +113,7 @@ public sealed class UpdateMemberPackageCommandHandler(
     private async Task<Result> ApplyPendingCommercialUpdateAsync(
         MemberPackage memberPackage,
         UpdateMemberPackageCommand command,
+        Guid? resolvedSalesUserId,
         bool hasUnsignedElectronicContract,
         CancellationToken cancellationToken)
     {
@@ -125,7 +141,7 @@ public sealed class UpdateMemberPackageCommandHandler(
             targetPackage, resolvedTrainer, resolvedTrainerId,
             command.StartDate, command.DiscountPercent, command.DiscountAmount,
             command.BonusMonths, command.BonusDays, command.BonusSessions,
-            command.ApplyVat, command.VatPercent, command.SalesEmployeeId,
+            command.ApplyVat, command.VatPercent, resolvedSalesUserId,
             command.ContractDate, command.CustomerSignedDate, hasUnsignedElectronicContract,
             command.CouponCode, command.PromotionName, command.Terms, command.Note);
         return Result.Success();

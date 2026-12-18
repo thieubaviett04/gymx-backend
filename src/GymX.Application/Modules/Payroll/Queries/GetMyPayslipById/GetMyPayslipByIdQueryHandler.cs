@@ -2,6 +2,7 @@ using GymX.Application.Common.Interfaces;
 using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Application.Modules.Payroll.DTOs.Response;
 using GymX.Domain.Common.Models;
+using GymX.Domain.Constants;
 using GymX.Domain.Errors;
 using MediatR;
 
@@ -28,7 +29,9 @@ public sealed class GetMyPayslipByIdQueryHandler(
         }
 
         var payslip = await payrollRepository.GetPayslipDetailByIdAsync(request.Id, cancellationToken);
-        if (payslip is null || payslip.EmployeeId != employee.Id)
+        var isVisibleToStaff = payslip != null &&
+                               (payslip.Status == PayslipStatus.Finalized || payslip.Status == PayslipStatus.Adjusting);
+        if (payslip is null || payslip.EmployeeId != employee.Id || !isVisibleToStaff)
         {
             return Result.Failure<PayslipDetailDto>(PayrollErrors.PayslipNotFound(request.Id));
         }
