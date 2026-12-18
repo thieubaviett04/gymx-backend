@@ -52,6 +52,7 @@ namespace GymX.Infrastructure.Persistence
 
         public DbSet<PackageCategory> PackageCategories => Set<PackageCategory>();
         public DbSet<Package> Packages => Set<Package>();
+        public DbSet<Promotion> Promotions => Set<Promotion>();
 
         public DbSet<Employee> Employees => Set<Employee>();
         public DbSet<Specialization> Specializations => Set<Specialization>();

@@ -1,12 +1,14 @@
 using GymX.Domain.Constants;
 using GymX.Domain.Constants.Contracts;
 using GymX.Domain.Constants.Finance;
+using GymX.Domain.Constants.Packages;
 using GymX.Domain.Constants.Payroll;
 using GymX.Domain.Entities.Attendance;
 using GymX.Domain.Entities.Employees;
 using GymX.Domain.Entities.Finance;
 using GymX.Domain.Entities.Identity;
 using GymX.Domain.Entities.Members;
+using GymX.Domain.Entities.Packages;
 using GymX.Domain.Entities.Payroll;
 using GymX.Domain.Entities.Training;
 using Microsoft.EntityFrameworkCore;
@@ -966,6 +968,16 @@ public static class FinanceSeeder
                     await context.SaveChangesAsync();
                 }
             }
+        }
+
+        if (!await context.Promotions.IgnoreQueryFilters().AnyAsync())
+        {
+            await context.Promotions.AddRangeAsync(
+                Promotion.Create("Ưu đãi khách hàng thân thiết", PromotionDiscountType.Percent, 10m),
+                Promotion.Create("Khuyến mãi mùa hè", PromotionDiscountType.Percent, 15m),
+                Promotion.Create("Voucher chào mừng hội viên mới", PromotionDiscountType.Fixed, 200000m),
+                Promotion.Create("Ưu đãi thanh toán sớm", PromotionDiscountType.Fixed, 300000m));
+            await context.SaveChangesAsync();
         }
     }
 }
