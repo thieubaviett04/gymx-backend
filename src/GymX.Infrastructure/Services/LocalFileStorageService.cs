@@ -1,4 +1,5 @@
 using GymX.Application.Common.Interfaces;
+using Microsoft.AspNetCore.Hosting;
 
 namespace GymX.Infrastructure.Services;
 
@@ -6,9 +7,11 @@ public class LocalFileStorageService : IFileStorageService
 {
     private readonly string _webRootPath;
 
-    public LocalFileStorageService()
+    public LocalFileStorageService(IWebHostEnvironment webHostEnvironment)
     {
-        _webRootPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot");
+        _webRootPath = !string.IsNullOrWhiteSpace(webHostEnvironment.WebRootPath)
+            ? webHostEnvironment.WebRootPath
+            : Path.Combine(webHostEnvironment.ContentRootPath, "wwwroot");
     }
 
     public async Task<string> SaveFileAsync(Stream fileStream, string fileName, string folderName, CancellationToken cancellationToken = default)
