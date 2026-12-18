@@ -233,7 +233,7 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
             LastTicketCode = row.LastTicketCode,
             TransferFee = row.TransferFee,
             FeePayer = row.FeePayer,
-            Note = row.NoteForAdmin,
+            Note = SanitizeContractNote(row.NoteForAdmin),
             CreatedDate = row.CreatedDate
         }).ToList();
     }
@@ -431,7 +431,7 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
             x.LastTicketCode,
             x.TransferFee,
             x.FeePayer,
-            x.NoteForAdmin,
+            SanitizeContractNote(x.NoteForAdmin),
             x.CreatedDate,
             x.PackageDurationMonths,
             x.PackageDurationDays,
@@ -597,7 +597,7 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
             raw.LastTicketCode,
             raw.TransferFee,
             raw.FeePayer,
-            raw.NoteForAdmin,
+            SanitizeContractNote(raw.NoteForAdmin),
             raw.CreatedDate,
             raw.DurationMonths,
             raw.DurationDays,
@@ -882,5 +882,25 @@ public class MemberPackageRepository(ApplicationDbContext context) : GenericRepo
             .Where(memberPackage => memberPackage.MemberId == memberId)
             .OrderByDescending(memberPackage => memberPackage.CreatedDate)
             .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    private static string? SanitizeContractNote(string? note)
+    {
+        if (string.IsNullOrWhiteSpace(note))
+        {
+            return null;
+        }
+
+        var trimmed = note.Trim();
+        if (trimmed.StartsWith(MemberViolationPolicy.ViolationSuspendReasonPrefix, StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("Khóa dịch vụ", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("Khóa gói tập", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("Khóa tài khoản", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Contains("do vi phạm (HVVP-", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return trimmed;
     }
 }
