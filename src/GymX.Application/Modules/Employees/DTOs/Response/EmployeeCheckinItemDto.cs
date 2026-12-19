@@ -9,7 +9,6 @@ public class EmployeeCheckinItemDto
     public string EmployeeName { get; set; } = string.Empty;
     public string? EmployeePhone { get; set; }
     public string? EmployeeEmail { get; set; }
-    public string? EmployeeAvatarUrl { get; set; }
     public string Position { get; set; } = string.Empty;
 
     public DateOnly WorkDate { get; set; }

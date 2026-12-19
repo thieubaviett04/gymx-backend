@@ -377,7 +377,6 @@ public class TrainerRepository(ApplicationDbContext context) : GenericRepository
                         Document = document,
                         TrainerName = user.FullName,
                         EmployeeCode = employee.EmployeeCode,
-                        TrainerAvatarUrl = user.AvatarUrl,
                         VerifiedByName = reviewerUser != null ? reviewerUser.FullName : null
                     };
 
@@ -433,7 +432,6 @@ public class TrainerRepository(ApplicationDbContext context) : GenericRepository
             row.Document,
             row.TrainerName,
             row.EmployeeCode,
-            row.TrainerAvatarUrl,
             row.VerifiedByName)).ToList();
 
         var paged = new PagedResult<TrainerDocumentListItemDto>(items, totalCount, normalizedPageIndex, normalizedPageSize);
@@ -456,7 +454,6 @@ public class TrainerRepository(ApplicationDbContext context) : GenericRepository
                              Document = document,
                              TrainerName = user.FullName,
                              EmployeeCode = employee.EmployeeCode,
-                             TrainerAvatarUrl = user.AvatarUrl,
                              VerifiedByName = reviewerUser != null ? reviewerUser.FullName : null
                          })
             .FirstOrDefaultAsync(cancellationToken);
@@ -467,7 +464,6 @@ public class TrainerRepository(ApplicationDbContext context) : GenericRepository
                 row.Document,
                 row.TrainerName,
                 row.EmployeeCode,
-                row.TrainerAvatarUrl,
                 row.VerifiedByName);
     }
 
@@ -481,7 +477,6 @@ public class TrainerRepository(ApplicationDbContext context) : GenericRepository
         TrainerDocument document,
         string trainerName,
         string employeeCode,
-        string? trainerAvatarUrl,
         string? verifiedByName)
     {
         return new TrainerDocumentListItemDto(
@@ -489,7 +484,6 @@ public class TrainerRepository(ApplicationDbContext context) : GenericRepository
             document.TrainerId,
             trainerName,
             employeeCode,
-            trainerAvatarUrl,
             document.DocumentType,
             TrainerDocumentTypes.GetDisplayLabel(document.DocumentType),
             document.DocumentName,
@@ -652,7 +646,6 @@ public class TrainerRepository(ApplicationDbContext context) : GenericRepository
             member.MemberCode,
             memberUser.FullName,
             memberUser.PhoneNumber,
-            memberUser.AvatarUrl,
             package.Id,
             package.PackageCode,
             package.Name,

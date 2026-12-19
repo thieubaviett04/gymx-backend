@@ -16,7 +16,6 @@ public class EmployeeSummaryDto
     public DateOnly HiredAt { get; set; }
     public string EmploymentStatus { get; set; } = string.Empty;
     public string? AccountStatus { get; set; }
-    public string? AvatarUrl { get; set; }
     public string? TrainerSpecialization { get; set; }
     public short? TrainerExperienceYears { get; set; }
     public decimal? TrainerPricePerSession { get; set; }

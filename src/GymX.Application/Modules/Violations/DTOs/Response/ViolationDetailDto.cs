@@ -22,6 +22,5 @@ public record ViolationDetailDto(
     Guid RecordedBy,
     string RecordedByName,
     Guid? AttendanceRecordId,
-    DateTime CreatedDate,
-    string? EmployeeAvatarUrl = null);
+    DateTime CreatedDate);
 

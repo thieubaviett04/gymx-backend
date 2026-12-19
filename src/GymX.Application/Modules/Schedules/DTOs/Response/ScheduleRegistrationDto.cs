@@ -6,7 +6,6 @@ public class ScheduleRegistrationDto
     public Guid EmployeeId { get; set; }
     public string EmployeeName { get; set; } = string.Empty;
     public string? EmployeeCode { get; set; }
-    public string? AvatarUrl { get; set; }
     public string Position { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
     public string? RegisteredAt { get; set; }

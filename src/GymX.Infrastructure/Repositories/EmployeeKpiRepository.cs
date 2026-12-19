@@ -158,8 +158,7 @@ public class EmployeeKpiRepository(ApplicationDbContext context)
                 item.Kpi.TargetBonusAmount,
                 calculatedStatus,
                 item.Kpi.Note,
-                item.Kpi.AssignedAt,
-                item.User.AvatarUrl
+                item.Kpi.AssignedAt
             ));
         }
 
@@ -296,8 +295,7 @@ public class EmployeeKpiRepository(ApplicationDbContext context)
                 item.Kpi.TargetBonusAmount,
                 calculatedStatus,
                 item.Kpi.Note,
-                item.Kpi.AssignedAt,
-                item.User.AvatarUrl));
+                item.Kpi.AssignedAt));
         }
 
         var totalRecords = computed.Count;
@@ -371,8 +369,7 @@ public class EmployeeKpiRepository(ApplicationDbContext context)
             item.kpi.TargetBonusAmount,
             ResolveKpiStatus(overallProgress, isConfirmed),
             item.kpi.Note,
-            item.kpi.AssignedAt,
-            item.usr.AvatarUrl
+            item.kpi.AssignedAt
         );
     }
 

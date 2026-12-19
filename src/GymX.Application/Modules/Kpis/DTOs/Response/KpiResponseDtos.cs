@@ -55,8 +55,7 @@ public record EmployeeKpiProgressSummaryDto(
     decimal TargetBonusAmount,
     string Status,
     string? Note,
-    DateTime AssignedAt,
-    string? AvatarUrl = null);
+    DateTime AssignedAt);
 
 public record EmployeeKpiDetailDto(
     Guid Id,
@@ -80,8 +79,7 @@ public record EmployeeKpiDetailDto(
     decimal TargetBonusAmount,
     string Status,
     string? Note,
-    DateTime AssignedAt,
-    string? AvatarUrl = null);
+    DateTime AssignedAt);
 
 public record AssignKpiResultDto(
     int AssignedCount,
