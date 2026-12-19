@@ -54,6 +54,59 @@ public class UserRepository(ApplicationDbContext context) : GenericRepository<Us
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<Guid>> GetActiveDeskReceptionistUserIdsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var employeeUserIds = Context.Employees
+            .AsNoTracking()
+            .Where(e => !e.IsDeleted)
+            .Select(e => e.UserId);
+
+        return await Context.Users
+            .AsNoTracking()
+            .Where(u => !u.IsDeleted
+                && u.Status == AccountStatus.Active
+                && u.UserRoles.Any(ur => ur.Role.Code == RoleCode.Receptionist)
+                && !u.UserRoles.Any(ur => ur.Role.Code == RoleCode.Admin)
+                && !employeeUserIds.Contains(u.Id))
+            .Select(u => u.Id)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<Dictionary<Guid, (List<string> Roles, bool HasEmployeeProfile)>> GetNotificationAudiencesByUserIdsAsync(
+        IEnumerable<Guid> userIds,
+        CancellationToken cancellationToken = default)
+    {
+        var idList = userIds.Where(id => id != Guid.Empty).Distinct().ToList();
+        if (idList.Count == 0)
+        {
+            return new Dictionary<Guid, (List<string> Roles, bool HasEmployeeProfile)>();
+        }
+
+        var users = await Context.Users
+            .AsNoTracking()
+            .Where(u => idList.Contains(u.Id) && !u.IsDeleted)
+            .Select(u => new
+            {
+                u.Id,
+                Roles = u.UserRoles.Select(ur => ur.Role.Code).ToList()
+            })
+            .ToListAsync(cancellationToken);
+
+        var employeeUserIdSet = (await Context.Employees
+                .AsNoTracking()
+                .Where(e => idList.Contains(e.UserId) && !e.IsDeleted)
+                .Select(e => e.UserId)
+                .Distinct()
+                .ToListAsync(cancellationToken))
+            .ToHashSet();
+
+        return users.ToDictionary(
+            u => u.Id,
+            u => (u.Roles, employeeUserIdSet.Contains(u.Id)));
+    }
+
     public async Task<(string FullName, List<string> Roles)?> GetActorSummaryAsync(
         Guid userId,
         CancellationToken cancellationToken = default)
@@ -117,7 +170,6 @@ public class UserRepository(ApplicationDbContext context) : GenericRepository<Us
         {
             employeeInfo = new EmployeeProfileDto
             {
-                EmployeeCode = employee.EmployeeCode,
                 Position = employee.Position,
                 HiredAt = employee.HiredAt,
                 NationalId = employee.NationalId,

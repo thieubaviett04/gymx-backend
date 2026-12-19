@@ -136,8 +136,7 @@ public sealed class CreateConsultationRequestCommandHandler(
 
         var notifyContent = $"Khách {detail.FullName} ({detail.PhoneNumber}){interestSuffix} vừa đặt lịch hẹn tư vấn{appointmentSuffix} ({detail.RequestCode}).";
 
-        var sent = await notificationService.SendToRoleAsync(
-            RoleCode.Receptionist,
+        var sent = await notificationService.SendToDeskReceptionistsAsync(
             "Lịch hẹn tư vấn mới",
             notifyContent,
             NotificationType.Consultation,
@@ -145,8 +144,7 @@ public sealed class CreateConsultationRequestCommandHandler(
 
         if (sent.Count == 0)
         {
-            await notificationService.SendToRoleAsync(
-                RoleCode.Admin,
+            await notificationService.SendToAdminsAsync(
                 "Lịch hẹn tư vấn mới",
                 notifyContent,
                 NotificationType.Consultation,

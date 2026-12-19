@@ -16,9 +16,26 @@ public class NotificationRepository(ApplicationDbContext context)
         string? notificationType,
         int pageIndex,
         int pageSize,
+        IReadOnlyCollection<string>? allowedNotificationTypes = null,
         CancellationToken cancellationToken = default)
     {
         var query = DbSet.AsNoTracking().Where(n => n.UserId == userId);
+
+        if (allowedNotificationTypes is not null)
+        {
+            var allowedList = allowedNotificationTypes
+                .Where(t => !string.IsNullOrWhiteSpace(t))
+                .Select(t => t.Trim().ToUpperInvariant())
+                .Distinct()
+                .ToList();
+
+            if (allowedList.Count == 0)
+            {
+                return new PagedResult<NotificationDto>([], 0, pageIndex, pageSize);
+            }
+
+            query = query.Where(n => allowedList.Contains(n.NotificationType));
+        }
 
         if (isRead.HasValue)
         {
@@ -54,11 +71,30 @@ public class NotificationRepository(ApplicationDbContext context)
 
     public async Task<int> GetUnreadCountAsync(
         Guid userId,
+        IReadOnlyCollection<string>? allowedNotificationTypes = null,
         CancellationToken cancellationToken = default)
     {
-        return await DbSet
+        var query = DbSet
             .AsNoTracking()
-            .CountAsync(n => n.UserId == userId && !n.IsRead, cancellationToken);
+            .Where(n => n.UserId == userId && !n.IsRead);
+
+        if (allowedNotificationTypes is not null)
+        {
+            var allowedList = allowedNotificationTypes
+                .Where(t => !string.IsNullOrWhiteSpace(t))
+                .Select(t => t.Trim().ToUpperInvariant())
+                .Distinct()
+                .ToList();
+
+            if (allowedList.Count == 0)
+            {
+                return 0;
+            }
+
+            query = query.Where(n => allowedList.Contains(n.NotificationType));
+        }
+
+        return await query.CountAsync(cancellationToken);
     }
 
     public async Task<int> MarkAllAsReadAsync(

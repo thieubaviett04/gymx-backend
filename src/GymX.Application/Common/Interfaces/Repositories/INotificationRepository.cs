@@ -12,10 +12,12 @@ public interface INotificationRepository : IGenericRepository<Notification>
         string? notificationType,
         int pageIndex,
         int pageSize,
+        IReadOnlyCollection<string>? allowedNotificationTypes = null,
         CancellationToken cancellationToken = default);
 
     Task<int> GetUnreadCountAsync(
         Guid userId,
+        IReadOnlyCollection<string>? allowedNotificationTypes = null,
         CancellationToken cancellationToken = default);
 
     Task<int> MarkAllAsReadAsync(
