@@ -35,7 +35,6 @@ namespace GymX.Infrastructure.Persistence
         public DbSet<Role> Roles => Set<Role>();
         public DbSet<UserRole> UserRoles => Set<UserRole>();
         public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
-        public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
         public DbSet<FaceData> FaceData => Set<FaceData>();
 
         public DbSet<Member> Members => Set<Member>();
@@ -58,15 +57,12 @@ namespace GymX.Infrastructure.Persistence
         public DbSet<Specialization> Specializations => Set<Specialization>();
         public DbSet<Trainer> Trainers => Set<Trainer>();
         public DbSet<TrainerDocument> TrainerDocuments => Set<TrainerDocument>();
-        public DbSet<TrainingService> TrainingServices => Set<TrainingService>();
 
         public DbSet<ShiftDefinition> ShiftDefinitions => Set<ShiftDefinition>();
         public DbSet<EmployeeWorkSchedule> EmployeeWorkSchedules => Set<EmployeeWorkSchedule>();
         public DbSet<EmployeeAttendanceRecord> EmployeeAttendanceRecords => Set<EmployeeAttendanceRecord>();
 
         public DbSet<TrainingSession> TrainingSessions => Set<TrainingSession>();
-        public DbSet<TrainingProgress> TrainingProgresses => Set<TrainingProgress>();
-        public DbSet<TrainerReview> TrainerReviews => Set<TrainerReview>();
 
         public DbSet<Invoice> Invoices => Set<Invoice>();
         public DbSet<Payment> Payments => Set<Payment>();

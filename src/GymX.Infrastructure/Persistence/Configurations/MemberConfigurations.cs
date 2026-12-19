@@ -285,3 +285,13 @@ public class MemberViolationConfiguration : IEntityTypeConfiguration<MemberViola
         builder.HasIndex(v => v.OccurredAt);
     }
 }
+
+public class MemberPackageTrainerConfiguration : IEntityTypeConfiguration<MemberPackageTrainer>
+{
+    public void Configure(EntityTypeBuilder<MemberPackageTrainer> builder)
+    {
+        builder.ToTable("member_package_trainers");
+        builder.HasKey(mpt => mpt.Id);
+        builder.HasIndex(mpt => new { mpt.MemberPackageId, mpt.TrainerId }).IsUnique();
+    }
+}

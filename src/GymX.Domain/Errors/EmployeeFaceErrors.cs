@@ -55,4 +55,12 @@ public static class EmployeeFaceErrors
     public static readonly Error FaceQualityLow = Error.Validation(
         "FaceRecognition.FaceQualityLow",
         "Chất lượng ảnh không đạt tiêu chuẩn.");
+
+    public static readonly Error DuplicateCheckUnavailable = Error.Failure(
+        "FaceRecognition.DuplicateCheckUnavailable",
+        "Không thể kiểm tra trùng lặp khuôn mặt lúc này. Vui lòng thử lại sau giây lát.");
+
+    public static readonly Error ExpiredLegacyFaceData = Error.Validation(
+        "FaceRecognition.ExpiredLegacyFaceData",
+        "Dữ liệu khuôn mặt cũ đã hết hạn và chưa có ảnh dự phòng.");
 }

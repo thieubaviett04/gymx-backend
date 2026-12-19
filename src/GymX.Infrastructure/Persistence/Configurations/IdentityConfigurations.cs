@@ -73,15 +73,6 @@ namespace GymX.Infrastructure.Persistence.Configurations
         }
     }
 
-    public class PasswordResetTokenConfiguration : IEntityTypeConfiguration<PasswordResetToken>
-    {
-        public void Configure(EntityTypeBuilder<PasswordResetToken> builder)
-        {
-            builder.ToTable("password_reset_tokens");
-            builder.Property(prt => prt.TokenHash).IsRequired().HasMaxLength(255);
-            builder.HasOne(prt => prt.User).WithMany(u => u.PasswordResetTokens).HasForeignKey(prt => prt.UserId);
-        }
-    }
     public class FaceDataConfiguration : IEntityTypeConfiguration<FaceData>
     {
         public void Configure(EntityTypeBuilder<FaceData> builder)

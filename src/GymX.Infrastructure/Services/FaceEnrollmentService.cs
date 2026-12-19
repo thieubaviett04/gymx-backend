@@ -3,6 +3,8 @@ using GymX.Application.Common.Interfaces.Repositories;
 using GymX.Domain.Common.Models;
 using GymX.Domain.Constants.Identity;
 using GymX.Domain.Entities.Identity;
+using GymX.Domain.Errors;
+using Microsoft.Extensions.Logging;
 
 namespace GymX.Infrastructure.Services;
 
@@ -12,7 +14,7 @@ public sealed class FaceEnrollmentService(
     IEmployeeRepository employeeRepository,
     IMemberRepository memberRepository,
     IUserRepository userRepository,
-    IUnitOfWork unitOfWork) : IFaceEnrollmentService
+    ILogger<FaceEnrollmentService> logger) : IFaceEnrollmentService
 {
     public string EncodeFaceTemplate(byte[] imageBytes) =>
         $"{FaceRecognitionDefaults.ImageTemplatePrefix}{Convert.ToBase64String(imageBytes)}";
@@ -22,48 +24,52 @@ public sealed class FaceEnrollmentService(
         FaceData targetFaceData,
         CancellationToken cancellationToken = default)
     {
-        Result<double>? compareResult = null;
-        if (!string.IsNullOrWhiteSpace(targetFaceData.ExternalFaceId))
+        var hasStoredPhoto = TryDecodeFaceTemplate(targetFaceData.FaceTemplate, out var storedBytes);
+        var hasExternalToken = !string.IsNullOrWhiteSpace(targetFaceData.ExternalFaceId);
+        var tokenFresh = hasExternalToken && IsTokenLikelyFresh(targetFaceData);
+
+        if (tokenFresh)
         {
-            compareResult = await faceRecognitionService.CompareFacesAsync(
+            var tokenCompare = await faceRecognitionService.CompareFacesAsync(
                 probeFaceToken,
-                targetFaceData.ExternalFaceId,
+                targetFaceData.ExternalFaceId!,
                 cancellationToken);
 
-            if (compareResult.IsSuccess || compareResult.Error.Code != "FaceRecognition.InvalidFaceToken")
-                return compareResult;
+            if (tokenCompare.IsSuccess || tokenCompare.Error.Code != "FaceRecognition.InvalidFaceToken")
+            {
+                return tokenCompare;
+            }
         }
 
-        if (!TryDecodeFaceTemplate(targetFaceData.FaceTemplate, out var storedBytes))
+        if (hasStoredPhoto)
         {
-            return compareResult ?? Result.Failure<double>(
-                Error.Validation("FaceRecognition.InvalidFaceToken", "Face token đã hết hạn và chưa có ảnh dự phòng."));
-        }
-
-        var refreshDetect = await faceRecognitionService.DetectFaceAsync(
-            storedBytes,
-            cancellationToken,
-            skipQualityChecks: true);
-
-        if (refreshDetect.IsSuccess)
-        {
-            var freshToken = refreshDetect.Value;
-            targetFaceData.RefreshExternalFaceToken(freshToken);
-            faceDataRepository.Update(targetFaceData);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-
-            await faceRecognitionService.AddFaceToFaceSetAsync(freshToken, cancellationToken);
-
-            return await faceRecognitionService.CompareFacesAsync(
+            return await faceRecognitionService.CompareFaceWithImageAsync(
                 probeFaceToken,
-                freshToken,
+                storedBytes,
                 cancellationToken);
         }
 
-        return await faceRecognitionService.CompareFaceWithImageAsync(
-            probeFaceToken,
-            storedBytes,
-            cancellationToken);
+        if (hasExternalToken && !tokenFresh)
+        {
+            var legacyCompare = await faceRecognitionService.CompareFacesAsync(
+                probeFaceToken,
+                targetFaceData.ExternalFaceId!,
+                cancellationToken);
+
+            if (legacyCompare.IsSuccess)
+            {
+                return legacyCompare;
+            }
+
+            if (legacyCompare.Error.Code == "FaceRecognition.InvalidFaceToken")
+            {
+                return Result.Failure<double>(EmployeeFaceErrors.ExpiredLegacyFaceData);
+            }
+
+            return legacyCompare;
+        }
+
+        return Result.Failure<double>(EmployeeFaceErrors.ExpiredLegacyFaceData);
     }
 
     public async Task<Result> EnsureNoDuplicateFaceAsync(
@@ -115,19 +121,53 @@ public sealed class FaceEnrollmentService(
             }
 
             var compareResult = await CompareWithAutoRefreshAsync(newFaceToken, otherFace, cancellationToken);
-            if (compareResult.IsSuccess && compareResult.Value >= FaceRecognitionDefaults.DuplicateConfidenceThreshold)
+            if (compareResult.IsSuccess)
             {
-                var ownerInfo = await ResolveConflictOwnerInfoAsync(otherFace.UserId, cancellationToken);
-                if (ownerInfo is not null)
+                if (compareResult.Value >= FaceRecognitionDefaults.DuplicateConfidenceThreshold)
                 {
-                    return Result.Failure(Error.Conflict(
-                        "FaceRecognition.FaceAlreadyEnrolledToAnother",
-                        $"Khuôn mặt đã đăng ký cho {ownerInfo}."));
+                    var ownerInfo = await ResolveConflictOwnerInfoAsync(otherFace.UserId, cancellationToken);
+                    if (ownerInfo is not null)
+                    {
+                        return Result.Failure(Error.Conflict(
+                            "FaceRecognition.FaceAlreadyEnrolledToAnother",
+                            $"Khuôn mặt đã đăng ký cho {ownerInfo}."));
+                    }
                 }
+
+                continue;
             }
+
+            if (compareResult.Error.Code == EmployeeFaceErrors.ExpiredLegacyFaceData.Code)
+            {
+                logger.LogWarning(
+                    "Bỏ qua dữ liệu FaceID cũ hết hạn không có ảnh gốc của UserId {UserId} khi kiểm tra trùng lặp.",
+                    otherFace.UserId);
+                continue;
+            }
+
+            logger.LogWarning(
+                "Kiểm tra trùng lặp khuôn mặt thất bại khi đối chiếu với UserId {UserId}: {ErrorCode} - {ErrorDesc}",
+                otherFace.UserId,
+                compareResult.Error.Code,
+                compareResult.Error.Description);
+
+            return Result.Failure(EmployeeFaceErrors.DuplicateCheckUnavailable);
         }
 
         return Result.Success();
+    }
+
+    private static bool IsTokenLikelyFresh(FaceData faceData)
+    {
+        var anchorUtc = faceData.EnrolledAt != default
+            ? faceData.EnrolledAt
+            : (faceData.LastModifiedDate ?? faceData.CreatedDate);
+
+        var normalizedAnchor = anchorUtc.Kind == DateTimeKind.Unspecified
+            ? DateTime.SpecifyKind(anchorUtc, DateTimeKind.Utc)
+            : anchorUtc.ToUniversalTime();
+
+        return DateTime.UtcNow - normalizedAnchor < TimeSpan.FromHours(FaceRecognitionDefaults.TokenFreshnessHours);
     }
 
     private async Task<string?> ResolveConflictOwnerInfoAsync(Guid userId, CancellationToken cancellationToken)

@@ -18,8 +18,10 @@ public class FaceRecognitionService(
     private static readonly SemaphoreSlim RateLimitGate = new(1, 1);
     private static DateTime _lastRequestCompletedUtc = DateTime.MinValue;
     private static DateTime _faceSetEmptyUntilUtc = DateTime.MinValue;
+    private static DateTime _faceSetUnavailableUntilUtc = DateTime.MinValue;
     private static readonly TimeSpan MinRequestGap = TimeSpan.FromMilliseconds(350);
     private static readonly TimeSpan EmptyFaceSetCacheDuration = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan FaceSetUnavailableCooldown = TimeSpan.FromMinutes(10);
 
     private async Task<HttpResponseMessage> SendRateLimitedPostAsync(
         string url,
@@ -69,7 +71,9 @@ public class FaceRecognitionService(
         int maxResults = 5,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(_options.FaceSetToken) || DateTime.UtcNow < _faceSetEmptyUntilUtc)
+        if (string.IsNullOrWhiteSpace(_options.FaceSetToken)
+            || DateTime.UtcNow < _faceSetEmptyUntilUtc
+            || DateTime.UtcNow < _faceSetUnavailableUntilUtc)
         {
             return Result.Success<IReadOnlyList<FaceSearchMatch>>(Array.Empty<FaceSearchMatch>());
         }
@@ -134,14 +138,14 @@ public class FaceRecognitionService(
 
     public async Task<Result> AddFaceToFaceSetAsync(string faceToken, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(_options.FaceSetToken))
+        if (string.IsNullOrWhiteSpace(_options.FaceSetToken) || DateTime.UtcNow < _faceSetUnavailableUntilUtc)
         {
             return Result.Success();
         }
 
         var addFaceUrl = $"{_options.BaseUrl}/facepp/v3/faceset/addface";
 
-        for (int retry = 0; retry < 4; retry++)
+        for (int retry = 0; retry < 3; retry++)
         {
             var addResponse = await SendRateLimitedPostAsync(
                 addFaceUrl,
@@ -167,13 +171,16 @@ public class FaceRecognitionService(
                 if (faceAdded > 0)
                 {
                     _faceSetEmptyUntilUtc = DateTime.MinValue;
+                    _faceSetUnavailableUntilUtc = DateTime.MinValue;
                     return Result.Success();
                 }
 
-                if (addResponseBody.Contains("INTERNAL_ERROR", StringComparison.OrdinalIgnoreCase) && retry < 2)
+                if (addResponseBody.Contains("INTERNAL_ERROR", StringComparison.OrdinalIgnoreCase))
                 {
-                    await Task.Delay(600 * (retry + 1), cancellationToken);
-                    continue;
+                    _faceSetUnavailableUntilUtc = DateTime.UtcNow.Add(FaceSetUnavailableCooldown);
+                    logger.LogWarning("Face++ AddFace trả INTERNAL_ERROR (face_added=0), tạm bỏ qua FaceSet trong {Minutes} phút: {Response}",
+                        FaceSetUnavailableCooldown.TotalMinutes, addResponseBody);
+                    return Result.Success();
                 }
 
                 logger.LogWarning("Face++ AddFace không thể thêm token {FaceToken} vào FaceSet (face_added=0): {Response}", faceToken, addResponseBody);
@@ -345,7 +352,7 @@ public class FaceRecognitionService(
     {
         var compareUrl = $"{_options.BaseUrl}/facepp/v3/compare";
 
-        for (int retry = 0; retry < 4; retry++)
+        for (int retry = 0; retry < 5; retry++)
         {
             var response = await SendRateLimitedPostAsync(
                 compareUrl,
