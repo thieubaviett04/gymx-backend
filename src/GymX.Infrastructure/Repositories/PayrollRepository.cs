@@ -470,7 +470,6 @@ public class PayrollRepository(ApplicationDbContext context)
                                   EmployeeId = ps.EmployeeId,
                                   EmployeeCode = emp.EmployeeCode,
                                   EmployeeName = user.FullName,
-                                  EmployeeAvatarUrl = user.AvatarUrl,
                                   Position = emp.Position,
                                   BaseSalary = ps.BaseSalary,
                                   WorkedShifts = ps.WorkedShifts,
@@ -562,7 +561,6 @@ public class PayrollRepository(ApplicationDbContext context)
                 EmployeeId = item.Payslip.EmployeeId,
                 EmployeeCode = item.Employee.EmployeeCode,
                 EmployeeName = item.User.FullName,
-                EmployeeAvatarUrl = item.User.AvatarUrl,
                 Position = item.Employee.Position,
                 BaseSalary = item.Payslip.BaseSalary,
                 WorkedShifts = item.Payslip.WorkedShifts,
@@ -600,7 +598,6 @@ public class PayrollRepository(ApplicationDbContext context)
                                EmployeeId = ps.EmployeeId,
                                EmployeeCode = emp.EmployeeCode,
                                EmployeeName = user.FullName,
-                               EmployeeAvatarUrl = user.AvatarUrl,
                                Position = emp.Position,
                                BaseSalary = ps.BaseSalary,
                                WorkedShifts = ps.WorkedShifts,
@@ -647,7 +644,6 @@ public class PayrollRepository(ApplicationDbContext context)
                                   EmployeeId = ps.EmployeeId,
                                   EmployeeCode = employee.EmployeeCode,
                                   EmployeeName = user.FullName,
-                                  EmployeeAvatarUrl = user.AvatarUrl,
                                   Position = employee.Position,
                                   BaseSalary = ps.BaseSalary,
                                   WorkedShifts = ps.WorkedShifts,
@@ -978,8 +974,7 @@ public class PayrollRepository(ApplicationDbContext context)
                                select new
                                {
                                    Employee = emp,
-                                   UserName = usr.FullName,
-                                   AvatarUrl = usr.AvatarUrl
+                                   UserName = usr.FullName
                                }).ToListAsync(cancellationToken);
 
         if (employees.Count == 0)
@@ -1093,7 +1088,6 @@ public class PayrollRepository(ApplicationDbContext context)
                 EmployeeId = emp.Id,
                 EmployeeCode = emp.EmployeeCode,
                 EmployeeName = entry.UserName,
-                EmployeeAvatarUrl = entry.AvatarUrl,
                 Position = emp.Position,
                 BaseSalary = calculatedBaseSalary,
                 WorkedShifts = workedShifts,

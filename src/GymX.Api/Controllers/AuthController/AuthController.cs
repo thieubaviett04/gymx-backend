@@ -1,12 +1,9 @@
 using System.Security.Claims;
 using GymX.Application.Modules.Auth.Commands.ForgotPassword;
-using GymX.Application.Modules.Auth.Commands.GoogleLogin;
 using GymX.Application.Modules.Auth.Commands.Login;
 using GymX.Application.Modules.Auth.Commands.Logout;
 using GymX.Application.Modules.Auth.Commands.RefreshTokens;
-using GymX.Application.Modules.Auth.Commands.Register;
 using GymX.Application.Modules.Auth.Commands.ResetPassword;
-using GymX.Application.Modules.Auth.Commands.VerifyEmail;
 using GymX.Application.Modules.Auth.Commands.VerifyOTP;
 using GymX.Application.Modules.Auth.DTOs.Request;
 using GymX.Application.Modules.Auth.Queries.GetAuthSession;
@@ -22,53 +19,6 @@ namespace GymX.Api.Controllers.AuthController;
 [Route("api/v1/auth")]
 public class AuthController(ISender sender) : ControllerBase
 {
-    [HttpPost("google-login")]
-    public async Task<IActionResult> GoogleLogin([FromBody] GoogleLoginRequest request, CancellationToken cancellationToken)
-    {
-        var result = await sender.Send(GoogleLoginCommand.FromRequest(request), cancellationToken);
-
-        if (result.IsSuccess) return Ok(new { success = true, data = result.Value });
-
-        return result.Error.Code switch
-        {
-            "Auth.GoogleLogin" => Unauthorized(new { error = result.Error }),
-            "Auth.EmailExists" => Conflict(new { error = result.Error }),
-            _ => BadRequest(new { error = result.Error })
-        };
-    }
-
-    [HttpPost("register")]
-    public async Task<IActionResult> Register([FromBody] RegisterRequest request, CancellationToken cancellationToken)
-    {
-        var result = await sender.Send(RegisterCommand.FromRequest(request), cancellationToken);
-
-        if (result.IsSuccess)
-            return Ok(result.Value);
-
-        return result.Error.Code switch
-        {
-            "Auth.EmailExists" => Conflict(new { error = result.Error }),
-            "Auth.PhoneExists" => Conflict(new { error = result.Error }),
-            _ => BadRequest(new { error = result.Error })
-        };
-    }
-
-    [HttpPost("verify-email")]
-    public async Task<IActionResult> VerifyEmail([FromBody] VerifyEmailRequest request, CancellationToken cancellationToken)
-    {
-        var result = await sender.Send(VerifyEmailCommand.FromRequest(request), cancellationToken);
-        if (result.IsSuccess) return Ok(new { success = true, data = result.Value });
-
-        return result.Error.Code switch
-        {
-            "Auth.InvalidOtp" => BadRequest(new { error = result.Error }),
-            "Auth.EmailExists" => Conflict(new { error = result.Error }),
-            "Auth.PhoneExists" => Conflict(new { error = result.Error }),
-            "Auth.RoleNotFound" => NotFound(new { error = result.Error }),
-            _ => BadRequest(new { error = result.Error })
-        };
-    }
-
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody] LoginRequest request, CancellationToken cancellationToken)
     {

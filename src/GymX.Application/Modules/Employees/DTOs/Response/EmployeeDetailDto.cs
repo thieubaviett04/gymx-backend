@@ -16,7 +16,6 @@ public class EmployeeDetailDto
     public string? Address { get; set; }
     public string? Province { get; set; }
     public string? Ward { get; set; }
-    public string? AvatarUrl { get; set; }
     public string Position { get; set; } = string.Empty;
     public decimal BaseSalaryRate { get; set; }
     public DateOnly HiredAt { get; set; }

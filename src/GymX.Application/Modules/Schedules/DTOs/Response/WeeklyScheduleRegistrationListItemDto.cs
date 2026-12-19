@@ -6,7 +6,6 @@ public class WeeklyScheduleRegistrationListItemDto
     public Guid EmployeeId { get; set; }
     public string EmployeeName { get; set; } = string.Empty;
     public string? EmployeeCode { get; set; }
-    public string? AvatarUrl { get; set; }
     public string Position { get; set; } = string.Empty;
     public string WeekStart { get; set; } = string.Empty;
     public string WeekEnd { get; set; } = string.Empty;

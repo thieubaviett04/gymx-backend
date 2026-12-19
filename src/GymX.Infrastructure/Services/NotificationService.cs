@@ -26,9 +26,27 @@ public class NotificationService(
         string notificationType,
         CancellationToken cancellationToken = default)
     {
+        var normalizedType = NormalizeNotificationType(notificationType);
         var cleanTitle = NotificationFormatter.NormalizeText(title);
         var cleanContent = EnsureSentencePunctuation(NotificationFormatter.CompactContent(content));
-        var notification = Notification.Create(userId, cleanTitle, cleanContent, notificationType);
+
+        var audiences = await userRepository.GetNotificationAudiencesByUserIdsAsync([userId], cancellationToken);
+        if (audiences.TryGetValue(userId, out var audience) &&
+            !NotificationRolePolicy.CanReceive(audience.Roles, audience.HasEmployeeProfile, normalizedType))
+        {
+            return new NotificationDto
+            {
+                Id = Guid.Empty,
+                UserId = userId,
+                Title = cleanTitle,
+                Content = cleanContent,
+                NotificationType = normalizedType,
+                IsRead = true,
+                CreatedDate = DateTime.UtcNow
+            };
+        }
+
+        var notification = Notification.Create(userId, cleanTitle, cleanContent, normalizedType);
 
         await notificationRepository.AddAsync(notification, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -52,9 +70,21 @@ public class NotificationService(
             return [];
         }
 
+        var normalizedType = NormalizeNotificationType(notificationType);
+        var audiences = await userRepository.GetNotificationAudiencesByUserIdsAsync(idList, cancellationToken);
+        var permittedIds = idList
+            .Where(uid => !audiences.TryGetValue(uid, out var audience) ||
+                          NotificationRolePolicy.CanReceive(audience.Roles, audience.HasEmployeeProfile, normalizedType))
+            .ToList();
+
+        if (permittedIds.Count == 0)
+        {
+            return [];
+        }
+
         var cleanTitle = NotificationFormatter.NormalizeText(title);
         var cleanContent = EnsureSentencePunctuation(NotificationFormatter.CompactContent(content));
-        var notifications = idList.Select(uid => Notification.Create(uid, cleanTitle, cleanContent, notificationType)).ToList();
+        var notifications = permittedIds.Select(uid => Notification.Create(uid, cleanTitle, cleanContent, normalizedType)).ToList();
 
         await notificationRepository.AddRangeAsync(notifications, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -80,6 +110,16 @@ public class NotificationService(
         return await SendBatchNotificationsAsync(userIds, title, content, notificationType, cancellationToken);
     }
 
+    public async Task<IReadOnlyList<NotificationDto>> SendToDeskReceptionistsAsync(
+        string title,
+        string content,
+        string notificationType,
+        CancellationToken cancellationToken = default)
+    {
+        var userIds = await userRepository.GetActiveDeskReceptionistUserIdsAsync(cancellationToken);
+        return await SendBatchNotificationsAsync(userIds, title, content, notificationType, cancellationToken);
+    }
+
     public Task<IReadOnlyList<NotificationDto>> SendToAdminsAsync(
         string title,
         string content,
@@ -88,6 +128,11 @@ public class NotificationService(
     {
         return SendToRoleAsync(RoleCode.Admin, title, content, notificationType, cancellationToken);
     }
+
+    private static string NormalizeNotificationType(string? notificationType)
+        => string.IsNullOrWhiteSpace(notificationType)
+            ? NotificationType.System
+            : notificationType.Trim().ToUpperInvariant();
 
     public async Task NotifyActivityAsync(
         string title,

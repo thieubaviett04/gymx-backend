@@ -26,6 +26,12 @@ public interface INotificationService
         string notificationType,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<NotificationDto>> SendToDeskReceptionistsAsync(
+        string title,
+        string content,
+        string notificationType,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<NotificationDto>> SendToAdminsAsync(
         string title,
         string content,

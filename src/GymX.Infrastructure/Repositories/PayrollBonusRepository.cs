@@ -165,7 +165,6 @@ public class PayrollBonusRepository(ApplicationDbContext context)
                 EmployeeId = x.Employee.Id,
                 EmployeeCode = x.Employee.EmployeeCode,
                 EmployeeName = x.User.FullName,
-                AvatarUrl = x.User.AvatarUrl,
                 Position = x.Employee.Position,
                 Month = x.Bonus.Month,
                 Year = x.Bonus.Year,
@@ -320,7 +319,6 @@ public class PayrollBonusRepository(ApplicationDbContext context)
             EmployeeId = bonus.EmployeeId,
             EmployeeCode = emp?.EmployeeCode ?? string.Empty,
             EmployeeName = user?.FullName ?? string.Empty,
-            AvatarUrl = user?.AvatarUrl,
             Position = emp?.Position ?? string.Empty,
             Month = bonus.Month,
             Year = bonus.Year,
@@ -377,8 +375,7 @@ public class PayrollBonusRepository(ApplicationDbContext context)
                         emp.Id,
                         emp.EmployeeCode,
                         emp.Position,
-                        user.FullName,
-                        user.AvatarUrl
+                        user.FullName
                     };
 
         if (!string.IsNullOrWhiteSpace(search))
@@ -444,7 +441,6 @@ public class PayrollBonusRepository(ApplicationDbContext context)
                 EmployeeId = x.Id,
                 EmployeeCode = x.EmployeeCode,
                 FullName = x.FullName,
-                AvatarUrl = x.AvatarUrl,
                 Position = x.Position,
                 MonthlyPerformance = perf
             };

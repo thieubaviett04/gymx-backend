@@ -150,8 +150,7 @@ public class ViolationRepository(ApplicationDbContext context)
                 item.Violation.OccurredAt,
                 item.Violation.Status,
                 item.Violation.EvidenceUrl,
-                item.Violation.CreatedDate,
-                item.User.AvatarUrl
+                item.Violation.CreatedDate
             ))
             .ToListAsync(cancellationToken);
 
@@ -203,8 +202,7 @@ public class ViolationRepository(ApplicationDbContext context)
             violationRecord.Violation.RecordedBy,
             violationRecord.RecordedByName,
             violationRecord.Violation.AttendanceRecordId,
-            violationRecord.Violation.CreatedDate,
-            violationRecord.User.AvatarUrl
+            violationRecord.Violation.CreatedDate
         );
     }
 

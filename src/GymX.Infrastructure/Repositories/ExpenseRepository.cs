@@ -120,7 +120,6 @@ public class ExpenseRepository(ApplicationDbContext context)
                 Description = item.Expense.Description,
                 Status = item.Expense.Status,
                 RecordedByName = item.RecordedUser.FullName,
-                RecordedByAvatarUrl = item.RecordedUser.AvatarUrl,
                 CreatedAt = item.Expense.CreatedDate
             })
             .ToListAsync(cancellationToken);
@@ -146,7 +145,6 @@ public class ExpenseRepository(ApplicationDbContext context)
                                 Status = expense.Status,
                                 RecordedById = expense.RecordedBy,
                                 RecordedByName = recordedUser.FullName,
-                                RecordedByAvatarUrl = recordedUser.AvatarUrl,
                                 CancelledById = expense.CancelledBy,
                                 CancelledByName = cancelledUser != null ? cancelledUser.FullName : null,
                                 CancelledAt = expense.CancelledAt,

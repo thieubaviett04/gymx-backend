@@ -22,7 +22,6 @@ public class EmployeeRepository(ApplicationDbContext context) : GenericRepositor
             .Where(e => e.UserId == userId && !e.IsDeleted)
             .Select(e => new EmployeeProfileDto
             {
-                EmployeeCode = e.EmployeeCode,
                 Position = e.Position,
                 HiredAt = e.HiredAt,
                 NationalId = e.NationalId,
@@ -151,7 +150,6 @@ public class EmployeeRepository(ApplicationDbContext context) : GenericRepositor
                 HiredAt = x.Employee.HiredAt,
                 EmploymentStatus = x.Employee.EmploymentStatus,
                 AccountStatus = x.User.Status,
-                AvatarUrl = x.User.AvatarUrl,
                 TrainerSpecialization = x.SpecializationName,
                 TrainerExperienceYears = x.Trainer != null ? (short?)x.Trainer.ExperienceYears : null,
                 TrainerPricePerSession = x.Trainer != null ? (decimal?)x.Trainer.PricePerSession : null,
@@ -188,7 +186,6 @@ public class EmployeeRepository(ApplicationDbContext context) : GenericRepositor
                 Address = u.Address,
                 Province = e.Province,
                 Ward = e.Ward,
-                AvatarUrl = u.AvatarUrl,
                 Position = e.Position,
                 BaseSalaryRate = e.BaseSalaryRate,
                 HiredAt = e.HiredAt,
@@ -337,7 +334,6 @@ public class EmployeeRepository(ApplicationDbContext context) : GenericRepositor
                 EmployeeName = x.u.FullName,
                 EmployeePhone = x.u.PhoneNumber,
                 EmployeeEmail = x.u.Email,
-                EmployeeAvatarUrl = x.u.AvatarUrl,
                 Position = x.emp.Position,
                 WorkDate = x.ws.WorkDate,
                 ShiftId = x.ws.ShiftId,

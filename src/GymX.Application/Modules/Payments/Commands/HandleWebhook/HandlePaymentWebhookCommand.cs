@@ -98,9 +98,15 @@ public class HandlePaymentWebhookCommandHandler(
         if (request.Success)
         {
             await paymentNotifier.NotifyPaymentSuccessAsync(request.OrderCode, notificationPayload, cancellationToken);
+            var paymentContent = $"Hệ thống đã xác nhận thanh toán chuyển khoản VietQR {NotificationFormatter.Currency(invoice.TotalAmount)} cho hóa đơn {invoice.InvoiceNumber} (Mã GD: {request.OrderCode}).";
             await notificationService.SendToAdminsAsync(
                 "Thanh toán VietQR thành công",
-                $"Hệ thống đã xác nhận thanh toán chuyển khoản VietQR {NotificationFormatter.Currency(invoice.TotalAmount)} cho hóa đơn {invoice.InvoiceNumber} (Mã GD: {request.OrderCode}).",
+                paymentContent,
+                NotificationType.Payment,
+                cancellationToken);
+            await notificationService.SendToDeskReceptionistsAsync(
+                "Thanh toán VietQR thành công",
+                paymentContent,
                 NotificationType.Payment,
                 cancellationToken);
         }

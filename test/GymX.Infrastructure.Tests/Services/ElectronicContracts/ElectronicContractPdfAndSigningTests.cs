@@ -486,6 +486,8 @@ public sealed class ElectronicContractPdfAndSigningTests : IDisposable
             Task.FromResult<IReadOnlyList<NotificationDto>>([]);
         public Task<IReadOnlyList<NotificationDto>> SendToRoleAsync(string roleCode, string title, string content, string notificationType, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<NotificationDto>>([]);
+        public Task<IReadOnlyList<NotificationDto>> SendToDeskReceptionistsAsync(string title, string content, string notificationType, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<NotificationDto>>([]);
         public Task<IReadOnlyList<NotificationDto>> SendToAdminsAsync(string title, string content, string notificationType, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<NotificationDto>>([]);
         public Task NotifyActivityAsync(string title, string actionDescription, string notificationType = NotificationType.System, IEnumerable<Guid>? additionalRecipientUserIds = null, CancellationToken cancellationToken = default) =>
