@@ -631,60 +631,6 @@ namespace GymX.Infrastructure.Migrations
                     b.ToTable("trainer_documents", (string)null);
                 });
 
-            modelBuilder.Entity("GymX.Domain.Entities.Employees.TrainingService", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("CreatedBy")
-                        .HasColumnType("text");
-
-                    b.Property<DateTime>("CreatedDate")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTime?>("DeletedDate")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Description")
-                        .HasColumnType("text");
-
-                    b.Property<int>("DurationMinutes")
-                        .HasColumnType("integer");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("LastModifiedBy")
-                        .HasColumnType("text");
-
-                    b.Property<DateTime?>("LastModifiedDate")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
-
-                    b.Property<decimal>("Price")
-                        .HasColumnType("numeric(12,2)");
-
-                    b.Property<Guid>("SpecializationId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("SpecializationId", "Name")
-                        .IsUnique();
-
-                    b.ToTable("training_services", (string)null);
-                });
-
             modelBuilder.Entity("GymX.Domain.Entities.Finance.Expense", b =>
                 {
                     b.Property<Guid>("Id")
@@ -960,36 +906,6 @@ namespace GymX.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("face_data", (string)null);
-                });
-
-            modelBuilder.Entity("GymX.Domain.Entities.Identity.PasswordResetToken", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTime>("ExpiresAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("TokenHash")
-                        .IsRequired()
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)");
-
-                    b.Property<DateTime?>("UsedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("UserId");
-
-                    b.ToTable("password_reset_tokens", (string)null);
                 });
 
             modelBuilder.Entity("GymX.Domain.Entities.Identity.RefreshToken", b =>
@@ -2172,7 +2088,10 @@ namespace GymX.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("MemberPackageTrainers");
+                    b.HasIndex("MemberPackageId", "TrainerId")
+                        .IsUnique();
+
+                    b.ToTable("member_package_trainers", (string)null);
                 });
 
             modelBuilder.Entity("GymX.Domain.Entities.Members.MemberPackageTransferHistory", b =>
@@ -3232,99 +3151,6 @@ namespace GymX.Infrastructure.Migrations
                     b.ToTable("violations", (string)null);
                 });
 
-            modelBuilder.Entity("GymX.Domain.Entities.Training.TrainerReview", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Comment")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<string>("CreatedBy")
-                        .HasColumnType("text");
-
-                    b.Property<DateTime>("CreatedDate")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("LastModifiedBy")
-                        .HasColumnType("text");
-
-                    b.Property<DateTime?>("LastModifiedDate")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("MemberId")
-                        .HasColumnType("uuid");
-
-                    b.Property<short>("Rating")
-                        .HasColumnType("smallint");
-
-                    b.Property<Guid>("TrainerId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("TrainingSessionId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("TrainingSessionId")
-                        .IsUnique();
-
-                    b.ToTable("trainer_reviews", (string)null);
-                });
-
-            modelBuilder.Entity("GymX.Domain.Entities.Training.TrainingProgress", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("AdjustmentPlan")
-                        .HasColumnType("text");
-
-                    b.Property<decimal?>("BodyFatPercentage")
-                        .HasColumnType("numeric(5,2)");
-
-                    b.Property<string>("CreatedBy")
-                        .HasColumnType("text");
-
-                    b.Property<DateTime>("CreatedDate")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("LastModifiedBy")
-                        .HasColumnType("text");
-
-                    b.Property<DateTime?>("LastModifiedDate")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("MemberId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateOnly>("RecordDate")
-                        .HasColumnType("date");
-
-                    b.Property<string>("ResultNotes")
-                        .HasColumnType("text");
-
-                    b.Property<Guid>("TrainerId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("TrainingSessionId")
-                        .HasColumnType("uuid");
-
-                    b.Property<decimal?>("Weight")
-                        .HasColumnType("numeric(5,2)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("MemberId");
-
-                    b.HasIndex("TrainerId");
-
-                    b.ToTable("training_progress", (string)null);
-                });
-
             modelBuilder.Entity("GymX.Domain.Entities.Training.TrainingSession", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3448,17 +3274,6 @@ namespace GymX.Infrastructure.Migrations
                         .HasForeignKey("GymX.Domain.Entities.Identity.FaceData", "UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
-                });
-
-            modelBuilder.Entity("GymX.Domain.Entities.Identity.PasswordResetToken", b =>
-                {
-                    b.HasOne("GymX.Domain.Entities.Identity.User", "User")
-                        .WithMany("PasswordResetTokens")
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("GymX.Domain.Entities.Identity.RefreshToken", b =>
@@ -3622,8 +3437,6 @@ namespace GymX.Infrastructure.Migrations
 
             modelBuilder.Entity("GymX.Domain.Entities.Identity.User", b =>
                 {
-                    b.Navigation("PasswordResetTokens");
-
                     b.Navigation("RefreshTokens");
 
                     b.Navigation("UserRoles");

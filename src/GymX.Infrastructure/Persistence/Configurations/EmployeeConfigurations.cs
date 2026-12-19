@@ -82,17 +82,3 @@ public class TrainerDocumentConfiguration : IEntityTypeConfiguration<TrainerDocu
         builder.Property(d => d.VerificationStatus).IsRequired().HasMaxLength(20);
     }
 }
-
-public class TrainingServiceConfiguration : IEntityTypeConfiguration<TrainingService>
-{
-    public void Configure(EntityTypeBuilder<TrainingService> builder)
-    {
-        builder.ToTable("training_services");
-
-        builder.HasIndex(s => new { s.SpecializationId, s.Name }).IsUnique();
-
-        builder.Property(s => s.Name).IsRequired().HasMaxLength(150);
-        builder.Property(s => s.Status).IsRequired().HasMaxLength(20);
-        builder.Property(s => s.Price).HasColumnType("numeric(12,2)");
-    }
-}

@@ -29,7 +29,6 @@ namespace GymX.Domain.Entities.Identity
         // Navigations: 1 User có nhiều role, nhiều token
         public ICollection<UserRole> UserRoles { get; private set; } = [];
         public ICollection<RefreshToken> RefreshTokens { get; private set; } = [];
-        public ICollection<PasswordResetToken> PasswordResetTokens { get; private set; } = [];
         protected User() { }
 
         // Tạo user đăng ký bằng Email (hoặc hội viên tạo nhanh không cần Email) — status mặc định là PENDING_VERIFICATION
