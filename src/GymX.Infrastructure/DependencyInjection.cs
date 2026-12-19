@@ -99,7 +99,6 @@ namespace GymX.Infrastructure
             services.AddScoped<IContractResendCooldownStore, ElectronicContractResendCooldown>();
             services.AddScoped<IContractNotificationDispatcher, ElectronicContractNotificationDispatcher>();
             services.AddScoped<INotificationService, NotificationService>();
-            services.AddScoped<IGoogleAuthService, GoogleAuthService>();    
             services.AddScoped<IJwtService, JwtService>();
             services.AddScoped<IPasswordHasher, PasswordHasher>();
             services.AddScoped<IEmailService, EmailService>();
