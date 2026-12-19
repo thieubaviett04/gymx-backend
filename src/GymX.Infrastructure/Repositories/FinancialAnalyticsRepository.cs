@@ -345,6 +345,7 @@ public class FinancialAnalyticsRepository(ApplicationDbContext context) : IFinan
                 i.Id,
                 i.InvoiceNumber,
                 i.CustomerName,
+                i.CustomerPhone,
                 i.MemberId,
                 i.Description,
                 i.ReferenceType,
@@ -354,29 +355,52 @@ public class FinancialAnalyticsRepository(ApplicationDbContext context) : IFinan
             })
             .ToListAsync(cancellationToken);
 
-        var missingMemberIds = latestInvoices
-            .Where(i => string.IsNullOrWhiteSpace(i.CustomerName) && i.MemberId.HasValue)
+        var invoiceIds = latestInvoices.Select(i => i.Id).ToList();
+
+        var paymentMethodByInvoiceId = invoiceIds.Count > 0
+            ? (await context.Payments
+                    .AsNoTracking()
+                    .Where(p => invoiceIds.Contains(p.InvoiceId))
+                    .OrderByDescending(p => p.PaidAt ?? p.CreatedDate)
+                    .Select(p => new { p.InvoiceId, p.Method })
+                    .ToListAsync(cancellationToken))
+                .GroupBy(p => p.InvoiceId)
+                .ToDictionary(g => g.Key, g => g.First().Method)
+            : new Dictionary<Guid, string>();
+
+        var memberIdsNeeded = latestInvoices
+            .Where(i => i.MemberId.HasValue && (string.IsNullOrWhiteSpace(i.CustomerName) || string.IsNullOrWhiteSpace(i.CustomerPhone)))
             .Select(i => i.MemberId!.Value)
             .Distinct()
             .ToList();
 
-        var memberNames = missingMemberIds.Count > 0
+        var memberProfiles = memberIdsNeeded.Count > 0
             ? await (
                     from m in context.Members.AsNoTracking()
                     join u in context.Users.AsNoTracking() on m.UserId equals u.Id
-                    where missingMemberIds.Contains(m.Id)
-                    select new { m.Id, u.FullName }
+                    where memberIdsNeeded.Contains(m.Id)
+                    select new { m.Id, FullName = (string?)u.FullName, PhoneNumber = (string?)u.PhoneNumber }
                 )
-                .ToDictionaryAsync(x => x.Id, x => x.FullName ?? "Hội viên", cancellationToken)
-            : new Dictionary<Guid, string>();
+                .ToDictionaryAsync(x => x.Id, x => (FullName: x.FullName, PhoneNumber: x.PhoneNumber), cancellationToken)
+            : new Dictionary<Guid, (string? FullName, string? PhoneNumber)>();
 
         return latestInvoices.Select(inv =>
         {
+            memberProfiles.TryGetValue(inv.MemberId ?? Guid.Empty, out var memberInfo);
+
             var customerName = !string.IsNullOrWhiteSpace(inv.CustomerName)
                 ? inv.CustomerName.Trim()
-                : inv.MemberId.HasValue && memberNames.TryGetValue(inv.MemberId.Value, out var mName)
-                    ? mName
+                : !string.IsNullOrWhiteSpace(memberInfo.FullName)
+                    ? memberInfo.FullName.Trim()
                     : "Khách vãng lai";
+
+            var customerPhone = !string.IsNullOrWhiteSpace(inv.CustomerPhone)
+                ? inv.CustomerPhone.Trim()
+                : !string.IsNullOrWhiteSpace(memberInfo.PhoneNumber)
+                    ? memberInfo.PhoneNumber.Trim()
+                    : null;
+
+            paymentMethodByInvoiceId.TryGetValue(inv.Id, out var paymentMethod);
 
             var vnTime = ToVnDateTime(inv.EffectiveAt);
             var (statusKey, statusText) = inv.Status switch
@@ -390,11 +414,13 @@ public class FinancialAnalyticsRepository(ApplicationDbContext context) : IFinan
             {
                 Id = inv.Id.ToString(),
                 CustomerName = customerName,
+                CustomerPhone = customerPhone,
                 Code = inv.InvoiceNumber,
                 PackageName = !string.IsNullOrWhiteSpace(inv.Description)
                     ? inv.Description.Trim()
                     : MapReferenceTypeLabel(inv.ReferenceType),
-                Time = vnTime.ToString("dd/MM HH:mm"),
+                PaymentMethod = paymentMethod,
+                Time = vnTime.ToString("dd/MM/yyyy HH:mm"),
                 Amount = inv.TotalAmount,
                 Status = statusKey,
                 StatusText = statusText
@@ -464,6 +490,35 @@ public class FinancialAnalyticsRepository(ApplicationDbContext context) : IFinan
         var nowVn = DateTime.UtcNow.AddHours(7);
         var todayVn = DateOnly.FromDateTime(nowVn);
 
+        if (fromDate.HasValue || toDate.HasValue)
+        {
+            var start = fromDate ?? toDate ?? todayVn.AddDays(-30);
+            var end = toDate ?? fromDate ?? todayVn;
+            if (start > end)
+            {
+                (start, end) = (end, start);
+            }
+
+            if (start.Day == 1 && end == start.AddMonths(1).AddDays(-1))
+            {
+                var priorStart = start.AddMonths(-1);
+                var priorEnd = start.AddDays(-1);
+                return (start, end, priorStart, priorEnd);
+            }
+
+            if (start.Month == 1 && start.Day == 1 && end.Month == 12 && end.Day == 31 && start.Year == end.Year)
+            {
+                var priorStart = new DateOnly(start.Year - 1, 1, 1);
+                var priorEnd = new DateOnly(start.Year - 1, 12, 31);
+                return (start, end, priorStart, priorEnd);
+            }
+
+            var duration = end.DayNumber - start.DayNumber + 1;
+            var customPriorEnd = start.AddDays(-1);
+            var customPriorStart = customPriorEnd.AddDays(-duration + 1);
+            return (start, end, customPriorStart, customPriorEnd);
+        }
+
         switch (period.ToLowerInvariant())
         {
             case "today":
@@ -497,13 +552,8 @@ public class FinancialAnalyticsRepository(ApplicationDbContext context) : IFinan
             case "custom":
             default:
             {
-                var start = fromDate ?? todayVn.AddDays(-30);
-                var end = toDate ?? todayVn;
-                if (start > end)
-                {
-                    (start, end) = (end, start);
-                }
-
+                var start = todayVn.AddDays(-30);
+                var end = todayVn;
                 var duration = end.DayNumber - start.DayNumber + 1;
                 var priorEnd = start.AddDays(-1);
                 var priorStart = priorEnd.AddDays(-duration + 1);

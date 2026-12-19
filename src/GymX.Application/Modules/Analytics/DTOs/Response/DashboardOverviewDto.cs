@@ -42,8 +42,10 @@ public sealed class DashboardRecentTransactionDto
 {
     public string Id { get; init; } = string.Empty;
     public string CustomerName { get; init; } = string.Empty;
+    public string? CustomerPhone { get; init; }
     public string Code { get; init; } = string.Empty;
     public string PackageName { get; init; } = string.Empty;
+    public string? PaymentMethod { get; init; }
     public string Time { get; init; } = string.Empty;
     public decimal Amount { get; init; }
     public string Status { get; init; } = "completed";
