@@ -258,6 +258,9 @@ public class TrainerDocumentTests
         public Task<IReadOnlyList<NotificationDto>> SendToRoleAsync(string roleCode, string title, string content, string notificationType, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<NotificationDto>>([]);
 
+        public Task<IReadOnlyList<NotificationDto>> SendToDeskReceptionistsAsync(string title, string content, string notificationType, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<NotificationDto>>([]);
+
         public Task<IReadOnlyList<NotificationDto>> SendToAdminsAsync(string title, string content, string notificationType, CancellationToken cancellationToken = default)
         {
             AdminCalls++;
@@ -316,7 +319,6 @@ public class TrainerDocumentTests
                 document.TrainerId,
                 "HLV Demo",
                 "NVPT01",
-                null,
                 document.DocumentType,
                 TrainerDocumentTypes.GetDisplayLabel(document.DocumentType),
                 document.DocumentName,

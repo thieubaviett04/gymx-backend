@@ -21,6 +21,9 @@ public class FakeNotificationService : INotificationService
     public Task<IReadOnlyList<NotificationDto>> SendToRoleAsync(string roleCode, string title, string content, string notificationType, CancellationToken cancellationToken = default)
         => Task.FromResult<IReadOnlyList<NotificationDto>>([]);
 
+    public Task<IReadOnlyList<NotificationDto>> SendToDeskReceptionistsAsync(string title, string content, string notificationType, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<NotificationDto>>([]);
+
     public Task<IReadOnlyList<NotificationDto>> SendToAdminsAsync(string title, string content, string notificationType, CancellationToken cancellationToken = default)
         => Task.FromResult<IReadOnlyList<NotificationDto>>([]);
 

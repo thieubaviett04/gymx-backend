@@ -198,6 +198,14 @@ public class CreateMemberTests
         public Task<IReadOnlyList<Guid>> GetActiveUserIdsByRoleAsync(string roleCode, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<Guid>>([]);
 
+        public Task<IReadOnlyList<Guid>> GetActiveDeskReceptionistUserIdsAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<Guid>>([]);
+
+        public Task<Dictionary<Guid, (List<string> Roles, bool HasEmployeeProfile)>> GetNotificationAudiencesByUserIdsAsync(
+            IEnumerable<Guid> userIds,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(new Dictionary<Guid, (List<string> Roles, bool HasEmployeeProfile)>());
+
         public Task<(string FullName, List<string> Roles)?> GetActorSummaryAsync(Guid userId, CancellationToken cancellationToken = default)
             => Task.FromResult<(string FullName, List<string> Roles)?>(null);
 

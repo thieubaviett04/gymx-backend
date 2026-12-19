@@ -371,6 +371,13 @@ public class ConsultationRequestTests
             return Task.FromResult<IReadOnlyList<NotificationDto>>(list);
         }
 
+        public Task<IReadOnlyList<NotificationDto>> SendToDeskReceptionistsAsync(
+            string title,
+            string content,
+            string notificationType,
+            CancellationToken cancellationToken = default)
+            => SendToRoleAsync(RoleCode.Receptionist, title, content, notificationType, cancellationToken);
+
         public Task<IReadOnlyList<NotificationDto>> SendToAdminsAsync(
             string title,
             string content,
